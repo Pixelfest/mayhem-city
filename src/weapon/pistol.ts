@@ -1,5 +1,6 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
+import type { DetailSettings } from '../core/detail';
 import { round } from '../core/math';
 import type { GameModule } from '../core/module';
 import type { Rng } from '../core/rng';
@@ -20,15 +21,20 @@ export const BULLET_SPEED = 150;
 export const AIM_RANGE = 300;
 const BULLET_LIFE = 2.5;
 const TRACER_LENGTH = 1.2;
-const MAX_MARKS = 60;
 const PUFF_LIFE = 0.35;
 const KEPT_HITS = 20;
 
 export interface Hit {
-  /** What was hit: a person's id, `ground`, or `wall` (the invisible edge of the field). */
+  /**
+   * What was hit: a person's id, `ground`, `wall` (the invisible edge of the field), or what a
+   * resolver names (a building's id, `tree`).
+   */
   target: string;
   /** Which part of the person. */
   zone?: Zone;
+  /** Which part of a building (`glass`, `wall`), and which pane. */
+  part?: string;
+  pane?: number;
   x: number;
   y: number;
   z: number;
@@ -60,7 +66,18 @@ interface Target {
   point: THREE.Vector3;
   normal: THREE.Vector3;
   person: PersonHit | null;
+  /** The collider that was hit, when it was not a person. */
+  collider: number | null;
 }
+
+/** What a module says a bullet hit, when the collider is one of its own. */
+export interface Impact {
+  target: string;
+  part?: string;
+  pane?: number;
+}
+/** Asked about every hit that is not a person; the first answer that is not null counts. */
+export type ImpactResolver = (collider: number, point: THREE.Vector3, direction: THREE.Vector3) => Impact | null;
 
 interface Puff {
   mesh: THREE.Group;
@@ -73,6 +90,7 @@ const BULLET_GEOMETRY = new THREE.CylinderGeometry(0.004, 0.0055, 0.028, 6).rota
 const TRACER_GEOMETRY = new THREE.BoxGeometry(0.004, 0.004, 1).translate(0, 0, 0.5);
 const CHIP_GEOMETRY = new THREE.TetrahedronGeometry(0.025);
 const MARK_GEOMETRY = new THREE.CircleGeometry(0.04, 7).rotateX(-Math.PI / 2);
+const UP = new THREE.Vector3(0, 1, 0);
 
 /**
  * The handgun (a Beretta 92F): trigger, magazine and the bullets in the air. The simulation only;
@@ -99,6 +117,9 @@ export class PistolModule implements GameModule {
   private readonly hits: Hit[] = [];
   private readonly group = new THREE.Group();
   private rng!: Rng;
+  private maxMarks = 60;
+  /** Modules that own colliders (buildings, trees) say what a hit on them was. */
+  readonly resolvers: ImpactResolver[] = [];
   private readonly bulletMaterial = new THREE.MeshBasicMaterial({ color: 0xe0a85a });
   private readonly tracerMaterial = new THREE.MeshBasicMaterial({ color: 0xfff0b0, transparent: true, opacity: 0.55, depthWrite: false });
   private readonly dustMaterial = new THREE.MeshBasicMaterial({ color: 0xcdbb92 });
@@ -207,12 +228,13 @@ export class PistolModule implements GameModule {
     // People's capsules are only for bumping into; their models are what bullets hit.
     const solid = world.physics.castRayAndGetNormal(new RAPIER.Ray(from, direction), length, true, undefined, undefined, undefined, this.player.rigidBody, (c) => !this.people.isPersonBody(c.parent()?.handle ?? -1));
     const person = this.people.cast(from, direction, solid ? solid.timeOfImpact : length);
-    if (person) return { point: person.point, normal: direction.clone().negate(), person };
+    if (person) return { point: person.point, normal: direction.clone().negate(), person, collider: null };
     if (!solid) return null;
     return {
       point: direction.clone().multiplyScalar(solid.timeOfImpact).add(from),
       normal: new THREE.Vector3(solid.normal.x, solid.normal.y, solid.normal.z),
       person: null,
+      collider: solid.collider.handle,
     };
   }
 
@@ -220,15 +242,34 @@ export class PistolModule implements GameModule {
     const { point, normal, person } = hit;
     const half = world.city.ground.size / 2;
     const edge = Math.max(Math.abs(point.x), Math.abs(point.z)) > half - 0.01 && point.y > 0.01;
-    const target = person ? person.person.id : edge ? 'wall' : 'ground';
-    this.hits.push({ target, ...(person && { zone: person.zone }), x: round(point.x), y: round(point.y), z: round(point.z) });
+    let resolved: Impact | null = null;
+    if (!person && hit.collider !== null)
+      for (const r of this.resolvers) if ((resolved = r(hit.collider, point, direction))) break;
+    const target = person ? person.person.id : (resolved?.target ?? (edge ? 'wall' : 'ground'));
+    this.hits.push({
+      target,
+      ...(person && { zone: person.zone }),
+      ...(resolved?.part !== undefined && { part: resolved.part }),
+      ...(resolved?.pane !== undefined && { pane: resolved.pane }),
+      x: round(point.x),
+      y: round(point.y),
+      z: round(point.z),
+    });
     if (this.hits.length > KEPT_HITS) this.hits.shift();
     this.people.nearMiss(point, point, from);
     // Blood comes from the person (gore.ts); the walls cannot be seen, so hitting one shows nothing.
     if (person) return this.people.shoot(person, direction, from);
-    if (target === 'wall') return;
+    if (target === 'wall' && !resolved) return;
+    // Glass breaks (the building module does that); it keeps no mark.
+    if (resolved?.part === 'glass') return;
     this.puff(point, normal, this.dustMaterial);
-    if (normal.y > 0.9) this.mark(point);
+    this.mark(point, normal);
+  }
+
+  /** How many marks may stay (from the detail level). */
+  applyDetail(detail: DetailSettings): void {
+    this.maxMarks = detail.maxMarks;
+    while (this.marks.length > this.maxMarks) this.group.remove(this.marks.shift()!);
   }
 
   private puff(at: THREE.Vector3, normal: THREE.Vector3, material: THREE.Material): void {
@@ -244,12 +285,14 @@ export class PistolModule implements GameModule {
     this.puffs.push({ mesh, velocities, age: 0 });
   }
 
-  private mark(at: THREE.Vector3): void {
+  /** A dark spot on the surface, turned to lie flat on it. */
+  private mark(at: THREE.Vector3, normal: THREE.Vector3): void {
     const mesh = new THREE.Mesh(MARK_GEOMETRY, this.markMaterial);
-    mesh.position.set(at.x, at.y + 0.012, at.z);
+    mesh.quaternion.setFromUnitVectors(UP, normal);
+    mesh.position.copy(at).addScaledVector(normal, 0.012);
     this.group.add(mesh);
     this.marks.push(mesh);
-    if (this.marks.length > MAX_MARKS) this.group.remove(this.marks.shift()!);
+    while (this.marks.length > this.maxMarks) this.group.remove(this.marks.shift()!);
   }
 
   private updateEffects(dt: number): void {

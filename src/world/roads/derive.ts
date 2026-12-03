@@ -5,6 +5,9 @@
 import { area, centroid, clip, contains, dist, offsetPolygon, orientedBox, positive, type Point, type Shape } from '../../core/geometry2d';
 import { ROAD_TYPES, type LandUse, type RoadGraph } from '../../core/roads';
 import { Rng, hash32 } from '../../core/rng';
+import { ROAD_SETTINGS } from './settings';
+
+const LOTS = ROAD_SETTINGS.lots;
 
 const { road: ROAD, sidewalk: SIDEWALK } = ROAD_TYPES.normal;
 /** Centre line to kerb, and centre line to the edge of the lots. */
@@ -24,6 +27,8 @@ export interface Lot {
   id: string;
   block: string;
   points: Point[];
+  /** Per edge (from point i to i + 1): whether it lies along a street. */
+  street: boolean[];
   area: number;
   /** Metres of street frontage. */
   frontage: number;
@@ -37,6 +42,8 @@ export interface Town {
   lots: Lot[];
   /** The outside of the town: centre line, kerb and back of the outer sidewalk. */
   rim: { outline: Point[]; kerb: Point[]; inner: Point[] };
+  /** The radius zones are shares of: the graph's `radius`, else the furthest the back of the outer sidewalk lies from (0, 0). */
+  radius: number;
 }
 
 /** For each node, its neighbours sorted by direction. */
@@ -112,12 +119,12 @@ function cutLots(block: Point[], size: number, rng: Rng): Shape[] {
     const lot = todo.pop()!;
     const box = orientedBox(lot.p);
     let cut: Shape[] | null = null;
-    if (box && Math.abs(area(lot.p)) > size * 1.5) {
+    if (box && Math.abs(area(lot.p)) > size * LOTS.cutAbove) {
       // Across the long side first; if that strands a half without a street, along it.
       for (const [axis, lo, hi] of [[box.u, box.u0, box.u1], [box.v, box.v0, box.v1]] as const) {
-        const at = lo + (hi - lo) * rng.range(0.42, 0.58);
+        const at = lo + (hi - lo) * rng.range(...LOTS.cutAt);
         const halves = [clip(lot, axis, at), clip(lot, [-axis[0], -axis[1]], -at)];
-        const ok = (h: Shape) => h.p.length > 2 && frontage(h) >= 8 && Math.abs(area(h.p)) > 120 && (orientedBox(h.p)?.short ?? 0) >= 9;
+        const ok = (h: Shape) => h.p.length > 2 && frontage(h) >= LOTS.minFrontage && Math.abs(area(h.p)) > LOTS.minArea && (orientedBox(h.p)?.short ?? 0) >= LOTS.minWidth;
         if (halves.every(ok)) {
           cut = halves;
           break;
@@ -178,10 +185,12 @@ export function deriveTown(graph: RoadGraph, seed: number): Town {
     if (block.use !== 'lots' || area(block.inner) < 100) continue;
     const rng = new Rng(hash32(`${seed}:${key}`));
     // Smaller lots near the middle of the map, bigger ones further out.
-    const centre = Math.min(1, Math.hypot(...centroid(face.points)) / 185);
-    cutLots(block.inner, graph.lotArea * (0.55 + 0.9 * centre) * rng.range(0.7, 1.4), rng).forEach((s, i) => {
-      lots.push({ id: `${id}-${i}`, block: id, points: s.p, area: Math.abs(area(s.p)), frontage: frontage(s), door: door(s) });
+    const centre = Math.min(1, Math.hypot(...centroid(face.points)) / LOTS.farDistance);
+    const size = graph.lotArea * (LOTS.sizeNear + (LOTS.sizeFar - LOTS.sizeNear) * centre) * rng.range(...LOTS.spread);
+    cutLots(block.inner, size, rng).forEach((s, i) => {
+      lots.push({ id: `${id}-${i}`, block: id, points: s.p, street: s.street, area: Math.abs(area(s.p)), frontage: frontage(s), door: door(s) });
     });
   }
-  return { graph, blocks, lots, rim };
+  const radius = graph.radius ?? Math.max(0, ...rim.inner.map((p) => Math.hypot(p[0], p[1])));
+  return { graph, blocks, lots, rim, radius };
 }

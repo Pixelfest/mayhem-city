@@ -1,5 +1,10 @@
 import * as THREE from 'three';
+import { BODY_KINDS, type CityData, type PersonSpec } from '../core/city';
+import { dist, lerp, offsetPolygon } from '../core/geometry2d';
+import { Rng } from '../core/rng';
 import type { Game } from '../game/game';
+import { deriveTown, KERB_OFFSET } from '../world/roads/derive';
+import { generateTown } from '../world/roads/voronoi';
 import type { Projection, ViewMode } from '../game/cameraRig';
 
 /**
@@ -15,6 +20,8 @@ export interface Scenario {
   city: string;
   view?: ViewMode;
   projection?: Projection;
+  /** Changes the city before the world is built (with the seed the world will use). */
+  prepare?(city: CityData, seed: number): CityData;
   /** Runs after the world is built, before the first frame. */
   setup?(game: Game): void | Promise<void>;
 }
@@ -121,6 +128,55 @@ export const SCENARIOS: Scenario[] = [
     },
   },
   {
+    id: 'town-buildings',
+    title: 'Town with buildings',
+    description:
+      'A generated town of about 200 lots with buildings: offices and apartment blocks in the core, apartment blocks further out, houses and small apartment buildings at the edge, with gardens, small parks, car parks and street trees. You start on a street beside the square; press V to walk. Add &seed=2 for another town, &lots=120 for another size.',
+    city: 'town-buildings',
+    setup: (game) => {
+      game.ground.grid.visible = false;
+      const spot = game.roads.viewpoint();
+      if (spot) game.player.teleport(spot.x, spot.z, spot.facing);
+      game.rig.distance = 220;
+      game.rig.pitch = (55 * Math.PI) / 180;
+      game.rig.target.set(0, 0, 0);
+      game.rig.placeTop();
+    },
+  },
+  {
+    id: 'town-crowd',
+    title: 'Town with a crowd of 4000',
+    description:
+      'The town with buildings (about 200 lots) and 4000 people on its sidewalks: three quarters adults, a quarter children, about half walking on the spot. The speed check for the whole city. Ids person-0 … person-3999.',
+    city: 'town-buildings',
+    prepare: (city, seed) => ({ ...city, name: 'Town with a crowd', people: sidewalkCrowd(city, seed, 4000) }),
+    setup: (game) => {
+      game.ground.grid.visible = false;
+      const spot = game.roads.viewpoint();
+      if (spot) game.player.teleport(spot.x, spot.z, spot.facing);
+      game.rig.distance = 120;
+      game.rig.pitch = (45 * Math.PI) / 180;
+      game.rig.target.set(spot?.x ?? 0, 0, spot?.z ?? 0);
+      game.rig.placeTop();
+    },
+  },
+  {
+    id: 'building-types',
+    title: 'Building types',
+    description:
+      'One block between four streets. Facing you, from left to right: an office (10 storeys), an apartment block (6), a small apartment building (3) and a house (2). Behind them a park, a car park and two lots left to chance. First person with the handgun: shoot a window to break it.',
+    city: 'building-types',
+    view: 'fps',
+  },
+  {
+    id: 'foliage',
+    title: 'Trees and bushes',
+    description:
+      'The plant library: a row of six trees and a row of eight bushes, each from its own seed, and a man for size. Trees have trunks you bump into; you walk through bushes.',
+    city: 'foliage',
+    view: 'fps',
+  },
+  {
     id: 'crowd-300',
     title: 'Crowd of 300',
     description: '225 adults (75 men, 75 women, 75 neutral) and 75 children (25 boys, 25 girls, 25 neutral) north of you, about half of them walking on the spot. A speed check.',
@@ -143,6 +199,35 @@ export const SCENARIOS: Scenario[] = [
     setup: (game) => overview(game, -30, 55),
   },
 ];
+
+/**
+ * `count` people spread along the sidewalks of the town the city file generates (the same town
+ * the roads module will build from this seed), a metre in from the kerb.
+ */
+function sidewalkCrowd(city: CityData, seed: number, count: number): PersonSpec[] {
+  if (!city.town) return [];
+  const town = deriveTown(generateTown(new Rng(seed).fork('town'), city.town, seed), seed);
+  const lines = town.blocks.map((b) => offsetPolygon(b.outline, KERB_OFFSET + 1));
+  const total = lines.reduce((s, l) => s + l.reduce((t, a, i) => t + dist(a, l[(i + 1) % l.length]), 0), 0);
+  const rng = new Rng(seed).fork('crowd');
+  const step = total / count;
+  const people: PersonSpec[] = [];
+  let carry = rng.range(0, step);
+  for (const line of lines)
+    line.forEach((a, i) => {
+      const b = line[(i + 1) % line.length];
+      const l = dist(a, b);
+      for (; carry < l && people.length < count; carry += step) {
+        const [x, z] = lerp(a, b, carry / l);
+        const n = people.length;
+        // Three in four adults, genders equal, like the crowd scenarios.
+        const kind = n % 4 === 3 ? BODY_KINDS[3 + ((n >> 2) % 3)] : BODY_KINDS[n % 4 === 0 ? 0 : n % 4 === 1 ? 1 : 2];
+        people.push({ id: `person-${n}`, x, z, facing: rng.range(0, 360), kind, pose: rng.chance(0.5) ? 'walking' : 'standing' });
+      }
+      carry -= l;
+    });
+  return people;
+}
 
 /** Look at a whole crowd: from `distance` metres, at the ground `z` metres south of the origin. */
 function overview(game: Game, z: number, distance: number): void {

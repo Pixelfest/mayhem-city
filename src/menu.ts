@@ -1,3 +1,4 @@
+import { TOWN_LOTS } from './core/roads';
 import { SCENARIOS } from './scenarios';
 
 /** The scenario picker (scenarios.html): every scenario in the list, with links into the game. */
@@ -27,3 +28,18 @@ for (const s of SCENARIOS) {
   );
   list.append(item);
 }
+
+/** "New city": a generated town from a seed and a number of lots, opened in first person or from above. */
+const form = document.querySelector<HTMLFormElement>('#new-city')!;
+const seed = document.querySelector<HTMLInputElement>('#city-seed')!;
+const lots = document.querySelector<HTMLInputElement>('#city-lots')!;
+lots.min = String(TOWN_LOTS.min);
+lots.max = String(TOWN_LOTS.max);
+document.querySelector('#city-random')!.addEventListener('click', () => {
+  seed.value = String(crypto.getRandomValues(new Uint32Array(1))[0] % 100000);
+});
+form.addEventListener('submit', (e) => {
+  e.preventDefault();
+  const above = (e.submitter as HTMLElement | null)?.id === 'city-above';
+  location.href = `./?scenario=town-buildings&seed=${Number(seed.value)}&lots=${Number(lots.value)}${above ? '' : '&view=fps'}`;
+});

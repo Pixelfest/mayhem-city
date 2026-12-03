@@ -55,6 +55,12 @@ export interface MayhemTestApi {
   grid(on?: boolean): boolean;
   /** The derived town (blocks, lots, front doors), or null without streets. */
   town(): Game['roads']['town'];
+  /** Every building: id, lot, type, zone, shape, storeys, height, roof, door, outline, panes, broken. */
+  buildings(): ReturnType<Game['buildings']['list']>;
+  /** The middle of one glass pane of a building and the way it faces (to aim at it). */
+  pane(building: string, index: number): { x: number; y: number; z: number; facing: number };
+  /** What stands on every lot: use, zone, what fills the rest, how many plants. */
+  lots(): { lot: string; zone: string; use: string; rest: string | null; building: string | null; plants: number }[];
   /** How the last frame was drawn: people in full, as boxes and outside the view, and the renderer's counts. */
   drawing(): { full: number; simple: number; hidden: number; drawCalls: number; triangles: number };
   /** Draw a frame now (before a screenshot while paused). */
@@ -81,6 +87,8 @@ export interface WorldSnapshot {
   gore: ReturnType<GoreModule['snapshot']>;
   physics: { bodies: number; colliders: number };
   roads: ReturnType<Game['roads']['snapshot']>;
+  buildings: ReturnType<Game['buildings']['snapshot']>;
+  foliage: ReturnType<Game['foliage']['snapshot']>;
 }
 
 declare global {
@@ -178,6 +186,9 @@ export function createTestApi(game: Game): MayhemTestApi {
     },
     drawing: () => ({ ...game.people.batches.counts(), drawCalls: game.renderer.gl.info.render.calls, triangles: game.renderer.gl.info.render.triangles }),
     town: () => game.roads.town,
+    buildings: () => game.buildings.list(),
+    pane: (building, index) => game.buildings.pane(building, index),
+    lots: () => game.buildings.lots.map((l) => ({ lot: l.lot, zone: l.zone, use: l.use, rest: l.rest, building: l.building?.id ?? null, plants: l.plants.length })),
     render: () => game.render(),
     snapshot() {
       const cam = game.rig.state();
@@ -193,6 +204,8 @@ export function createTestApi(game: Game): MayhemTestApi {
         player: game.player.snapshot(),
         people: game.people.snapshot(),
         roads: game.roads.snapshot(),
+        buildings: game.buildings.snapshot(),
+        foliage: game.foliage.snapshot(),
         pistol: game.pistol.snapshot(),
         gore: game.world.get<GoreModule>('gore').snapshot(),
         physics: { bodies: game.world.physics.bodies.len(), colliders: game.world.physics.colliders.len() },

@@ -1,6 +1,7 @@
 import { defineConfig } from '@playwright/test';
 
-const PORT = 5174;
+// Another checkout's dev server may already answer on 5174: set E2E_PORT to use another port.
+const PORT = Number(process.env.E2E_PORT) || 5174;
 
 export default defineConfig({
   testDir: 'tests/e2e',

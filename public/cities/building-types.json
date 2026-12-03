@@ -1,0 +1,110 @@
+{
+  "format": "mayhem-city",
+  "version": 1,
+  "name": "Building types",
+  "seed": 3,
+  "ground": {
+    "size": 400
+  },
+  "player": {
+    "x": 0,
+    "z": 2,
+    "facing": 0
+  },
+  "people": [],
+  "roads": {
+    "lotArea": 2000,
+    "nodes": [
+      {
+        "id": "sw",
+        "x": -100,
+        "z": 0
+      },
+      {
+        "id": "se",
+        "x": 100,
+        "z": 0
+      },
+      {
+        "id": "ne",
+        "x": 100,
+        "z": -80
+      },
+      {
+        "id": "nw",
+        "x": -100,
+        "z": -80
+      }
+    ],
+    "edges": [
+      {
+        "a": "sw",
+        "b": "se",
+        "type": "normal"
+      },
+      {
+        "a": "se",
+        "b": "ne",
+        "type": "normal"
+      },
+      {
+        "a": "ne",
+        "b": "nw",
+        "type": "normal"
+      },
+      {
+        "a": "nw",
+        "b": "sw",
+        "type": "normal"
+      }
+    ]
+  },
+  "buildings": [
+    {
+      "at": {
+        "x": -70,
+        "z": -15
+      },
+      "use": "office",
+      "storeys": 10
+    },
+    {
+      "at": {
+        "x": -24,
+        "z": -15
+      },
+      "use": "apartments",
+      "storeys": 6
+    },
+    {
+      "at": {
+        "x": 24,
+        "z": -15
+      },
+      "use": "small-apartments",
+      "storeys": 3
+    },
+    {
+      "at": {
+        "x": 70,
+        "z": -15
+      },
+      "use": "house",
+      "storeys": 2
+    },
+    {
+      "at": {
+        "x": -70,
+        "z": -65
+      },
+      "use": "park"
+    },
+    {
+      "at": {
+        "x": -24,
+        "z": -65
+      },
+      "use": "parking"
+    }
+  ]
+}

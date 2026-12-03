@@ -95,6 +95,35 @@ export const HAIR_FOR: Record<BodyKind, readonly HairStyle[]> = {
   child: ['bowl', 'messy', 'cropped', 'cap', 'beanie'],
 };
 
+/** Plant species of the foliage library (foliage/species.ts). */
+export const PLANT_SPECIES = ['tree', 'bush'] as const;
+export type PlantSpecies = (typeof PLANT_SPECIES)[number];
+
+/** A plant placed by hand; towns plant their own parks, gardens and street trees as well. */
+export interface PlantSpec {
+  species: PlantSpecies;
+  x: number;
+  z: number;
+  /** Picks its shape, turn, size and tint; defaults to one from the city seed and its place. */
+  seed?: number;
+}
+
+/** Generic building types (buildings/settings.ts). Public and service buildings come later. */
+export const BUILDING_TYPES = ['office', 'apartments', 'small-apartments', 'house'] as const;
+export type BuildingType = (typeof BUILDING_TYPES)[number];
+/** What a lot can hold: a building type, or no building at all. */
+export const LOT_USES = [...BUILDING_TYPES, 'park', 'parking', 'empty'] as const;
+export type LotUse = (typeof LOT_USES)[number];
+
+/** Fixes what stands on one lot, named by its id (`mc.town()`) or by a spot inside it. */
+export interface BuildingSpec {
+  lot?: string;
+  at?: { x: number; z: number };
+  use: LotUse;
+  /** Storeys, the ground floor included; default drawn for the type. */
+  storeys?: number;
+}
+
 export interface PersonSpec extends Spawn {
   id: string;
   /** Fixes this person's looks; defaults to one derived from the city seed and the id. */
@@ -121,6 +150,14 @@ export interface CityData {
   /** The streets. When absent, `town` may generate them; with neither there are none. */
   roads?: RoadGraph;
   town?: TownSpec;
+  /** Overrides for what is generated on the lots (default: everything drawn from the seed). */
+  buildings?: BuildingSpec[];
+  plants?: PlantSpec[];
+  /**
+   * Changes to module settings: `{ buildings: {...}, foliage: {...}, zones: {...} }`, each a partial
+   * copy of that module's settings object. Each module checks its own part when it starts.
+   */
+  settings?: Record<string, unknown>;
 }
 
 const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
@@ -147,6 +184,29 @@ export function validateCity(data: unknown): string[] {
   checkSpawn(data.player, 'player', errors);
   if (data.roads !== undefined) errors.push(...validateRoads(data.roads));
   if (data.town !== undefined) errors.push(...validateTown(data.town));
+  if (data.settings !== undefined && !isObj(data.settings)) errors.push('settings: expected an object');
+  if (data.plants !== undefined) {
+    if (!Array.isArray(data.plants)) errors.push('plants: expected an array');
+    else
+      data.plants.forEach((p, i) => {
+        if (!isObj(p) || !isNum(p.x) || !isNum(p.z) || !(PLANT_SPECIES as readonly unknown[]).includes(p.species))
+          errors.push(`plants[${i}]: expected { species: ${PLANT_SPECIES.join(' | ')}, x, z }`);
+        else if (p.seed !== undefined && !isNum(p.seed)) errors.push(`plants[${i}].seed: expected a number`);
+      });
+  }
+  if (data.buildings !== undefined) {
+    if (!Array.isArray(data.buildings)) errors.push('buildings: expected an array');
+    else
+      data.buildings.forEach((b, i) => {
+        if (!isObj(b)) return void errors.push(`buildings[${i}]: expected an object`);
+        if ((b.lot === undefined) === (b.at === undefined)) errors.push(`buildings[${i}]: expected either lot or at`);
+        if (b.lot !== undefined && typeof b.lot !== 'string') errors.push(`buildings[${i}].lot: expected a lot id`);
+        if (b.at !== undefined && (!isObj(b.at) || !isNum(b.at.x) || !isNum(b.at.z))) errors.push(`buildings[${i}].at: expected { x, z }`);
+        if (!(LOT_USES as readonly unknown[]).includes(b.use)) errors.push(`buildings[${i}].use: expected one of ${LOT_USES.join(', ')}`);
+        if (b.storeys !== undefined && (!isNum(b.storeys) || b.storeys < 1 || b.storeys > 40 || !Number.isInteger(b.storeys)))
+          errors.push(`buildings[${i}].storeys: expected a whole number from 1 to 40`);
+      });
+  }
   if (!Array.isArray(data.people)) errors.push('people: expected an array');
   else {
     const ids = new Set<string>();

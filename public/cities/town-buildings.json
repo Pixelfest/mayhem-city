@@ -1,0 +1,10 @@
+{
+  "format": "mayhem-city",
+  "version": 1,
+  "name": "Town with buildings",
+  "seed": 7,
+  "ground": { "size": 800 },
+  "player": { "x": 0, "z": 0, "facing": 0 },
+  "people": [],
+  "town": { "layout": "voronoi", "lots": 200 }
+}

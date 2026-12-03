@@ -44,13 +44,63 @@
         background: #48586a;
       }
       a:hover,
-      a:focus-visible {
+      a:focus-visible,
+      button:hover,
+      button:focus-visible {
         filter: brightness(1.15);
+      }
+      form {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+        align-items: end;
+        margin: 0 0 20px;
+        padding: 14px 16px;
+        border-radius: 8px;
+        background: #2a343f;
+      }
+      form h2 {
+        flex-basis: 100%;
+      }
+      label {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        color: #b6c2ce;
+      }
+      input {
+        width: 110px;
+        padding: 5px 8px;
+        border: 1px solid #48586a;
+        border-radius: 6px;
+        background: #1d252d;
+        color: #e8edf2;
+        font: inherit;
+      }
+      button {
+        padding: 6px 14px;
+        border: 0;
+        border-radius: 6px;
+        background: #3f7fd9;
+        color: #fff;
+        font: inherit;
+        cursor: pointer;
+      }
+      button.secondary {
+        background: #48586a;
       }
     </style>
   </head>
   <body>
     <h1>Mayhem City · test scenarios</h1>
+    <form id="new-city">
+      <h2>New city</h2>
+      <label>Seed <input id="city-seed" type="number" min="0" step="1" value="7" required /></label>
+      <label>Lots <input id="city-lots" type="number" min="20" max="400" step="1" value="200" required /></label>
+      <button type="button" id="city-random" class="secondary">Random seed</button>
+      <button type="submit">Walk around</button>
+      <button type="submit" id="city-above" class="secondary">See from above</button>
+    </form>
     <ul id="scenarios"></ul>
     <script type="module" src="/src/menu.ts"></script>
   </body>

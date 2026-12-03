@@ -15,10 +15,18 @@ npm run dev                        # http://localhost:5173
 
 URL options: `?scenario=empty&seed=7&detail=low&view=fps&projection=ortho&paused=1`.
 
+**A new city:** the scenario picker's "New city" form takes a seed and a number of lots (20–400)
+and opens a generated town with buildings, in first person ("Walk around") or from above. It
+opens `?scenario=town-buildings&seed=<seed>&lots=<lots>&view=fps`, which you can also type.
+
 **Scenario picker:** `http://localhost:5173/scenarios.html` (also the "Scenarios" link in the
 game). Scenarios: `empty`, `shooting-range`, `wounds`, `man-styles`, `woman-styles`, `neutral-styles`, `boy-styles`,
 `girl-styles`, `child-styles`, `hair-and-hats`, `town-voronoi` (a generated old town with streets
-and about 100 lots; `&seed=2` gives another), `crowd-300`, `crowd-600`, `crowd-4000`.
+and about 100 lots, no buildings; `&seed=2` gives another), `town-buildings` (a town of about 200
+lots with buildings, gardens, car parks and street trees; `&seed=`, `&lots=`), `town-crowd` (the
+same town with 4000 people on its sidewalks, a speed check), `building-types`
+(one of each building type side by side, to shoot at), `foliage` (the trees and bushes),
+`crowd-300`, `crowd-600`, `crowd-4000`.
 `&personStyle=` gives everyone that model fits, you included: `classic`, `jointed`, `soft`,
 `cartoon` (men), `casual`, `dress`, `sporty` (women), `hoodie`, `tunic`, `jacket` (neutral),
 `boy-shorts`, `boy-cap`, `boy-sport`, `girl-dress`, `girl-ponytail`, `girl-dungarees`, `kid-bowl`,
@@ -36,7 +44,8 @@ and about 100 lots; `&seed=2` gives another), `crowd-300`, `crowd-600`, `crowd-4
 **Damage:** a head shot kills, two shots in the body kill, and a hit arm, hand, leg or foot is
 blown off. Without a leg part someone falls and crawls away; with an arm part gone or one body
 shot they panic and run; with two parts gone they die. Children cannot be wounded; they run from
-gunfire.
+gunfire. A shot window shatters: glass sprays from the hole and the whole pane falls out at once onto the street, and jagged pieces stay in the frame; a shot wall keeps a mark. Walls and tree
+trunks stop you; you walk through bushes.
 
 The detail level (low / medium / high / ultra) is in the top right and is remembered.
 
@@ -48,6 +57,15 @@ npm test            # unit tests (vitest), no browser
 npm run test:e2e    # browser tests (Playwright), starts its own dev server on :5174
 npm run test:all    # all three
 ```
+
+If another checkout's dev server already answers on 5174, set `E2E_PORT` (for example to the port
+of this checkout's own `npm run dev`): the tests use whatever answers there.
+
+**Settings:** every number that describes the city (building mixes per zone, sizes, setbacks,
+window spacing, colours, plant shapes and counts) is in a module's settings file
+(`src/buildings/settings.ts`, `src/foliage/settings.ts`, `src/world/zones.ts`,
+`src/world/roads/settings.ts`, `src/world/palette.ts`). A city file can change any of them with
+`"settings": { "buildings": { ... }, "foliage": { ... }, "zones": { ... } }`.
 
 Browser screenshots go to `test-results/`. How the code is put together, and the rules every
 change follows, are in [CONTEXT.md](CONTEXT.md).

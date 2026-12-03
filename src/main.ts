@@ -3,6 +3,7 @@ import { createTestApi } from './api/testApi';
 import { isPersonStyle } from './core/city';
 import { JsonCitySource } from './core/citySource';
 import { isDetailLevel, loadDetailLevel } from './core/detail';
+import { TOWN_LOTS } from './core/roads';
 import { Game } from './game/game';
 import { DEFAULT_SCENARIO } from './scenarios';
 
@@ -19,6 +20,8 @@ import { DEFAULT_SCENARIO } from './scenarios';
  *   &paused=1         start paused; drive it with window.mc (tests)
  *   &lod=60           draw people simple beyond this many metres (0: everyone; otherwise the
  *                     detail level decides)
+ *   &lots=200         how many lots a generated town asks for (20 to 400; the scenario picker's
+ *                     "New city" form sets this and the seed)
  */
 const params = new URLSearchParams(location.search);
 const seedParam = params.get('seed');
@@ -27,6 +30,7 @@ const view = params.get('view');
 const projection = params.get('projection');
 const personStyle = params.get('personStyle');
 const lod = params.get('lod');
+const lots = Number(params.get('lots'));
 
 Game.create({
   canvas: document.querySelector<HTMLCanvasElement>('#view')!,
@@ -40,6 +44,7 @@ Game.create({
   personStyle: isPersonStyle(personStyle) ? personStyle : undefined,
   paused: params.get('paused') === '1',
   peopleDetailDistance: lod !== null && Number.isFinite(Number(lod)) ? Number(lod) : undefined,
+  lots: Number.isInteger(lots) && lots >= TOWN_LOTS.min && lots <= TOWN_LOTS.max ? lots : undefined,
 })
   .then((game) => {
     window.mc = createTestApi(game);

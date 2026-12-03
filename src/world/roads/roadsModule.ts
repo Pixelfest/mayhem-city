@@ -4,29 +4,16 @@ import { area, dist, lerp, offsetPolygon, type Point } from '../../core/geometry
 import { ROAD_TYPES } from '../../core/roads';
 import { round } from '../../core/math';
 import type { GameModule } from '../../core/module';
-import type { Rng } from '../../core/rng';
 import type { World } from '../../core/world';
 import { deriveTown, junctionStats, neighbours, KERB_OFFSET, LOT_OFFSET, type Town } from './derive';
+import { ROAD_SETTINGS } from './settings';
 import { generateTown } from './voronoi';
 
 /** How high the sidewalks and lots lie above the road, in metres. */
-export const KERB_HEIGHT = 0.12;
+export const KERB_HEIGHT = ROAD_SETTINGS.kerbHeight;
 // Layers are a centimetre or more apart; the renderer's near plane keeps that enough from far away.
 // (No polygonOffset: its slope term outgrows these gaps and lets the road show through the parks.)
-const ASPHALT_Y = 0.02;
-const MARK_Y = 0.032;
-const ZEBRA_LENGTH = 3;
-
-const COLORS = {
-  asphalt: 0x4b4f55,
-  mark: 0xeeeade,
-  sidewalk: 0xb9b6ac,
-  kerb: 0x8f8c84,
-  edge: 0x77705f,
-  park: 0x6f9c48,
-  square: 0xcdbb93,
-  lots: [0xc7b79a, 0xbcae95, 0xc2a58a, 0xb3a58c],
-};
+const { asphaltY: ASPHALT_Y, markY: MARK_Y, zebraLength: ZEBRA_LENGTH, colors: COLORS } = ROAD_SETTINGS;
 
 /** Collects flat-shaded triangles with a colour each. */
 class Surface {
@@ -137,34 +124,9 @@ function markings(town: Town, out: Surface): { zebras: number } {
       if (start) from = used;
       else to = length - used;
     }
-    for (let s = from + 0.5; s < to - 1; s += 6) paint(a, b, s, Math.min(s + 3, to), 0, 0.15);
+    for (let s = from + 0.5; s < to - 1; s += ROAD_SETTINGS.dashEvery) paint(a, b, s, Math.min(s + ROAD_SETTINGS.dashLength, to), 0, 0.15);
   }
   return { zebras };
-}
-
-/** Low-poly trees in the parks, drawn as two instanced meshes. */
-function trees(town: Town, rng: Rng): THREE.Object3D[] {
-  const spots: { x: number; z: number; s: number }[] = [];
-  for (const block of town.blocks) {
-    if (block.use !== 'park') continue;
-    const p = block.inner;
-    const c = p.reduce<Point>((s, q) => [s[0] + q[0] / p.length, s[1] + q[1] / p.length], [0, 0]);
-    for (let i = 0; i < 24; i++) {
-      const q = lerp(c, lerp(p[rng.int(0, p.length - 1)], p[rng.int(0, p.length - 1)], rng.next()), rng.range(0.1, 0.85));
-      if (spots.every((o) => Math.hypot(o.x - q[0], o.z - q[1]) > 3.5)) spots.push({ x: q[0], z: q[1], s: rng.range(0.75, 1.25) });
-    }
-  }
-  const part = (geo: THREE.BufferGeometry, color: number, y: number) => {
-    const material = new THREE.MeshStandardMaterial({ color, roughness: 1, flatShading: true });
-    const mesh = new THREE.InstancedMesh(geo, material, spots.length);
-    const m = new THREE.Matrix4();
-    spots.forEach((t, i) => mesh.setMatrixAt(i, m.makeScale(t.s, t.s, t.s).setPosition(t.x, KERB_HEIGHT + y * t.s, t.z)));
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    return mesh;
-  };
-  if (!spots.length) return [];
-  return [part(new THREE.CylinderGeometry(0.18, 0.25, 2.4, 5), 0x7a5236, 1.2), part(new THREE.IcosahedronGeometry(1.8, 0), 0x4f8a3a, 3.6)];
 }
 
 /**
@@ -213,7 +175,7 @@ export class RoadsModule implements GameModule {
     solid.wall(inner, 0);
 
     // Lots, each a little smaller than its piece, so the boundaries show.
-    for (const lot of town.lots) lotGround.flat(offsetPolygon(lot.points, 0.2), KERB_HEIGHT, rng.pick(COLORS.lots));
+    for (const lot of town.lots) lotGround.flat(offsetPolygon(lot.points, ROAD_SETTINGS.lots.drawInset), KERB_HEIGHT, rng.pick(COLORS.lots));
     this.zebras = markings(town, paintwork).zebras;
 
     this.group.add(
@@ -222,7 +184,6 @@ export class RoadsModule implements GameModule {
       walk.mesh('sidewalks'),
       ground.mesh('blocks'),
       lotGround.mesh('lots'),
-      ...trees(town, world.rng.fork('trees')),
     );
     world.scene.add(this.group);
 

@@ -16,7 +16,8 @@ test('old town: streets, lots and parks, and you can step up onto the sidewalk',
   expect(roads.lots).toBeGreaterThanOrEqual(90);
   expect(roads.lots).toBeLessThanOrEqual(110);
   expect(roads.zebras).toBeGreaterThan(20);
-  expect((await page.evaluate(() => window.mc!.drawing())).drawCalls).toBeLessThan(60);
+  // Park plants are the foliage library: one mesh per variant in view (10), drawn again for shadows.
+  expect((await page.evaluate(() => window.mc!.drawing())).drawCalls).toBeLessThan(80);
   await page.screenshot({ path: 'test-results/town-top.png' });
 
   // You start in a lane, facing the pavement: walk onto it.

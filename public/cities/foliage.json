@@ -1,0 +1,108 @@
+{
+  "format": "mayhem-city",
+  "version": 1,
+  "name": "Foliage",
+  "seed": 5,
+  "ground": {
+    "size": 120
+  },
+  "player": {
+    "x": 0,
+    "z": 4,
+    "facing": 0
+  },
+  "people": [
+    {
+      "id": "man",
+      "x": -19,
+      "z": -6,
+      "facing": 180
+    }
+  ],
+  "plants": [
+    {
+      "species": "tree",
+      "x": -15,
+      "z": -14,
+      "seed": 100
+    },
+    {
+      "species": "tree",
+      "x": -9,
+      "z": -14,
+      "seed": 101
+    },
+    {
+      "species": "tree",
+      "x": -3,
+      "z": -14,
+      "seed": 102
+    },
+    {
+      "species": "tree",
+      "x": 3,
+      "z": -14,
+      "seed": 103
+    },
+    {
+      "species": "tree",
+      "x": 9,
+      "z": -14,
+      "seed": 104
+    },
+    {
+      "species": "tree",
+      "x": 15,
+      "z": -14,
+      "seed": 105
+    },
+    {
+      "species": "bush",
+      "x": -14,
+      "z": -6,
+      "seed": 200
+    },
+    {
+      "species": "bush",
+      "x": -10,
+      "z": -6,
+      "seed": 201
+    },
+    {
+      "species": "bush",
+      "x": -6,
+      "z": -6,
+      "seed": 202
+    },
+    {
+      "species": "bush",
+      "x": -2,
+      "z": -6,
+      "seed": 203
+    },
+    {
+      "species": "bush",
+      "x": 2,
+      "z": -6,
+      "seed": 204
+    },
+    {
+      "species": "bush",
+      "x": 6,
+      "z": -6,
+      "seed": 205
+    },
+    {
+      "species": "bush",
+      "x": 10,
+      "z": -6,
+      "seed": 206
+    },
+    {
+      "species": "bush",
+      "x": 14,
+      "z": -6,
+      "seed": 207
+    }
+  ]
+}

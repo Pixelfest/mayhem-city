@@ -4,6 +4,8 @@ import type { CitySource } from '../core/citySource';
 import { nextTimeScale } from '../core/clock';
 import { DETAIL, saveDetailLevel, type DetailLevel } from '../core/detail';
 import { World } from '../core/world';
+import { BuildingsModule } from '../buildings/buildingsModule';
+import { FoliageModule } from '../foliage/foliageModule';
 import { MAG_SIZE } from '../weapon/magazine';
 import { PistolModule } from '../weapon/pistol';
 import { GoreModule } from '../people/gore';
@@ -35,6 +37,8 @@ export interface GameOptions {
   paused?: boolean;
   /** Overrides the detail level's distance (metres) beyond which people are drawn simple. */
   peopleDetailDistance?: number;
+  /** Overrides how many lots a generated town asks for (`town.lots`). */
+  lots?: number;
 }
 
 /** Ties the world to the page: rendering, cameras, input, HUD and the frame loop. */
@@ -62,6 +66,8 @@ export class Game {
     readonly people: PeopleModule,
     readonly ground: GroundModule,
     readonly roads: RoadsModule,
+    readonly buildings: BuildingsModule,
+    readonly foliage: FoliageModule,
     readonly pistol: PistolModule,
     private readonly canvas: HTMLCanvasElement,
     public detail: DetailLevel,
@@ -71,16 +77,27 @@ export class Game {
 
   static async create(o: GameOptions): Promise<Game> {
     const scenario = getScenario(o.scenario);
-    const city = await o.citySource.load(scenario.city);
+    let city = await o.citySource.load(scenario.city);
+    if (o.lots !== undefined && city.town) city.town = { ...city.town, lots: o.lots };
+    if (scenario.prepare) city = scenario.prepare(city, o.seed ?? city.seed);
     const world = await World.create(city, o.seed ?? city.seed);
     const ground = await world.add(new GroundModule());
     const roads = await world.add(new RoadsModule());
+    // Buildings before foliage: the lots ask for their gardens' plants.
+    const buildings = await world.add(new BuildingsModule());
+    const foliage = await world.add(new FoliageModule());
     const gore = await world.add(new GoreModule());
     const people = await world.add(new PeopleModule(o.personStyle));
     people.casualties.gore = gore;
     const player = await world.add(new PlayerModule(o.personStyle));
     // After the player, so a shot leaves from where you are after this step.
     const pistol = await world.add(new PistolModule(player, people));
+    pistol.resolvers.push(
+      (collider, point, direction) => buildings.resolve(collider, point, direction),
+      (collider) => foliage.resolve(collider),
+    );
+    pistol.applyDetail(DETAIL[o.detail]);
+    buildings.applyDetail(DETAIL[o.detail]);
 
     const renderer = new Renderer(o.canvas, world.scene, DETAIL[o.detail]);
     const rig = new CameraRig();
@@ -88,7 +105,7 @@ export class Game {
     let game: Game | null = null;
     const hud = new Hud(o.hudRoot, (level) => game?.setDetail(level));
     const input = new Input(o.canvas, (code) => game?.onKey(code), (button, kind) => game?.onButton(button, kind));
-    game = new Game(scenario, world, renderer, rig, hud, input, player, people, ground, roads, pistol, o.canvas, o.detail);
+    game = new Game(scenario, world, renderer, rig, hud, input, player, people, ground, roads, buildings, foliage, pistol, o.canvas, o.detail);
 
     game.peopleDetailDistance = o.peopleDetailDistance;
     world.clock.paused = !!o.paused;
@@ -162,9 +179,12 @@ export class Game {
       frustum: this.frustum,
       stride: this.people.stride,
     });
+    const detail = DETAIL[this.detail];
+    this.foliage.sync({ eye: camera.position, frustum: this.frustum, distance: detail.foliageDetailDistance }, this.viewMatrix);
+    this.buildings.sync(camera.position, detail.buildingDetailDistance);
     const armed = this.rig.mode === 'fps';
     if (armed) this.viewModel.update(this.pistol, this.rig.perspective, this.renderer.sunDirection);
-    this.renderer.render(camera, this.rig.focus(this.player), armed ? this.viewModel : undefined);
+    this.renderer.render(camera, this.rig.focus(this.player), armed ? this.viewModel : undefined, armed);
     const c = this.world.clock;
     this.hud.update({
       scenario: this.scenario.id,
@@ -269,6 +289,8 @@ export class Game {
     this.detail = level;
     saveDetailLevel(level);
     this.renderer.applyDetail(DETAIL[level]);
+    this.pistol.applyDetail(DETAIL[level]);
+    this.buildings.applyDetail(DETAIL[level]);
     this.rig.setViewDistance(DETAIL[level].viewDistance);
     this.resize();
   }

@@ -6,5 +6,5 @@
   "ground": { "size": 600 },
   "player": { "x": 0, "z": 0, "facing": 0 },
   "people": [],
-  "town": { "layout": "voronoi", "lots": 100 }
+  "town": { "layout": "voronoi", "lots": 100, "buildings": false }
 }

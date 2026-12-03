@@ -33,6 +33,11 @@ export interface RoadGraph {
   lotArea: number;
   /** The block around each of these points is a park or a square instead of lots. */
   areas?: { x: number; z: number; use: LandUse }[];
+  /**
+   * The town's radius (m) that zones are shares of. Stored, like `lotArea`, so moving one street
+   * never changes the zones elsewhere; without it, it is measured from the outer sidewalk.
+   */
+  radius?: number;
 }
 
 /** Generate the streets from the seed instead of storing them. */
@@ -40,7 +45,12 @@ export interface TownSpec {
   layout: 'voronoi';
   /** About how many lots. */
   lots: number;
+  /** Put buildings, gardens and car parks on the lots (default true). */
+  buildings?: boolean;
 }
+
+/** How many lots a generated town may ask for. */
+export const TOWN_LOTS = { min: 20, max: 400 } as const;
 
 const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -49,7 +59,8 @@ export function validateTown(v: unknown): string[] {
   if (!isObj(v)) return ['town: expected an object'];
   const errors: string[] = [];
   if (v.layout !== 'voronoi') errors.push('town.layout: expected "voronoi"');
-  if (!isNum(v.lots) || v.lots < 20 || v.lots > 400) errors.push('town.lots: expected a number from 20 to 400');
+  if (!isNum(v.lots) || v.lots < TOWN_LOTS.min || v.lots > TOWN_LOTS.max) errors.push(`town.lots: expected a number from ${TOWN_LOTS.min} to ${TOWN_LOTS.max}`);
+  if (v.buildings !== undefined && typeof v.buildings !== 'boolean') errors.push('town.buildings: expected true or false');
   return errors;
 }
 
@@ -83,6 +94,7 @@ export function validateRoads(v: unknown): string[] {
       edges.push([e.a, e.b]);
     }
   });
+  if (v.radius !== undefined && (!isNum(v.radius) || v.radius <= 0)) errors.push('roads.radius: expected a number above 0');
   if (v.areas !== undefined) {
     if (!Array.isArray(v.areas)) errors.push('roads.areas: expected an array');
     else

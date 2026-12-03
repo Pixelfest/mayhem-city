@@ -169,6 +169,8 @@ export function generateTown(rng: Rng, spec: TownSpec, lotSeed: number): RoadGra
     else hi = lotArea;
   }
   graph.lotArea = best;
+  // Zones are shares of the radius; stored so later edits to the rim leave them alone.
+  graph.radius = Math.round(deriveTown(graph, lotSeed).radius * 10) / 10;
   return graph;
 }
 

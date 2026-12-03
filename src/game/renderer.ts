@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import type { DetailSettings } from '../core/detail';
+import { patchShadowFade, placeSun } from './shadows';
 
 const SKY = 0xbfd8ee;
+/** Where the sun shines from (a direction; its length does not matter). */
 const SUN_OFFSET = new THREE.Vector3(30, 55, 20);
-/** Half size of the area around the focus point that gets shadows. */
-const SHADOW_RANGE = 45;
 
 /** The WebGL renderer, sky, fog and lights, set up for a detail level. */
 export class Renderer {
@@ -19,21 +19,14 @@ export class Renderer {
     detail: DetailSettings,
   ) {
     this.detail = detail;
+    patchShadowFade();
     this.gl = new THREE.WebGLRenderer({ canvas, antialias: detail.antialias, powerPreference: 'high-performance' });
     this.gl.shadowMap.type = THREE.PCFSoftShadowMap;
     // Counted per frame, not per pass (the view model is a second pass).
     this.gl.info.autoReset = false;
     scene.background = new THREE.Color(SKY);
     scene.fog = new THREE.Fog(SKY, detail.viewDistance * 0.45, detail.viewDistance);
-    const cam = this.sun.shadow.camera;
-    cam.left = -SHADOW_RANGE;
-    cam.right = SHADOW_RANGE;
-    cam.top = SHADOW_RANGE;
-    cam.bottom = -SHADOW_RANGE;
-    cam.near = 1;
-    cam.far = 200;
     this.sun.shadow.bias = -0.0005;
-    this.sun.shadow.normalBias = 0.02;
     scene.add(this.sun, this.sun.target, this.hemi);
     this.applyDetail(detail);
   }
@@ -86,10 +79,13 @@ export class Renderer {
     }
   }
 
-  /** Draw the world, then `overlay` (the gun in your hands) on top of all of it. */
-  render(camera: THREE.Camera, focus: THREE.Vector3, overlay?: { scene: THREE.Scene; camera: THREE.Camera }): void {
-    this.sun.position.copy(focus).add(SUN_OFFSET);
-    this.sun.target.position.copy(focus);
+  /**
+   * Draw the world, then `overlay` (the gun in your hands) on top of all of it. Shadows cover the
+   * square around `focus`, moved ahead in the camera's direction when `ahead` (first person).
+   */
+  render(camera: THREE.Camera, focus: THREE.Vector3, overlay?: { scene: THREE.Scene; camera: THREE.Camera }, ahead = false): void {
+    const forward = ahead ? camera.getWorldDirection(new THREE.Vector3()) : null;
+    placeSun(this.sun, this.sunDirection, focus, forward, this.detail.shadowRange, this.detail.shadowMapSize);
     this.gl.info.reset();
     this.gl.render(this.scene, camera);
     if (!overlay) return;
