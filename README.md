@@ -62,12 +62,13 @@ The detail level (low / medium / high / ultra) is in the top right and is rememb
 ```bash
 npm run typecheck
 npm test            # unit tests (vitest), no browser
-npm run test:e2e    # browser tests (Playwright), starts its own dev server on :5174
+npm run test:e2e    # browser tests (Playwright), starts its own dev server
 npm run test:all    # all three
+npm run perf        # simulation and drawing times (not part of test:all)
 ```
 
-If another checkout's dev server already answers on 5174, set `E2E_PORT` (for example to the port
-of this checkout's own `npm run dev`): the tests use whatever answers there.
+The browser tests' server runs beside `npm run dev`, on a port that differs per checkout. If that
+port is taken, set `E2E_PORT`.
 
 **Settings:** every number that describes the city (building mixes per zone, sizes, setbacks,
 window spacing, colours, plant shapes and counts) is in a module's settings file
@@ -76,4 +77,4 @@ window spacing, colours, plant shapes and counts) is in a module's settings file
 `"settings": { "buildings": { ... }, "foliage": { ... }, "zones": { ... }, "people": { ... } }`.
 
 Browser screenshots go to `test-results/`. How the code is put together, and the rules every
-change follows, are in [CONTEXT.md](CONTEXT.md).
+change follows, are in [CONTEXT.md](CONTEXT.md) and the pages in `docs/`.

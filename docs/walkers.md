@@ -1,0 +1,39 @@
+# Walkers
+
+`PedestriansModule` fills a town with people who walk about. They are ordinary people of the people
+module (ids `walker-0`…), so drawing, bullets and damage work as for anyone else.
+
+- **Who gets them:** a generated town with buildings (`town.buildings` not false), or a city file
+  with its own `roads` and a `settings.people`. `perLot` (1 to 10, default 4, 0 for none) times the
+  number of all lots. `town-crowd` turns them off, so it keeps measuring its 4000.
+- **Groups** (`groups.ts`): 5% of all walkers are children, each family one adult (30%: two) with 1
+  to 3 of them; 5% of the other adults walk in pairs; the rest alone.
+- **The walk network** (`network.ts`, no three.js): a walkway round every block and the town, 1.2 m
+  in from the kerb (street trees stand at 0.55); the zebra crossings (`streetEnds` in `derive.ts`
+  places both the paint and the crossing); a mid-block crossing on some long streets, and one where
+  a block would otherwise be cut off; each building's front path; the paths into small parks; ways
+  across park blocks and squares. Ways that would run through a tree trunk are left out. Not gardens
+  or car parks.
+- **Behaviour:** no route planning. Where ways meet one is drawn by `weights`, so the sidewalk is
+  preferred. Only a leader walks the network; the others follow the leader's trail (so never through
+  a wall), and the leader waits for stragglers. They stop now and then; after a while they take the
+  next front door, vanish into it and later come out of another one. The same people come back, so
+  the number outside stays about the same. Walking speed follows leg length at the shared cadence
+  (a man 1.3 m/s, a child under 1), a group at its slowest.
+- **On narrow ways** nobody goes further than `stray` from the middle (keeping right, walking
+  beside someone and stepping aside add up otherwise), so no one ends up in a shopfront.
+- **No pushing physics:** they step aside for each other, tree trunks and you (a spatial hash).
+  Their capsules are kinematic and only enabled within `bodyRange` of you.
+- **Indoors** is `person.away`: not drawn, not hit, not frightened. Code that loops over people
+  must skip them where it matters.
+- **Hit or frightened** people leave their group for good and `casualties.ts` takes over (it brings
+  the body to the model first). Another adult takes the lead; children left without an adult stand
+  where they are. Casualties are not replaced. Adults still ignore gunfire.
+- **Traffic:** every leader asks `mayCross(way, person)` before stepping onto a crossing; it always
+  says yes today. Followers come after on the leader's trail without asking, so cars will have to
+  deal with that (or followers ask too).
+- Tests: `mc.walkers()`, `snapshot().pedestrians`; scenario `town-people`.
+
+Measured with `npm run perf` in headless Chromium on this laptop (CPU time per simulation step):
+800 walkers 2.4 ms, 2000 5 ms, 4000 13 ms; updating the boxes of far walkers costs under 2 ms a
+frame at 4000. So 4000 walkers are tight at 60 fps.

@@ -7,7 +7,7 @@ import { PALETTE } from '../palette';
 export const ROAD_SETTINGS = {
   /** How high sidewalks and lots lie above the road, in metres. */
   kerbHeight: 0.12,
-  /** Layers lie at least a centimetre apart (no polygonOffset, see CONTEXT.md). */
+  /** Layers lie at least a centimetre apart (no polygonOffset, see docs/town.md). */
   asphaltY: 0.02,
   markY: 0.032,
   /** Length of a zebra crossing along the street, metres. */

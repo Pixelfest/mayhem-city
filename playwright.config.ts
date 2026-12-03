@@ -1,7 +1,13 @@
+import { dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from '@playwright/test';
+import { hash32 } from './src/core/rng';
 
-// Another checkout's dev server may already answer on 5174: set E2E_PORT to use another port.
-const PORT = Number(process.env.E2E_PORT) || 5174;
+// Every checkout gets its own port, from where it lies, and starts its own server there: tests can
+// never run against another checkout's code. (Lower-cased: Windows may spell the drive either way.)
+// A port already in use makes the run fail; set E2E_PORT to pick another.
+const HERE = dirname(fileURLToPath(import.meta.url)).toLowerCase();
+const PORT = Number(process.env.E2E_PORT) || 5200 + (hash32(HERE) % 800);
 
 export default defineConfig({
   testDir: 'tests/e2e',
@@ -16,9 +22,10 @@ export default defineConfig({
     launchOptions: { args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] },
   },
   webServer: {
-    command: `npx vite --port ${PORT} --strictPort`,
+    // Vite refuses a second dev server per checkout; the tests' own one runs beside yours.
+    command: `npx vite --port ${PORT} --strictPort --bypass-lock`,
     url: `http://localhost:${PORT}`,
-    reuseExistingServer: true,
+    reuseExistingServer: false,
     timeout: 60_000,
   },
 });

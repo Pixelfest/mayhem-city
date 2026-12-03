@@ -7,6 +7,7 @@ and will take over the features of those userscripts, built into the game itself
 **Before changing anything, read `CONTEXT.md`.** It has the goals that shape every change (low-poly,
 everything destructible, smooth at 4000 people, one simulation clock, seeded variation, real-world
 scale), the code layout, and the rules every change follows (the clock rule, modules, …).
+Its layout table names the page in `docs/` to read for the part you are changing.
 `README.md` has how to run it, the URL options, scenarios and controls.
 
 ## Commands
@@ -16,10 +17,11 @@ npm install
 npx playwright install chromium   # once, for the browser tests
 npm run dev                        # http://localhost:5173, scenario picker at /scenarios.html
 npm run test:all                   # typecheck + unit tests (vitest) + browser tests (Playwright)
+npm run perf                       # simulation and drawing times, for speed work
 ```
 
 Run `npm run test:all` before you call a change done. Browser tests start their own dev server
-on port 5174, and their screenshots go to `test-results/` (git-ignored).
+(each checkout on its own port), and their screenshots go to `test-results/` (git-ignored).
 
 ## Privacy rules (treat this repository as public)
 
@@ -47,5 +49,8 @@ see.
 ## Conventions
 
 - Code and comments in English.
-- Keep `CONTEXT.md` (layout, rules) and `README.md` (scenarios, controls, URL options) current with
-  every change.
+- Keep `CONTEXT.md` (layout, rules), the pages in `docs/` (how each feature works) and `README.md`
+  (scenarios, controls, URL options) current with every change.
+- Before pushing to `main`, review the change with `/code-review`, giving the user's request as the
+  spec (the pages in `docs/` change along with the code, so they cannot judge it). It checks
+  `CODING_STANDARDS.md`.
