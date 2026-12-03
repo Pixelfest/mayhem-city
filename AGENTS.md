@@ -51,6 +51,3 @@ see.
 - Code and comments in English.
 - Keep `CONTEXT.md` (layout, rules), the pages in `docs/` (how each feature works) and `README.md`
   (scenarios, controls, URL options) current with every change.
-- Before pushing to `main`, review the change with `/code-review`, giving the user's request as the
-  spec (the pages in `docs/` change along with the code, so they cannot judge it). It checks
-  `CODING_STANDARDS.md`.
