@@ -24,6 +24,8 @@ const MAX_GLOW = 3000;
 const MAX_SOFT = 9000;
 const MAX_BALLS = 600;
 const MAX_SCORCH = 250;
+/** Size (m) of the cells in which gone building parts are noted, for what lay on them. */
+const GONE_CELL = 2;
 /** People this much further than the widest radius are looked at too: they move meanwhile. */
 const SPARE = 1;
 
@@ -80,6 +82,8 @@ export class BlastModule implements GameModule {
   private explosions = 0;
   /** People crushed by parts of buildings. */
   private crushed = 0;
+  /** Where parts of buildings went this step (cells of GONE_CELL m): what lay on them comes down. */
+  private gone = new Set<string>();
   private obliterated = 0;
 
   constructor(
@@ -148,7 +152,12 @@ export class BlastModule implements GameModule {
     this.group.add(this.scorch, this.light);
     world.scene.add(this.group);
     this.buildings.onImpact = (at, size, speed) => this.landings.push({ at: at.clone(), size, speed });
-    this.buildings.onPartGone = (at, radius) => this.pistol.clearMarks(at, radius);
+    this.buildings.onPartGone = (at, radius) => {
+      this.pistol.clearMarks(at, radius);
+      // Rubble and chunks that lay on it come down (once per step, for all that went).
+      for (let x = Math.floor((at.x - radius) / GONE_CELL); x <= Math.floor((at.x + radius) / GONE_CELL); x++)
+        for (let z = Math.floor((at.z - radius) / GONE_CELL); z <= Math.floor((at.z + radius) / GONE_CELL); z++) this.gone.add(`${x},${z}`);
+    };
   }
 
   applyDetail(detail: DetailSettings): void {
@@ -331,20 +340,32 @@ export class BlastModule implements GameModule {
     const hard = list.filter((l) => l.speed >= s.crushSpeed || l.size > s.crushSize);
     if (!hard.length) return;
     const cell = 4;
-    const grid = new Map<string, typeof hard>();
+    const key = (x: number, z: number) => (x + 32768) * 65536 + (z + 32768);
+    const grid = new Map<number, typeof hard>();
+    // Only people near where something landed are looked at.
+    let x0 = Infinity;
+    let x1 = -Infinity;
+    let z0 = Infinity;
+    let z1 = -Infinity;
     for (const l of hard) {
-      const key = `${Math.floor(l.at.x / cell)},${Math.floor(l.at.z / cell)}`;
-      (grid.get(key) ?? grid.set(key, []).get(key)!).push(l);
+      const k = key(Math.floor(l.at.x / cell), Math.floor(l.at.z / cell));
+      (grid.get(k) ?? grid.set(k, []).get(k)!).push(l);
+      x0 = Math.min(x0, l.at.x);
+      x1 = Math.max(x1, l.at.x);
+      z0 = Math.min(z0, l.at.z);
+      z1 = Math.max(z1, l.at.z);
     }
+    const margin = cell * 2;
     for (const person of this.people.people) {
-      if (person.away || person.gone) continue;
       const { position } = person.mesh;
+      if (position.x < x0 - margin || position.x > x1 + margin || position.z < z0 - margin || position.z > z1 + margin) continue;
+      if (person.away || person.gone) continue;
       const cx = Math.floor(position.x / cell);
       const cz = Math.floor(position.z / cell);
       let hit: (typeof hard)[number] | null = null;
       for (let x = cx - 1; x <= cx + 1 && !hit; x++)
         for (let z = cz - 1; z <= cz + 1 && !hit; z++)
-          for (const l of grid.get(`${x},${z}`) ?? []) {
+          for (const l of grid.get(key(x, z)) ?? []) {
             const reach = Math.max(0.6, l.size * 0.6);
             if (Math.hypot(l.at.x - position.x, l.at.z - position.z) < reach && l.at.y < position.y + person.look.height + reach) {
               hit = l;
@@ -535,6 +556,14 @@ export class BlastModule implements GameModule {
 
     this.hurtWithRubble();
     this.crush();
+    if (this.gone.size) {
+      const gone = this.gone;
+      this.gone = new Set();
+      const near = (x: number, z: number) => gone.has(`${Math.floor(x / GONE_CELL)},${Math.floor(z / GONE_CELL)}`);
+      const floorAt = (x: number, y: number, z: number) => this.people.casualties.groundAt(x, y, z);
+      this.rubble.unsettle(near, floorAt);
+      this.remains.unsettle(near, floorAt);
+    }
     this.burn(dt);
     this.remains.update(dt);
     this.rubble.update(dt);

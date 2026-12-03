@@ -7,7 +7,7 @@ import type { GameModule } from '../core/module';
 import type { Rng } from '../core/rng';
 import { mergeSettings } from '../core/settings';
 import type { World } from '../core/world';
-import { Debris, pieceFromTriangles, pieceOf, type Block, type Floor } from './debris';
+import { chunkOf, Debris, pieceFromTriangles, pieceOf, type Block, type Floor } from './debris';
 import { near } from './fracture';
 import { Fracturer } from './fracturer';
 import { GlassDebris } from './glass';
@@ -32,8 +32,6 @@ export interface BuildingHit {
 
 interface PaneRef extends Pane {
   chunk: Chunk;
-  /** Once its building is broken up: the part it sits on (it goes with it). */
-  part?: number;
   /** Instance index in the chunk's glass mesh. */
   slot: number;
   broken: boolean;
@@ -266,8 +264,9 @@ export class BuildingsModule implements GameModule {
 
   private maxWreck = 4000;
 
-  /** Near chunks show their frames and sills. Once per drawn frame. */
+  /** Near chunks show their frames and sills; flying rubble is drawn where it is. Once per drawn frame. */
   sync(eye: THREE.Vector3, distance: number): void {
+    this.debris?.sync();
     for (const c of this.chunks) c.detail.visible = c.centre.distanceTo(eye) - c.radius < distance;
   }
 
@@ -428,13 +427,19 @@ export class BuildingsModule implements GameModule {
       });
       built.chunk = null;
     }
-    // Each pane stays glass, on the wall part it sits on, and goes when that part goes.
+    // Each pane stays glass, on the wall parts it sits on (its middle, corners and the halfway
+    // points between), and goes as soon as any of them goes: none is left hanging over a hole.
     for (const p of built.panes) {
-      const at = p.centre.clone().addScaledVector(p.normal, -0.1);
-      const i = f.parts.findIndex((part) => part.side >= 0 && near(part, at.x, at.y, at.z, 0.05));
-      if (i < 0) continue;
-      p.part = i;
-      (this.panesOn.get(f.parts[i]) ?? this.panesOn.set(f.parts[i], []).get(f.parts[i])!).push(p);
+      const side = p.along.clone().multiplyScalar(p.width / 2 - 0.05);
+      const up = new THREE.Vector3(0, p.height / 2 - 0.05, 0);
+      const on = new Set<number>();
+      for (const a of [-1, -0.5, 0, 0.5, 1])
+        for (const b of [-1, -0.5, 0, 0.5, 1]) {
+          const at = p.centre.clone().addScaledVector(side, a).addScaledVector(up, b).addScaledVector(p.normal, -0.1);
+          const i = f.parts.findIndex((part) => part.side >= 0 && near(part, at.x, at.y, at.z, 0.05));
+          if (i >= 0) on.add(i);
+        }
+      for (const i of on) (this.panesOn.get(f.parts[i]) ?? this.panesOn.set(f.parts[i], []).get(f.parts[i])!).push(p);
     }
     for (const handle of built.colliders) {
       world.physics.removeCollider(world.physics.getCollider(handle), false);
@@ -518,19 +523,55 @@ export class BuildingsModule implements GameModule {
     this.onPartGone?.(centre, radius);
   }
 
+  /**
+   * Parts that come off together, grouped into chunks of about `chunkParts` that touch and lie in
+   * the same wall or floor (so a chunk is a flat plate that lies down flat), at most `chunkSize` m
+   * across: each chunk goes on as one piece (far fewer pieces to fly and lie than parts).
+   */
+  private chunksOf(wreck: Wreck, parts: number[]): number[][] {
+    const s = this.settings.damage;
+    const all = wreck.f.parts;
+    const left = new Set(parts);
+    const out: number[][] = [];
+    const flat = (a: number, b: number) => {
+      const [p, q] = [all[a], all[b]];
+      return p.side === q.side && p.kind === q.kind && p.cover === q.cover && p.normal[0] * q.normal[0] + p.normal[1] * q.normal[1] + p.normal[2] * q.normal[2] > 0.99 && Math.abs(p.centre[1] - q.centre[1]) < s.chunkSize && Math.hypot(p.centre[0] - q.centre[0], p.centre[2] - q.centre[2]) < s.chunkSize;
+    };
+    for (const start of parts) {
+      if (!left.has(start)) continue;
+      left.delete(start);
+      const chunk = [start];
+      for (let k = 0; k < chunk.length && chunk.length < s.chunkParts; k++)
+        for (const j of wreck.f.touching[chunk[k]])
+          if (left.has(j) && chunk.length < s.chunkParts && flat(start, j)) {
+            left.delete(j);
+            chunk.push(j);
+          }
+      out.push(chunk);
+    }
+    return out;
+  }
+
+  /** These parts no longer stand, and go on as one piece (not thrown yet). */
+  private takeChunk(built: Built, chunk: number[]): ReturnType<typeof pieceOf> {
+    for (const i of chunk) this.takeQuietly(built, i);
+    return chunkOf(chunk.map((i) => built.wreck!.f.parts[i]));
+  }
+
   /** A storey (or one side of it) gives way: its parts crumble outwards from the building's middle. */
   private crumble(built: Built, k: number, side: number | null = null): void {
     const wreck = built.wreck!;
     const s = this.settings.damage;
     const middle = built.box.getCenter(new THREE.Vector3());
-    for (const i of wreck.crumbling(k, side)) {
-      const [x, y, z] = wreck.f.parts[i].centre;
-      const out = new THREE.Vector3(x - middle.x, 0, z - middle.z);
+    // In chunks of a few parts that hung together: fewer, bigger pieces.
+    for (const chunk of this.chunksOf(wreck, wreck.crumbling(k, side))) {
+      const piece = this.takeChunk(built, chunk);
+      const out = new THREE.Vector3(piece.at.x - middle.x, 0, piece.at.z - middle.z);
       if (out.lengthSq() > 1e-6) out.normalize();
-      out.multiplyScalar(this.rng.range(...s.crumble)).setY(this.rng.range(0, s.crumble[1]));
-      const piece = this.takePart(built, i, out);
+      piece.velocity.copy(out.multiplyScalar(this.rng.range(...s.crumble)).setY(this.rng.range(0, s.crumble[1])));
       piece.spin.set(this.rng.range(-2, 2), this.rng.range(-2, 2), this.rng.range(-2, 2));
-      this.onImpact?.(new THREE.Vector3(x, y, z), Math.sqrt(wreck.f.parts[i].area), 0);
+      this.debris!.throw(piece);
+      this.onImpact?.(piece.at.clone(), Math.sqrt(piece.area), 0);
     }
   }
 
@@ -545,7 +586,7 @@ export class BuildingsModule implements GameModule {
         this.takePart(built, group[0]);
         continue;
       }
-      const pieces = group.map((i) => this.takeQuietly(built, i));
+      const pieces = this.chunksOf(wreck, group).map((chunk) => this.takeChunk(built, chunk));
       const area = pieces.reduce((s, p) => s + p.area, 0);
       const centre = pieces.reduce((c, p) => c.addScaledVector(p.at, p.area), new THREE.Vector3()).divideScalar(area || 1);
       // It leans towards the hole, else outwards.

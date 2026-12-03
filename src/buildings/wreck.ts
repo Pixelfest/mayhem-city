@@ -13,7 +13,8 @@
  *   gives way, and everything above comes down.
  * - **Support:** a part stands when it hangs together with the ground through standing parts, and
  *   its cheapest way down (sideways metres only) is at most `span` longer than when the building was
- *   whole. What fails falls as connected sections.
+ *   whole (`floorSpan` for a floor), and it is held by more than one standing neighbour (or stands
+ *   on the ground). What fails falls as connected sections.
  * - **Crushing:** a section that drops `crushDrop` m onto a storey and weighs at least `crushShare`
  *   of it crushes that storey too and falls on: a building pancakes down.
  *
@@ -39,7 +40,7 @@ export class Wreck {
   last: THREE.Vector3 | null = null;
   private readonly meshes: THREE.Mesh[] = [];
   private readonly dirty = new Set<number>();
-  private readonly grid = new Map<string, number[]>();
+  private readonly grid = new Map<number, number[]>();
   private readonly storeyArea: number[];
   private readonly storeys: number;
 
@@ -63,7 +64,7 @@ export class Wreck {
       const b = p.box;
       for (let x = Math.floor(b[0]); x <= Math.floor(b[3]); x++)
         for (let z = Math.floor(b[2]); z <= Math.floor(b[5]); z++) {
-          const key = `${x},${z}`;
+          const key = gridKey(x, z);
           const list = this.grid.get(key);
           if (list) list.push(i);
           else this.grid.set(key, [i]);
@@ -125,7 +126,7 @@ export class Wreck {
 
   /** The top of the highest standing part under (x, z) that is no higher than y. */
   topBelow(x: number, z: number, y: number): { y: number; part: number } | null {
-    const list = this.grid.get(`${Math.floor(x)},${Math.floor(z)}`);
+    const list = this.grid.get(gridKey(Math.floor(x), Math.floor(z)));
     if (!list) return null;
     let best: { y: number; part: number } | null = null;
     for (const i of list) {
@@ -216,8 +217,17 @@ export class Wreck {
     const { parts, touching, baseline } = this.f;
     const cost = supportCost(parts, touching, this.standing);
     const loose = new Set<number>();
-    parts.forEach((_, i) => {
-      if (this.standing[i] && !(cost[i] <= baseline[i] + this.s.span)) loose.add(i);
+    parts.forEach((p, i) => {
+      if (!this.standing[i]) return;
+      // Floors rest on walls: they may carry their load less far sideways than walls.
+      const span = p.kind === WALL || p.cover ? this.s.span : this.s.floorSpan;
+      if (!(cost[i] <= baseline[i] + span)) loose.add(i);
+      // A piece held by one neighbour only, beside or above it (not on the ground, not standing on
+      // it), is a dangling bit: it breaks off.
+      else if (!p.grounded) {
+        const held = touching[i].filter((j) => this.standing[j]);
+        if (held.length === 0 || (held.length === 1 && parts[held[0]].centre[1] > p.centre[1] - this.s.restsOn)) loose.add(i);
+      }
     });
     const groups: number[][] = [];
     for (const start of loose) {
@@ -251,6 +261,9 @@ export class Wreck {
     }
   }
 }
+
+/** A 1 m cell's key, as one number. */
+const gridKey = (x: number, z: number): number => (x + 32768) * 65536 + (z + 32768);
 
 /** How far (x, z) is from a side, measured on the ground. */
 function toLine(x: number, z: number, [a, b]: [[number, number], [number, number]]): number {

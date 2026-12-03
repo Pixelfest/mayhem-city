@@ -3,8 +3,10 @@
  * one bounce) until it lands on the ground, on the heap of parts already lying there, or on a part
  * of a building that still stands, and then lies still. A section that gives way falls as one block,
  * leaning, until it hits something: it then breaks into its parts or, heavy enough, crushes the
- * storey it lands on (the caller decides). Flying parts are one mesh rewritten every step; parts
- * lying still go into batches that are only rebuilt when one of them has to move again.
+ * storey it lands on (the caller decides). Flying parts are one mesh, rewritten once per drawn
+ * frame (`sync`) into buffers that are kept; parts lying still go into batches that are only
+ * rebuilt when one of them has to move again. A part in flight looks up what is under it only now
+ * and then, and every step once it is close.
  */
 import * as THREE from 'three';
 import type { DamageSettings, Part } from './fracture';
@@ -35,6 +37,9 @@ export interface Piece {
   /** Lying on a standing part: moves again when that part goes. */
   on: { owner: unknown; part: number } | null;
   batch: Batch | null;
+  /** In flight: what is under it (looked up now and then), and seconds to the next look. */
+  below?: { floor: Floor; top: number };
+  lookIn?: number;
 }
 
 export interface Block {
@@ -58,6 +63,12 @@ interface Batch {
 }
 
 const GRAVITY = 9.81;
+/** A heap cell's key: its column, row and surface level (half metres), as one number. */
+const cellKey = (x: number, z: number, level: number): number => ((x + 32768) * 65536 + (z + 32768)) * 4096 + (level + 2048);
+const cellOf = (key: number): [number, number] => {
+  const xz = Math.floor(key / 4096);
+  return [Math.floor(xz / 65536) - 32768, (xz % 65536) - 32768];
+};
 const m4 = new THREE.Matrix4();
 const v = new THREE.Vector3();
 const q = new THREE.Quaternion();
@@ -87,6 +98,58 @@ export function pieceOf(part: Part): Piece {
     bounced: false,
     area: part.area,
     normal: new THREE.Vector3(...part.normal),
+    on: null,
+    batch: null,
+  };
+}
+
+/**
+ * Several parts that come off together as one piece (a chunk of a section that broke up): their
+ * triangles round their joint middle; it lies down on the broad face of its biggest part.
+ */
+export function chunkOf(parts: Part[]): Piece {
+  if (parts.length === 1) return pieceOf(parts[0]);
+  let area = 0;
+  const c = new THREE.Vector3();
+  for (const p of parts) {
+    c.x += p.centre[0] * p.area;
+    c.y += p.centre[1] * p.area;
+    c.z += p.centre[2] * p.area;
+    area += p.area;
+  }
+  c.divideScalar(area || 1);
+  const join = (key: 'position' | 'hull') => {
+    const out = new Float32Array(parts.reduce((n, p) => n + p[key].length, 0));
+    let k = 0;
+    for (const p of parts) {
+      const a = p[key];
+      for (let i = 0; i < a.length; i += 3) {
+        out[k++] = a[i] - c.x;
+        out[k++] = a[i + 1] - c.y;
+        out[k++] = a[i + 2] - c.z;
+      }
+    }
+    return out;
+  };
+  const colors = new Float32Array(parts.reduce((n, p) => n + p.color.length, 0));
+  let k = 0;
+  for (const p of parts) {
+    colors.set(p.color, k);
+    k += p.color.length;
+  }
+  const local = join('position');
+  const biggest = parts.reduce((a, b) => (b.area > a.area ? b : a));
+  return {
+    local,
+    color: colors,
+    hull: withBox(join('hull'), local),
+    at: c,
+    turn: new THREE.Quaternion(),
+    velocity: new THREE.Vector3(),
+    spin: new THREE.Vector3(),
+    bounced: false,
+    area,
+    normal: new THREE.Vector3(...biggest.normal),
     on: null,
     batch: null,
   };
@@ -159,6 +222,16 @@ function placed(pieces: Iterable<Piece>): THREE.BufferGeometry {
   for (const p of pieces) n += p.local.length;
   const position = new Float32Array(n);
   const color = new Float32Array(n);
+  placeInto(pieces, position, color);
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(position, 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(color, 3));
+  geo.computeBoundingSphere();
+  return geo;
+}
+
+/** Triangles of pieces where they are now, written into these arrays. */
+function placeInto(pieces: Iterable<Piece>, position: Float32Array, color: Float32Array): void {
   let k = 0;
   for (const p of pieces) {
     m4.compose(p.at, p.turn, v.set(1, 1, 1));
@@ -175,11 +248,6 @@ function placed(pieces: Iterable<Piece>): THREE.BufferGeometry {
     color.set(p.color, k);
     k += a.length;
   }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(position, 3));
-  geo.setAttribute('color', new THREE.BufferAttribute(color, 3));
-  geo.computeBoundingSphere();
-  return geo;
 }
 
 /** The lowest corner of a piece's hull, turned and placed. */
@@ -192,15 +260,39 @@ function lowest(p: Piece): number {
   return p.at.y + low;
 }
 
+/** The lowest point of a piece's own triangles (not its box), turned and placed. */
+function lowestReal(p: Piece): number {
+  let low = Infinity;
+  for (let i = 0; i < p.local.length; i += 3) {
+    v.set(p.local[i], p.local[i + 1], p.local[i + 2]).applyQuaternion(p.turn);
+    if (v.y < low) low = v.y;
+  }
+  return p.local.length ? p.at.y + low : lowest(p);
+}
+
+/** A piece moving from where it landed to where it lies (it tips over, slides off a heap). */
+interface Easing {
+  p: Piece;
+  fromAt: THREE.Vector3;
+  fromTurn: THREE.Quaternion;
+  toAt: THREE.Vector3;
+  toTurn: THREE.Quaternion;
+  age: number;
+  time: number;
+}
+
 export class Debris {
   private flying: Piece[] = [];
+  private easing: Easing[] = [];
   private blocks: Block[] = [];
   private batches: Batch[] = [];
   private settled: Piece[] = [];
   private resting = 0;
   private maxResting = 4000;
   private readonly flyingMesh: THREE.Mesh;
-  private readonly pile = new Map<string, number>();
+  /** Floats drawn of the flying ones last frame. */
+  private drawnFlying = 0;
+  private readonly pile = new Map<number, number>();
   /** Where something under lying pieces went since the last look (x, z). */
   private unsettled = new THREE.Box2();
   private sinceBatch = 0;
@@ -229,7 +321,7 @@ export class Debris {
   }
 
   get flyingCount(): number {
-    return this.flying.length + this.blocks.reduce((s, b) => s + b.pieces.length, 0);
+    return this.flying.length + this.easing.length + this.blocks.reduce((s, b) => s + b.pieces.length, 0);
   }
 
   get restingCount(): number {
@@ -276,6 +368,14 @@ export class Debris {
     const woken = new Set<Piece>();
     for (const b of this.batches) for (const p of b.pieces) if (p.on && p.on.owner === owner && p.on.part === part) woken.add(p);
     for (const p of this.settled) if (p.on && p.on.owner === owner && p.on.part === part) woken.add(p);
+    // Still tipping into place on it: it falls from where it is now.
+    this.easing = this.easing.filter((m) => {
+      if (!(m.p.on && m.p.on.owner === owner && m.p.on.part === part)) return true;
+      m.p.on = null;
+      m.p.bounced = true;
+      this.throw(m.p);
+      return false;
+    });
     if (woken.size) this.release(woken);
   }
 
@@ -310,16 +410,24 @@ export class Debris {
       const from = p.at.clone();
       p.at.addScaledVector(p.velocity, dt);
       // Not through walls, parts that stand or trunks: it bounces off.
-      const wall = this.solid(from, p.at);
+      const wall = Math.abs(p.velocity.x) + Math.abs(p.velocity.z) > this.s.lookSideways ? this.solid(from, p.at) : null;
       if (wall && wall.normal.y < 0.7 && p.velocity.dot(wall.normal) < 0) {
         p.at.copy(wall.point).addScaledVector(wall.normal, this.s.clearance);
         p.velocity.addScaledVector(wall.normal, -2 * p.velocity.dot(wall.normal)).multiplyScalar(this.s.bounce);
       }
       p.turn.multiply(q.setFromEuler(e.set(p.spin.x * dt, p.spin.y * dt, p.spin.z * dt)));
       const low = lowest(p);
-      const floor = this.floorAt(p.at.x, low + 0.3, p.at.z);
-      const y = Math.max(floor.y, this.heapUnder(p, floor.y));
+      // What is under it: looked up now and then, and every step once it is close.
+      p.lookIn = (p.lookIn ?? 0) - dt;
+      if (!p.below || p.lookIn <= 0 || low < p.below.top + this.s.lookClose) {
+        const floor = this.floorAt(p.at.x, low + 0.3, p.at.z);
+        p.below = { floor, top: Math.max(floor.y, this.heapUnder(p, floor.y)) };
+        p.lookIn = this.s.lookEvery;
+      }
+      const floor = p.below.floor;
+      const y = p.below.top;
       if (low > y) return true;
+      p.below = undefined;
       p.at.y += y - low;
       const speed = p.velocity.length();
       this.onLand(p.at, Math.sqrt(p.area), speed);
@@ -337,6 +445,18 @@ export class Debris {
       return false;
     });
     for (const p of still) this.settle(p, ...landedOn.get(p)!);
+
+    // Pieces tipping and sliding into place; then they lie.
+    this.easing = this.easing.filter((m) => {
+      m.age += dt;
+      const t = Math.min(1, m.age / m.time);
+      const k = t * t * (3 - 2 * t);
+      m.p.at.lerpVectors(m.fromAt, m.toAt, k);
+      m.p.turn.slerpQuaternions(m.fromTurn, m.toTurn, k);
+      if (t < 1) return true;
+      this.settled.push(m.p);
+      return false;
+    });
 
     // What lost what it lay on falls again.
     this.restack();
@@ -356,12 +476,34 @@ export class Debris {
       this.trim();
     }
 
-    // The flying ones, drawn where they are.
+  }
+
+  /** The flying ones, drawn where they are: once per drawn frame, into buffers that are kept. */
+  sync(): void {
+    const moving = this.easing.length ? [...this.flying, ...this.easing.map((m) => m.p)] : this.flying;
+    let n = 0;
+    for (const p of moving) n += p.local.length;
+    if (!n && !this.drawnFlying) return;
+    this.drawnFlying = n;
     const geo = this.flyingMesh.geometry;
-    if (this.flying.length || geo.getAttribute('position')) {
-      this.flyingMesh.geometry = this.flying.length ? placed(this.flying) : new THREE.BufferGeometry();
+    let position = geo.getAttribute('position') as THREE.BufferAttribute | undefined;
+    if (!position || position.array.length < n) {
+      const size = Math.max(3 * 3 * 1024, n * 2);
       geo.dispose();
+      const fresh = new THREE.BufferGeometry();
+      position = new THREE.BufferAttribute(new Float32Array(size), 3).setUsage(THREE.DynamicDrawUsage);
+      fresh.setAttribute('position', position);
+      fresh.setAttribute('color', new THREE.BufferAttribute(new Float32Array(size), 3).setUsage(THREE.DynamicDrawUsage));
+      this.flyingMesh.geometry = fresh;
     }
+    const color = this.flyingMesh.geometry.getAttribute('color') as THREE.BufferAttribute;
+    placeInto(moving, position.array as Float32Array, color.array as Float32Array);
+    this.flyingMesh.geometry.setDrawRange(0, n / 3);
+    position.clearUpdateRanges();
+    color.clearUpdateRanges();
+    position.addUpdateRange(0, n);
+    color.addUpdateRange(0, n);
+    position.needsUpdate = color.needsUpdate = true;
   }
 
   /** Lie down where it is, on what is below. */
@@ -384,7 +526,7 @@ export class Debris {
     const tilt = this.s.tilt * Math.sin(p.turn.x * 13 + p.turn.z * 7);
     const flat = new THREE.Quaternion().setFromUnitVectors(n, up.applyAxisAngle(new THREE.Vector3(1, 0, 0), tilt));
     p.turn.premultiply(flat);
-    p.at.y += floor - lowest(p);
+    p.at.y += floor - lowestReal(p);
     // Not half in a wall: out of anything solid its corners are in, then down on what is there.
     for (let k = 0; k < 3; k++) {
       const push = new THREE.Vector3();
@@ -394,7 +536,7 @@ export class Debris {
       }
       if (push.lengthSq() < 1e-6) break;
       p.at.add(push.setY(0));
-      const low = lowest(p);
+      const low = lowestReal(p);
       const under = this.floorAt(p.at.x, low + 0.3, p.at.z);
       p.at.y += Math.max(under.y, this.heapUnder(p, under.y)) - low;
     }
@@ -404,11 +546,22 @@ export class Debris {
   private settle(p: Piece, floor?: number, surface?: number): void {
     this.landed++;
     p.velocity.set(0, 0, 0);
+    const fromAt = p.at.clone();
+    const fromTurn = p.turn.clone();
     if (floor !== undefined && surface !== undefined) [floor, surface] = this.slide(p, floor, surface);
     if (floor !== undefined) this.layDown(p, floor);
     p.surface = surface;
     if (surface !== undefined) this.raise(p, surface);
-    this.settled.push(p);
+    // It does not jump there: it tips over and slides into place in a moment.
+    const way = fromAt.distanceTo(p.at) + fromTurn.angleTo(p.turn) * 0.5;
+    if (way < 0.02) {
+      this.settled.push(p);
+      return;
+    }
+    const e = this.s.ease;
+    this.easing.push({ p, fromAt, fromTurn, toAt: p.at.clone(), toTurn: p.turn.clone(), age: 0, time: Math.min(e.most, e.least + e.perMetre * way) });
+    p.at.copy(fromAt);
+    p.turn.copy(fromTurn);
   }
 
   /**
@@ -430,7 +583,9 @@ export class Debris {
         const z = p.at.z + az * c;
         const under = this.floorAt(x, here + 0.3, z);
         const h = Math.max(under.y, this.heap(x, z, under.y));
-        if (h < best - this.s.repose * c * Math.hypot(ax, az)) {
+        // Steeper than it can stand, or the heap here already as high as heaps get: anywhere lower.
+        const drop = here - surface > this.s.pileMost ? 0 : this.s.repose * c * Math.hypot(ax, az);
+        if (h < best - drop) {
           best = h;
           dx = ax * c;
           dz = az * c;
@@ -481,8 +636,9 @@ export class Debris {
       for (let z = Math.floor(z0 / c); z <= Math.floor(z1 / c); z++) {
         const d = Math.min(1, Math.hypot(((x + 0.5) * c - mx) / rx, ((z + 0.5) * c - mz) / rz));
         // Its full height over most of it, falling off only at its edge.
-        const top = lo + (hi - lo) * Math.min(1, (1 - d) / 0.25) - this.s.layer;
-        const key = `${x},${z},${level}`;
+        // No higher than heaps get (where nothing is lower round about, what comes lies in it).
+        const top = Math.min(surface + this.s.pileMost, lo + (hi - lo) * Math.min(1, (1 - d) / 0.25) - this.s.layer);
+        const key = cellKey(x, z, level);
         this.pile.set(key, Math.max(this.pile.get(key) ?? surface, top));
       }
   }
@@ -504,7 +660,7 @@ export class Debris {
       .sort((a, b) => a.e.lo - b.e.lo);
     // The heap there, cleared (on every surface).
     for (const key of [...this.pile.keys()]) {
-      const [x, z] = key.split(',').map(Number);
+      const [x, z] = cellOf(key);
       if ((x + 1) * c >= area.min.x && x * c <= area.max.x && (z + 1) * c >= area.min.y && z * c <= area.max.y) this.pile.delete(key);
     }
     const loose = new Set<Piece>();
@@ -562,7 +718,7 @@ export class Debris {
   /** The heap on a surface (the ground, or a floor) at (x, z). */
   private heap(x: number, z: number, surface: number): number {
     const c = this.s.pileCell;
-    return this.pile.get(`${Math.floor(x / c)},${Math.floor(z / c)},${Math.round(surface * 2)}`) ?? surface;
+    return this.pile.get(cellKey(Math.floor(x / c), Math.floor(z / c), Math.round(surface * 2))) ?? surface;
   }
 
   /** What a falling block has come down on, if anything yet. */

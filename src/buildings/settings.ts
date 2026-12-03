@@ -216,7 +216,7 @@ export const BUILDING_SETTINGS = {
     /** Glass shards of a pane that goes with its part, as a share of a shot pane's. */
     paneShards: 0.25,
     /** At most this many such panes shatter per step; the others go without shards. */
-    panesPerStep: 6,
+    panesPerStep: 3,
     /** Parts out to this many times a hit's radius crack; a cracked part holds up this share of what it did. */
     crack: 1.8,
     crackedHolds: 0.75,
@@ -228,7 +228,11 @@ export const BUILDING_SETTINGS = {
      * its cheapest way down (counting only sideways metres) is at most `span` longer than when the
      * building was whole. A part that fails takes what it alone held up with it.
      */
-    span: 4,
+    span: 2,
+    /** The same for a floor: it rests on walls, it hardly hangs from the side. */
+    floorSpan: 1,
+    /** A part held by one neighbour stays only when it stands on it: that one's middle this much (m) lower. */
+    restsOn: 0.5,
     /**
      * One side of a storey whose walls are down to this share (cracked parts count `crackedHolds`) gives way,
      * with the floor above it to the middle of the building (at least `sideReach` in); two sides, or all walls down to it: the storey.
@@ -259,6 +263,17 @@ export const BUILDING_SETTINGS = {
     tilt: 0.15,
     /** How far (m) a part is kept from a wall it flies into or comes to rest against. */
     clearance: 0.05,
+    /**
+     * A part in flight looks up what is under it every `lookEvery` s, and every step once it is
+     * within `lookClose` m of it; it checks for walls in its way only while moving sideways faster
+     * than `lookSideways` m/s.
+     */
+    lookEvery: 0.2,
+    lookClose: 1.5,
+    lookSideways: 1,
+    /** A section that breaks up, or a storey that crumbles, comes apart in flat chunks of at most this many parts of one wall or floor, at most `chunkSize` m across. */
+    chunkParts: 5,
+    chunkSize: 4,
     /** Most parts in the air at once; any more land straight away. */
     maxFlying: 700,
     /** Size (m) of the cells of the heap that parts pile up on, and how far (m) the next may sink into the top of what lies there (they are not flat). */
@@ -268,8 +283,12 @@ export const BUILDING_SETTINGS = {
      * Rubble does not stack up in towers: a part that would lie on a heap steeper than this (m up
      * per m across) slides down it first, at most `slideMost` cells.
      */
-    repose: 0.6,
-    slideMost: 8,
+    repose: 0.45,
+    slideMost: 12,
+    /** Heaps get no higher than this (m) over the ground or floor they lie on. */
+    pileMost: 3,
+    /** A part that lands tips and slides into where it lies over this many seconds (least, per metre and rad/2 it moves, most). */
+    ease: { least: 0.12, perMetre: 0.15, most: 0.5 },
     /** A lying part with more than this (m) of air under it (what it lay on went) falls again. */
     gapMost: 0.3,
   },

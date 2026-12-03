@@ -51,6 +51,7 @@ describe('rubble', () => {
       for (let k = 0; k < 90; k++) debris.update(1 / 60);
       return p;
     });
+    for (let k = 0; k < 60; k++) debris.update(1 / 60);
     expect(debris.flyingCount).toBe(0);
     // Forty 0.3 m slabs of 2 × 2 m dropped on one spot (48 m³): a heap of about 2.5 m at a slope
     // of 0.6, not a tower of 12 m.

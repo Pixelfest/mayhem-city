@@ -106,9 +106,13 @@ passes a bigger radius. Numbers in `BUILDING_SETTINGS.damage` (`settings.buildin
   fly off; parts out to `crack` × the radius crack (a cracked part holds up `crackedHolds` of what
   it did). A building that would only crack stays whole.
 - **What gives way** (`wreck.ts`), looked at every `wave` s while things change:
-  - *Support:* a part stands when it hangs together with the ground through standing parts and its
-    cheapest way down is at most `span` (4 m) longer than its baseline. What fails falls as
-    connected sections, leaning towards the last hit.
+  - *Support:* a part stands when it hangs together with the ground through standing parts, its
+    cheapest way down is at most `span` (2 m; `floorSpan` 1 m for a floor, which rests on walls)
+    longer than its baseline, and it is held by more than one standing part (or stands on the one
+    under it, or on the ground). What fails falls as connected sections, leaning towards the last
+    hit; a section breaks up into flat chunks of up to `chunkParts` (5) parts of one wall or floor,
+    at most `chunkSize` (4 m) across, and so does a storey that crumbles: far fewer pieces to fly
+    and lie.
   - *Sides:* one side of a storey whose walls are down to `storeyFails` (0.45)
     gives way, with the floor above it to the middle of the building (a floor spans from wall to
     wall; it does not hang from one): part of the building comes down.
@@ -118,31 +122,40 @@ passes a bigger radius. Numbers in `BUILDING_SETTINGS.damage` (`settings.buildin
   - *Crushing:* a falling section that drops `crushDrop` m onto a storey and weighs at least
     `crushShare` of it crushes that storey and falls on: buildings pancake.
 - **Debris** (`debris.ts`): no physics bodies. A section falls as one mesh until it hits
-  something, then breaks into its parts. A loose part flies with gravity and a spin, bounces off
-  walls, standing parts and trunks it flies into (a ray against fixed colliders each step), bounces
-  once on landing, and lies down on its broad face (a little askew) on the ground, on a floor that
-  still stands, or on the heap; then it is pushed out of any wall its corners ended up in. Its
-  corners include the box round all it carries (a balcony).
+  something, then breaks into its chunks. A loose piece flies with gravity and a spin, bounces off
+  walls, standing parts and trunks it flies into (a ray against fixed colliders, only while it
+  moves sideways faster than 1 m/s), bounces once on landing, and lies down on its broad face (a
+  little askew) on the ground, on a floor that still stands, or on the heap; then it is pushed out
+  of any wall its corners ended up in. It rests on its lowest real point (not its box), and does
+  not jump there: it tips and slides into place over 0.12–0.5 s. In flight it looks up what is
+  under it every 0.2 s, and every step once within 1.5 m of it. The flying ones are drawn as one
+  mesh, written once per drawn frame (`sync`) into buffers that are kept.
 - **The heap:** a height per 1 m cell and per surface (the ground, each floor). A part settles at
   the average height under its middle and corners, and raises the cells under it to its top (its
   bottom at its edge), so the next lies on it, not in it. Where the heap is steeper than `repose`
   (0.6 m per m) beyond its edge it slides down first (at most `slideMost` times, never through a
-  wall): rubble spreads into a heap instead of stacking into a tower. When something under lying
+  wall), and where the heap is already `pileMost` (3 m) high it moves to anything lower near it;
+  heaps get no higher. Rubble spreads into a heap instead of stacking into a tower. When something under lying
   parts goes (a floor, a part they lay on, rubble cleared over the limit), the heap there is built
   again from what still lies there, lowest first, and a part with more than `gapMost` (0.3 m) of
   air under it falls again: nothing is left floating.
 - A broken side on the edge of a plate (a wall's end in the facade round the corner) is drawn 2 cm
   into its part, so it does not flicker against the surface it lies in.
+- **Small rubble and chunks of people** (`blast/scatter.ts`) that lay on a part that went fall to
+  what is under it now (`Scatter.unsettle`, once per step for every place a part went).
+- **Glass:** a pane is tied to every wall part under it, and goes as soon as any of them goes.
 - **Dust and crushing** (`blast/blastModule.ts`, `settings.blast.collapse`): parts that land hard
   raise dust (the biggest few per step); anyone under a part landing at 5 m/s or more, or under a
   big section, is killed. Children only run, the player is never hurt.
 - **Measured** (`rocket-range`, this laptop, medium): breaking up the 10-storey office (1,388
   parts) takes about 180 ms, in the worker. The step in which the rocket hits it takes about 37 ms
   (colliders and meshes); with the parts made on the spot it would be about 220 ms. A
-  three-storey block of 286 parts coming down: no step above 11 ms. The whole office coming down
-  (1,388 parts, 400 panes): no step above 28 ms (before the heap checks; a three-storey block
-  coming down now peaks at 39 ms). How many rockets at a ground-floor front bring
-  that side down (town, seed 7): a 2-storey house 3, an 8-storey apartment block 6; one rocket
-  never does.
+  three-storey block of 286 parts coming down: no step above 11 ms. Five rockets into a 9-storey
+  apartment block in `town-buildings` (seed 7, 1,400 parts, 500 coming down), live in the browser:
+  109–163 fps throughout, no step above 25 ms; 236 pieces lie in heaps of at most 3 m. (Before
+  chunks and the cheaper flight: 0–1 fps, 14 ms a step in flying rubble alone.) How many rockets at a ground-floor front bring
+  that side down (town, seed 7, measured before `span` went from 4 to 2 m): a 2-storey house 3,
+  an 8-storey apartment block 6; one rocket never does. In `rocket-range` the three-storey block's
+  front now comes down after 3 and the whole block after 1–3 more along its side.
 - **Not built:** sections that tip over on a hinge, rubble you can climb (lying parts have no
   colliders), fire. Tests: `tests/unit/fracture.test.ts`, the collapse test in `tests/e2e/rocket.spec.ts`.

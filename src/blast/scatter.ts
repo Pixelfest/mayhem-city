@@ -1,7 +1,7 @@
 /**
  * Pieces that are thrown, land and stay: chunks of people and wall rubble. No physics bodies: a
  * piece flies along an arc down to a floor worked out when it was thrown, and once it lies it is
- * never touched again, so thousands cost only their drawing. Each kind is one InstancedMesh per
+ * left alone (so thousands cost only their drawing) until what it lies on goes (`unsettle`). Each kind is one InstancedMesh per
  * layer, used as a ring: when it is full, the oldest makes way. They cast no shadows.
  */
 import * as THREE from 'three';
@@ -43,6 +43,8 @@ export class Scatter {
   private readonly tinted: THREE.InstancedMesh[];
   /** Pieces in the air, by slot. */
   readonly flying = new Map<number, Flying>();
+  /** Pieces lying still, by slot (for when what they lie on goes). */
+  private readonly lying = new Map<number, Flying>();
   private limit: number;
   private next = 0;
   private used = 0;
@@ -82,6 +84,8 @@ export class Scatter {
     // Everything comes down, then the ring starts afresh with the newest.
     for (const [slot, piece] of this.flying) this.settle(slot, piece);
     this.flying.clear();
+    // Slots move: what lies is no longer followed.
+    this.lying.clear();
     const keep = Math.min(this.used, limit);
     const oldest = this.used < this.limit ? 0 : this.next;
     const copy = (attribute: THREE.BufferAttribute) => {
@@ -108,6 +112,7 @@ export class Scatter {
     this.next = (this.next + 1) % this.limit;
     this.used = Math.min(this.used + 1, this.limit);
     const flying: Flying = { ...piece, travelled: 0, bounced: false };
+    this.lying.delete(slot);
     this.flying.set(slot, flying);
     for (const mesh of this.meshes) mesh.count = this.used;
     for (const mesh of this.tinted) {
@@ -153,7 +158,22 @@ export class Scatter {
   private settle(slot: number, p: Flying): void {
     p.at.y = p.floor + p.size.y * 0.3;
     p.rotation.set(0, p.rotation.y, 0);
+    this.lying.set(slot, p);
     this.write(slot, p);
+  }
+
+  /**
+   * What lies where `near(x, z)` may have lost what it lay on: each piece there asks `floorAt`
+   * again and, when that is lower, falls to it.
+   */
+  unsettle(near: (x: number, z: number) => boolean, floorAt: (x: number, y: number, z: number) => number): void {
+    for (const [slot, p] of this.lying) {
+      if (!near(p.at.x, p.at.z)) continue;
+      const floor = floorAt(p.at.x, p.floor + 0.05, p.at.z);
+      if (floor > p.floor - 0.05) continue;
+      this.lying.delete(slot);
+      this.flying.set(slot, { ...p, floor, velocity: new THREE.Vector3(), room: Infinity, travelled: 0, bounced: true });
+    }
   }
 
   /** Only what changed is uploaded. */

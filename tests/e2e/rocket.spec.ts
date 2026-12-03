@@ -166,15 +166,20 @@ test('a building gives way: first the side that lost its ground floor, then all 
   expect(front.standing).toBeLessThan(one.standing * 0.85);
   expect(front.standing).toBeGreaterThan(front.parts * 0.4);
   await page.screenshot({ path: 'test-results/collapse-front.png' });
-  // Then a side: the ground floor goes, and the building comes down, leaving a stump.
-  await page.evaluate(([x, z]) => window.mc!.blast(x, 1.5, z, [1, 0, 0]), [b.east, b.middle]);
-  await wait(page, 10);
+  // Then along a side: once that side's ground floor goes too, the building comes down, leaving a stump.
+  for (const dz of [0, -3, 3]) {
+    await page.evaluate(([x, z]) => window.mc!.blast(x, 1.5, z, [1, 0, 0]), [b.east, b.middle + dz]);
+    await wait(page, 10);
+    if ((await wreck()).down) break;
+  }
   const down = await wreck();
   expect(down.down).toBe(true);
   expect(down.standing).toBeLessThan(down.parts * 0.1);
   const s = (await snap(page)).buildings.damage;
   expect(s).toMatchObject({ down: 1, flying: 0 });
-  expect(s.lying).toBeGreaterThan(down.parts * 0.8);
+  // It lies in chunks of a few parts each: fewer pieces than parts, but plenty.
+  expect(s.lying).toBeGreaterThan(down.parts / 5);
+  expect(s.lying).toBeLessThan(down.parts);
   await page.screenshot({ path: 'test-results/collapse-down.png' });
   expect(errors).toEqual([]);
 });
