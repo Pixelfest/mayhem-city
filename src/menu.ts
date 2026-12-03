@@ -1,4 +1,5 @@
 import { TOWN_LOTS } from './core/roads';
+import { PEOPLE_SETTINGS, PER_LOT } from './people/settings';
 import { SCENARIOS } from './scenarios';
 
 /** The scenario picker (scenarios.html): every scenario in the list, with links into the game. */
@@ -35,11 +36,14 @@ const seed = document.querySelector<HTMLInputElement>('#city-seed')!;
 const lots = document.querySelector<HTMLInputElement>('#city-lots')!;
 lots.min = String(TOWN_LOTS.min);
 lots.max = String(TOWN_LOTS.max);
+const people = document.querySelector<HTMLSelectElement>('#city-people')!;
+for (let n = PER_LOT.min; n <= PER_LOT.max; n++) people.add(new Option(String(n)));
+people.value = String(PEOPLE_SETTINGS.perLot);
 document.querySelector('#city-random')!.addEventListener('click', () => {
   seed.value = String(crypto.getRandomValues(new Uint32Array(1))[0] % 100000);
 });
 form.addEventListener('submit', (e) => {
   e.preventDefault();
   const above = (e.submitter as HTMLElement | null)?.id === 'city-above';
-  location.href = `./?scenario=town-buildings&seed=${Number(seed.value)}&lots=${Number(lots.value)}${above ? '' : '&view=fps'}`;
+  location.href = `./?scenario=town-buildings&seed=${Number(seed.value)}&lots=${Number(lots.value)}&people=${Number(people.value)}${above ? '' : '&view=fps'}`;
 });

@@ -31,6 +31,8 @@ export interface Drawn {
    */
   wounded?: boolean;
   revision?: number;
+  /** Gone indoors: not drawn at all. */
+  away?: boolean;
 }
 
 /** What is being looked from, for one drawn frame. */
@@ -77,12 +79,16 @@ interface Entry {
   drawn: number;
   /** The model's matrices have been computed (enough, once, for someone standing). */
   placed: boolean;
+  /** Where, which way and in which pose their boxes were written, to see when they have moved. */
+  at: { x: number; y: number; z: number; yaw: number; pose: Pose };
 }
 
 /** How far past the switch distance a person must be to change, so nobody flickers. */
 const HYSTERESIS = 0.05;
 /** Metres of room around a person before they count as out of view: their shadow reaches in. */
 const MARGIN = 2;
+/** Boxes are turned to a person again once their heading is this far off (radians). */
+const TURNED = 0.05;
 const matrix = new THREE.Matrix4();
 const sphere = new THREE.Sphere();
 const colorOf = (part: THREE.Mesh): THREE.Color => (part.material as THREE.MeshStandardMaterial).color;
@@ -111,7 +117,7 @@ export class PeopleBatches {
   }
 
   add(person: Drawn): void {
-    const entry: Entry = { person, parts: [], joints: [], far: new FarModel(person.mesh, person.look), block: 0, level: 'hidden', shown: NaN, drawn: 0, placed: false };
+    const entry: Entry = { person, parts: [], joints: [], far: new FarModel(person.mesh, person.look), block: 0, level: 'hidden', shown: NaN, drawn: 0, placed: false, at: { x: 0, y: 0, z: 0, yaw: 0, pose: 'standing' } };
     this.entries.push(entry);
     this.byPerson.set(person, entry);
     this.stale = true;
@@ -157,6 +163,13 @@ export class PeopleBatches {
         this.leave(e);
         if (level === 'full') this.enterFull(e);
         else if (level === 'simple') this.enterSimple(e, view);
+      } else if (level === 'simple') {
+        // Someone walking about: their boxes are written again where they are, in the same block.
+        const { position, rotation } = e.person.mesh;
+        const at = e.at;
+        // Turned or changed pose: written again. Only moved on: just shifted, which is much cheaper.
+        if (Math.abs(at.yaw - rotation.y) > TURNED || at.pose !== e.person.pose) this.writeBoxes(e, view);
+        else if (at.x !== position.x || at.y !== position.y || at.z !== position.z) this.shiftBoxes(e);
       } else if (level === 'full' && ((e.person.pose === 'walking' && !e.person.wounded && e.shown !== e.person.phase) || e.drawn !== (e.person.revision ?? 0))) {
         this.writeParts(e);
       }
@@ -175,6 +188,7 @@ export class PeopleBatches {
   }
 
   private levelFor(e: Entry, view: View): Level {
+    if (e.person.away) return 'hidden';
     const { position } = e.person.mesh;
     const half = e.person.look.height / 2;
     sphere.center.set(position.x, position.y + half, position.z);
@@ -241,12 +255,29 @@ export class PeopleBatches {
     e.block = this.blocks.length;
     this.blocks.push(e);
     this.far.mesh.count = this.blocks.length * FarModel.BOXES;
-    // Written once: from here the graphics card walks them.
-    const phase = e.person.pose === 'walking' ? e.person.phase - (view.stride ?? 0) : null;
-    e.far.write(this.far, e.block * FarModel.BOXES, phase);
     e.level = 'simple';
-    this.moved.add(this.far.mesh);
+    this.writeBoxes(e, view);
     this.recoloured.add(this.far.mesh);
+  }
+
+  /** Written when they appear or move: from there the graphics card swings their arms and legs. */
+  private writeBoxes(e: Entry, view: View): void {
+    if (!this.far) return;
+    const { pose, mesh } = e.person;
+    const phase = pose === 'walking' ? e.person.phase - (view.stride ?? 0) : null;
+    e.far.write(this.far, e.block * FarModel.BOXES, phase);
+    e.at = { x: mesh.position.x, y: mesh.position.y, z: mesh.position.z, yaw: mesh.rotation.y, pose };
+    this.moved.add(this.far.mesh);
+  }
+
+  private shiftBoxes(e: Entry): void {
+    if (!this.far) return;
+    const { position } = e.person.mesh;
+    e.far.shift(this.far, e.block * FarModel.BOXES, position.x - e.at.x, position.y - e.at.y, position.z - e.at.z);
+    e.at.x = position.x;
+    e.at.y = position.y;
+    e.at.z = position.z;
+    this.moved.add(this.far.mesh);
   }
 
   /**
@@ -283,14 +314,17 @@ export class PeopleBatches {
       attribute.addUpdateRange(0, used * attribute.itemSize);
       attribute.needsUpdate = true;
     };
-    for (const mesh of this.moved) if (mesh.count) mark(mesh.instanceMatrix, mesh.count);
-    for (const mesh of this.recoloured) {
+    for (const mesh of this.moved) {
       if (!mesh.count) continue;
-      if (mesh.instanceColor) mark(mesh.instanceColor, mesh.count);
+      mark(mesh.instanceMatrix, mesh.count);
       if (mesh === this.far?.mesh) {
         mark(this.far.pivot, mesh.count);
         mark(this.far.axis, mesh.count);
       }
+    }
+    for (const mesh of this.recoloured) {
+      if (!mesh.count) continue;
+      if (mesh.instanceColor) mark(mesh.instanceColor, mesh.count);
     }
     this.moved.clear();
     this.recoloured.clear();

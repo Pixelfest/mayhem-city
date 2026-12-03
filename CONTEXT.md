@@ -47,7 +47,7 @@ Every model, from a building to a bush, follows this, so new things fit in witho
 | Path | What |
 |---|---|
 | `src/core/` | No DOM. `clock.ts` (simulation clock), `rng.ts` (seeded random), `city.ts` (city file format + validation), `citySource.ts` (where city files come from), `detail.ts` (detail levels and budgets), `module.ts` (the module interface), `world.ts` (clock + rng + Rapier + scene + modules). |
-| `src/world/`, `src/people/`, `src/player/` | Modules: ground, roads (`world/roads/`), other people, you. `people/batches.ts` draws the crowd. `world/palette.ts` (the colours), `world/zones.ts` (core, inner ring, outskirts). |
+| `src/world/`, `src/people/`, `src/player/` | Modules: ground, roads (`world/roads/`), other people, you. `people/batches.ts` draws the crowd, `people/pedestrians/` moves the town's walkers (settings in `people/settings.ts`). `world/palette.ts` (the colours), `world/zones.ts` (core, inner ring, outskirts). |
 | `src/buildings/` | Buildings and lot contents: `settings.ts`, `plan.ts` (what stands on each lot, no three.js), `model.ts` (plan to triangles and glass panes), `buildingsModule.ts` (chunks, colliders, breaking glass). |
 | `src/foliage/` | The plant library: `settings.ts`, `species.ts` (tree and bush shapes), `placement.ts` (parks, street trees, no three.js), `foliageModule.ts` (planting, instanced drawing, trunk colliders). |
 | `src/core/settings.ts` | `mergeSettings` / `checkSettings`: a city file's `settings` override merged over a module's defaults. |
@@ -80,7 +80,7 @@ Every model, from a building to a bush, follows this, so new things fit in witho
    file is degrees (0 north, 90 east), `rotation.y = -facing` in radians (`core/math.ts`).
 7. **Numbers live in settings.** Every number or choice that describes the world (mixes, shares,
    sizes, distances, counts, colours) is in its module's settings file: one typed object per
-   module (`BUILDING_SETTINGS`, `FOLIAGE_SETTINGS`, `ZONE_SETTINGS`, `ROAD_SETTINGS`, `PALETTE`),
+   module (`BUILDING_SETTINGS`, `FOLIAGE_SETTINGS`, `ZONE_SETTINGS`, `ROAD_SETTINGS`, `PEOPLE_SETTINGS`, `PALETTE`),
    with a comment per value. Code keeps only maths (0, 1, ½, π) and the few-centimetre offsets that
    keep surfaces apart (a frame standing proud of its glass). A module merges a
    city file's `settings.<module>` over its defaults when it starts (`mergeSettings`, which refuses
@@ -264,6 +264,46 @@ Parts per model (seed 2426 / 29129): man classic 14 meshes / 184 triangles, join
 24 / 1336, cartoon 25 / 964; woman casual 22 / 264, dress 24 / 288, sporty 23 / 276. Parts are not
 draw calls (see below). Thinner people get a thinner capsule (`personCapsule`).
 
+## Walkers
+
+`PedestriansModule` fills a town with people who walk about. They are ordinary people of the people
+module (ids `walker-0`…), so drawing, bullets and damage work as for anyone else.
+
+- **Who gets them:** a generated town with buildings (`town.buildings` not false), or a city file
+  with its own `roads` and a `settings.people`. `perLot` (1 to 10, default 4, 0 for none) times the
+  number of all lots. `town-crowd` turns them off, so it keeps measuring its 4000.
+- **Groups** (`groups.ts`): 5% of all walkers are children, each family one adult (30%: two) with 1
+  to 3 of them; 5% of the other adults walk in pairs; the rest alone.
+- **The walk network** (`network.ts`, no three.js): a walkway round every block and the town, 1.2 m
+  in from the kerb (street trees stand at 0.55); the zebra crossings (`streetEnds` in `derive.ts`
+  places both the paint and the crossing); a mid-block crossing on some long streets, and one where
+  a block would otherwise be cut off; each building's front path; the paths into small parks; ways
+  across park blocks and squares. Ways that would run through a tree trunk are left out. Not gardens
+  or car parks.
+- **Behaviour:** no route planning. Where ways meet one is drawn by `weights`, so the sidewalk is
+  preferred. Only a leader walks the network; the others follow the leader's trail (so never through
+  a wall), and the leader waits for stragglers. They stop now and then; after a while they take the
+  next front door, vanish into it and later come out of another one. The same people come back, so
+  the number outside stays about the same. Walking speed follows leg length at the shared cadence
+  (a man 1.3 m/s, a child under 1), a group at its slowest.
+- **On narrow ways** nobody goes further than `stray` from the middle (keeping right, walking
+  beside someone and stepping aside add up otherwise), so no one ends up in a shopfront.
+- **No pushing physics:** they step aside for each other, tree trunks and you (a spatial hash).
+  Their capsules are kinematic and only enabled within `bodyRange` of you.
+- **Indoors** is `person.away`: not drawn, not hit, not frightened. Code that loops over people
+  must skip them where it matters.
+- **Hit or frightened** people leave their group for good and `casualties.ts` takes over (it brings
+  the body to the model first). Another adult takes the lead; children left without an adult stand
+  where they are. Casualties are not replaced. Adults still ignore gunfire.
+- **Traffic:** every leader asks `mayCross(way, person)` before stepping onto a crossing; it always
+  says yes today. Followers come after on the leader's trail without asking, so cars will have to
+  deal with that (or followers ask too).
+- Tests: `mc.walkers()`, `snapshot().pedestrians`; scenario `town-people`.
+
+Measured in headless Chromium on this laptop (simulation only, per step): 800 walkers 2 ms, 2000
+5 ms, 4000 10 ms, of which the walkers' own update is 1, 2.5 and 6 ms; updating the boxes of far
+walkers costs about 1.5 ms a frame at 4000. So 4000 walkers are tight at 60 fps.
+
 ## Drawing many people
 
 The model (`person.mesh`: rig and named parts) is the source of truth and is **not in the scene**.
@@ -273,8 +313,9 @@ The model (`person.mesh`: rig and named parts) is the source of truth and is **n
   geometry and face texture; each instance has its own matrix and colour. A few dozen batches for
   any number of people.
 - **Simple** (beyond `DETAIL[level].peopleDetailDistance` from the camera, or `?lod=<metres>`): 7–8
-  plain boxes per person (`farModel.ts`) in one more `InstancedMesh`. They are written once; the
-  vertex shader swings arms and legs from one shared stride (`swing.ts`), in the shadow pass too.
+  plain boxes per person (`farModel.ts`) in one more `InstancedMesh`. The vertex shader swings arms
+  and legs from one shared stride (`swing.ts`), in the shadow pass too. They are written when someone
+  appears, turns or changes pose; someone who only moved on has theirs shifted.
 - **Hidden** (outside the camera's view, with 2 m to spare for their shadow): no instances at all.
 
 Anything that changes the camera for a frame (near and far planes, in `renderer.prepare`) must run
@@ -285,8 +326,8 @@ sees). Positions, capsules, walk phase and snapshots never depend on the camera.
 is not drawn in full has not been posed, so code that acts on people must:
 
 1. get the model with `people.posed(person)` (poses and updates matrices) before reading parts, and
-2. call `people.batches.redraw(person)` after moving, turning or re-posing it, or it keeps being
-   drawn where it was. Boxes only turn about the upright axis: something thrown or broken should
+2. call `people.batches.redraw(person)` after moving, turning or re-posing it, or it may keep being
+   drawn as it was (far people and walking ones follow by themselves). Boxes only turn about the upright axis: something thrown or broken should
    leave `batches` and get real meshes.
 
 Also:
@@ -432,7 +473,7 @@ more steps per frame (at most 8). Tests start with `?paused=1` and call `mc.step
 
 Rapier (`@dimforge/rapier3d-compat`, WebAssembly). The player is a kinematic capsule moved by
 Rapier's character controller (walks, collides, steps up, jumps); other people are fixed
-capsules for now. The ground is a fixed slab with walls at the edges of the field.
+capsules, except walkers (see Walkers). The ground is a fixed slab with walls at the edges of the field.
 Pitfall: while grounded, never ask the character controller for a purely vertical downward move;
 Rapier lets it sink through the ground. Leave staying on the ground to snap-to-ground.
 For debugging, `window.mc.game` is the live `Game` (scene, physics, modules).

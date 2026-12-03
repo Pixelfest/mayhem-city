@@ -5,7 +5,7 @@ import { ROAD_TYPES } from '../../core/roads';
 import { round } from '../../core/math';
 import type { GameModule } from '../../core/module';
 import type { World } from '../../core/world';
-import { deriveTown, junctionStats, neighbours, KERB_OFFSET, LOT_OFFSET, type Town } from './derive';
+import { deriveTown, junctionStats, streetEnds, KERB_OFFSET, LOT_OFFSET, type Town } from './derive';
 import { ROAD_SETTINGS } from './settings';
 import { generateTown } from './voronoi';
 
@@ -13,7 +13,7 @@ import { generateTown } from './voronoi';
 export const KERB_HEIGHT = ROAD_SETTINGS.kerbHeight;
 // Layers are a centimetre or more apart; the renderer's near plane keeps that enough from far away.
 // (No polygonOffset: its slope term outgrows these gaps and lets the road show through the parks.)
-const { asphaltY: ASPHALT_Y, markY: MARK_Y, zebraLength: ZEBRA_LENGTH, colors: COLORS } = ROAD_SETTINGS;
+const { asphaltY: ASPHALT_Y, markY: MARK_Y, colors: COLORS } = ROAD_SETTINGS;
 
 /** Collects flat-shaded triangles with a colour each. */
 class Surface {
@@ -77,23 +77,6 @@ class Surface {
 
 /** Centre line dashes and zebra crossings, derived from the graph. */
 function markings(town: Town, out: Surface): { zebras: number } {
-  const { graph } = town;
-  const at = new Map(graph.nodes.map((n) => [n.id, [n.x, n.z] as Point]));
-  const next = neighbours(graph);
-  /** How far from node `id` the crossing street's asphalt reaches along the street to `to`. */
-  const setback = (id: string, to: string): number => {
-    const list = next.get(id)!;
-    if (list.length < 3) return 0;
-    const o = at.get(id)!;
-    const angle = (n: string) => Math.atan2(at.get(n)![1] - o[1], at.get(n)![0] - o[0]);
-    let sharpest = Math.PI;
-    for (const other of list) {
-      if (other === to) continue;
-      const d = Math.abs(angle(other) - angle(to));
-      sharpest = Math.min(sharpest, d, Math.PI * 2 - d);
-    }
-    return KERB_OFFSET / Math.tan(sharpest / 2);
-  };
   /** A painted rectangle along the street from a to b, between distances s0 and s1, `side` m right of it. */
   const paint = (a: Point, b: Point, s0: number, s1: number, side: number, width: number) => {
     const l = dist(a, b);
@@ -104,25 +87,11 @@ function markings(town: Town, out: Surface): { zebras: number } {
     out.flat([shift(p, side - width / 2), shift(q, side - width / 2), shift(q, side + width / 2), shift(p, side + width / 2)], MARK_Y, COLORS.mark);
   };
   let zebras = 0;
-  for (const e of graph.edges) {
-    const a = at.get(e.a)!;
-    const b = at.get(e.b)!;
-    const length = dist(a, b);
-    const half = ROAD_TYPES[e.type].road / 2;
-    let from = 0;
-    let to = length;
-    for (const [id, other, start] of [[e.a, e.b, true], [e.b, e.a, false]] as const) {
-      if (next.get(id)!.length < 3) continue;
-      const clear = setback(id, other) + 1;
-      let used = clear;
-      if (clear + ZEBRA_LENGTH < length / 2) {
-        const s = start ? clear : length - clear - ZEBRA_LENGTH;
-        for (let side = -half + 0.7; side <= half - 0.6; side += 1) paint(a, b, s, s + ZEBRA_LENGTH, side, 0.5);
-        used += ZEBRA_LENGTH + 1;
-        zebras++;
-      }
-      if (start) from = used;
-      else to = length - used;
+  const half = ROAD_TYPES.normal.road / 2;
+  for (const { a, b, from, to, zebras: crossings } of streetEnds(town.graph)) {
+    for (const z of crossings) {
+      for (let side = -half + 0.7; side <= half - 0.6; side += 1) paint(a, b, z.at, z.at + z.length, side, 0.5);
+      zebras++;
     }
     for (let s = from + 0.5; s < to - 1; s += ROAD_SETTINGS.dashEvery) paint(a, b, s, Math.min(s + ROAD_SETTINGS.dashLength, to), 0, 0.15);
   }

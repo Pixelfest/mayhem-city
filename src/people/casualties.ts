@@ -8,6 +8,7 @@ import { canBeWounded, condition, healthy, severs, takeHit, type Health } from '
 import type { GoreModule } from './gore';
 import type { Person } from './people';
 import { blend, capture, crawling, flinching, lyingDead, running, type Posture } from './reactions';
+import { applyWalk } from './walk';
 
 /**
  * Everyone who has been hit, or frightened: what they are doing, where they go, how they are
@@ -127,7 +128,7 @@ export class Casualties {
     const chest = new THREE.Vector3();
     const near = new THREE.Vector3();
     for (const person of children) {
-      if (this.all.has(person)) continue;
+      if (person.away || this.all.has(person)) continue;
       const p = person.mesh.position;
       chest.set(p.x, p.y + person.look.height * 0.6, p.z);
       if (segment.closestPointToPoint(chest, true, near).distanceTo(chest) > SCARE_RADIUS) continue;
@@ -142,6 +143,11 @@ export class Casualties {
     let c = this.all.get(person);
     if (c) return c;
     const p = person.mesh.position;
+    // Someone walking about may not have been posed (drawn as boxes), and their body may lag
+    // behind or be switched off: bring both to how and where they are now.
+    if (person.pose === 'walking') applyWalk(person.mesh, person.phase);
+    person.body.setEnabled(true);
+    person.body.setTranslation({ x: p.x, y: p.y + person.look.height / 2, z: p.z }, true);
     c = {
       person,
       health: healthy(),

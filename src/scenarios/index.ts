@@ -131,7 +131,7 @@ export const SCENARIOS: Scenario[] = [
     id: 'town-buildings',
     title: 'Town with buildings',
     description:
-      'A generated town of about 200 lots with buildings: offices and apartment blocks in the core, apartment blocks further out, houses and small apartment buildings at the edge, with gardens, small parks, car parks and street trees. You start on a street beside the square; press V to walk. In the top view, double-click a building to stand at its front door, or anywhere else to stand there. Add &seed=2 for another town, &lots=120 for another size.',
+      'A generated town of about 200 lots with buildings: offices and apartment blocks in the core, apartment blocks further out, houses and small apartment buildings at the edge, with gardens, small parks, car parks and street trees, and people walking about (4 per lot; &people=1 to 10, 0 for none). You start on a street beside the square; press V to walk. In the top view, double-click a building to stand at its front door, or anywhere else to stand there. Add &seed=2 for another town, &lots=120 for another size.',
     city: 'town-buildings',
     setup: (game) => {
       game.ground.grid.visible = false;
@@ -144,12 +144,35 @@ export const SCENARIOS: Scenario[] = [
     },
   },
   {
+    id: 'town-people',
+    title: 'Walkers in a small town',
+    description:
+      'A small town (30 lots) with 4 walkers per lot: some alone, some in pairs, children with an adult. They keep to the sidewalks, cross at zebra crossings (now and then mid-block), stand still, go in at front doors and come out of others. They stop and go indoors sooner than usual, so you see it happen. &people=1 to 10, &seed= for another town.',
+    city: 'town-buildings',
+    prepare: (city) => ({
+      ...city,
+      name: 'Town with walkers',
+      town: city.town && { ...city.town, lots: 30 },
+      settings: { ...city.settings, people: { pauseEvery: [8, 40], outdoorsFor: [10, 90] } },
+    }),
+    setup: (game) => {
+      game.ground.grid.visible = false;
+      const spot = game.roads.viewpoint();
+      if (spot) game.player.teleport(spot.x, spot.z, spot.facing);
+      game.rig.distance = 60;
+      game.rig.pitch = (45 * Math.PI) / 180;
+      game.rig.target.set(spot?.x ?? 0, 0, spot?.z ?? 0);
+      game.rig.placeTop();
+    },
+  },
+  {
     id: 'town-crowd',
     title: 'Town with a crowd of 4000',
     description:
       'The town with buildings (about 200 lots) and 4000 people on its sidewalks: three quarters adults, a quarter children, about half walking on the spot. The speed check for the whole city. Ids person-0 … person-3999.',
     city: 'town-buildings',
-    prepare: (city, seed) => ({ ...city, name: 'Town with a crowd', people: sidewalkCrowd(city, seed, 4000) }),
+    // No walkers on top: this measures the 4000 alone.
+    prepare: (city, seed) => ({ ...city, name: 'Town with a crowd', people: sidewalkCrowd(city, seed, 4000), settings: { ...city.settings, people: { perLot: 0 } } }),
     setup: (game) => {
       game.ground.grid.visible = false;
       const spot = game.roads.viewpoint();

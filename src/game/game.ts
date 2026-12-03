@@ -11,6 +11,7 @@ import { FoliageModule } from '../foliage/foliageModule';
 import { MAG_SIZE } from '../weapon/magazine';
 import { PistolModule } from '../weapon/pistol';
 import { GoreModule } from '../people/gore';
+import { PedestriansModule } from '../people/pedestrians/pedestriansModule';
 import { PeopleModule } from '../people/people';
 import { PlayerModule, idleIntent } from '../player/player';
 import { getScenario, type Scenario } from '../scenarios';
@@ -41,6 +42,8 @@ export interface GameOptions {
   peopleDetailDistance?: number;
   /** Overrides how many lots a generated town asks for (`town.lots`). */
   lots?: number;
+  /** Overrides how many walkers there are per lot (`settings.people.perLot`; 0 for none). */
+  perLot?: number;
 }
 
 /** Ties the world to the page: rendering, cameras, input, HUD and the frame loop. */
@@ -82,6 +85,7 @@ export class Game {
     let city = await o.citySource.load(scenario.city);
     if (o.lots !== undefined && city.town) city.town = { ...city.town, lots: o.lots };
     if (scenario.prepare) city = scenario.prepare(city, o.seed ?? city.seed);
+    if (o.perLot !== undefined) city = { ...city, settings: { ...city.settings, people: { ...(city.settings?.people as object), perLot: o.perLot } } };
     const world = await World.create(city, o.seed ?? city.seed);
     const ground = await world.add(new GroundModule());
     const roads = await world.add(new RoadsModule());
@@ -92,6 +96,8 @@ export class Game {
     const people = await world.add(new PeopleModule(o.personStyle));
     people.casualties.gore = gore;
     const player = await world.add(new PlayerModule(o.personStyle));
+    // After the player: walkers step around where you are.
+    await world.add(new PedestriansModule(people, player));
     // After the player, so a shot leaves from where you are after this step.
     const pistol = await world.add(new PistolModule(player, people));
     pistol.resolvers.push(

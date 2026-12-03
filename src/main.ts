@@ -4,6 +4,7 @@ import { isPersonStyle } from './core/city';
 import { JsonCitySource } from './core/citySource';
 import { isDetailLevel, loadDetailLevel } from './core/detail';
 import { TOWN_LOTS } from './core/roads';
+import { isPerLot } from './people/settings';
 import { Game } from './game/game';
 import { DEFAULT_SCENARIO } from './scenarios';
 
@@ -22,6 +23,7 @@ import { DEFAULT_SCENARIO } from './scenarios';
  *                     detail level decides)
  *   &lots=200         how many lots a generated town asks for (20 to 400; the scenario picker's
  *                     "New city" form sets this and the seed)
+ *   &people=4         walkers per lot in a town (1 to 10; 0 for none)
  */
 const params = new URLSearchParams(location.search);
 const seedParam = params.get('seed');
@@ -31,6 +33,8 @@ const projection = params.get('projection');
 const personStyle = params.get('personStyle');
 const lod = params.get('lod');
 const lots = Number(params.get('lots'));
+const people = params.get('people');
+const perLot = people !== null && (people === '0' || isPerLot(Number(people))) ? Number(people) : undefined;
 
 Game.create({
   canvas: document.querySelector<HTMLCanvasElement>('#view')!,
@@ -45,6 +49,7 @@ Game.create({
   paused: params.get('paused') === '1',
   peopleDetailDistance: lod !== null && Number.isFinite(Number(lod)) ? Number(lod) : undefined,
   lots: Number.isInteger(lots) && lots >= TOWN_LOTS.min && lots <= TOWN_LOTS.max ? lots : undefined,
+  perLot,
 })
   .then((game) => {
     window.mc = createTestApi(game);

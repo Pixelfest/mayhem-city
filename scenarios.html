@@ -68,7 +68,8 @@
         gap: 2px;
         color: #b6c2ce;
       }
-      input {
+      input,
+      select {
         width: 110px;
         padding: 5px 8px;
         border: 1px solid #48586a;
@@ -97,6 +98,7 @@
       <h2>New city</h2>
       <label>Seed <input id="city-seed" type="number" min="0" step="1" value="7" required /></label>
       <label>Lots <input id="city-lots" type="number" min="20" max="400" step="1" value="200" required /></label>
+      <label>People per lot <select id="city-people"></select></label>
       <button type="button" id="city-random" class="secondary">Random seed</button>
       <button type="submit">Walk around</button>
       <button type="submit" id="city-above" class="secondary">See from above</button>

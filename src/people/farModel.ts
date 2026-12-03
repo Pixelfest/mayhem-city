@@ -74,6 +74,22 @@ export class FarModel {
     return this.boxes.length;
   }
 
+  /** Move the boxes written at `first` on, without turning them or touching their swing. */
+  shift(out: FarBuffers, first: number, dx: number, dy: number, dz: number): void {
+    const matrices = out.mesh.instanceMatrix.array;
+    const pivots = out.pivot.array;
+    for (let i = 0; i < this.boxes.length; i++) {
+      const m = (first + i) * 16 + 12;
+      matrices[m] += dx;
+      matrices[m + 1] += dy;
+      matrices[m + 2] += dz;
+      const p = (first + i) * 4;
+      pivots[p] += dx;
+      pivots[p + 1] += dy;
+      pivots[p + 2] += dz;
+    }
+  }
+
   /**
    * Write the person where they are now, into the `BOXES` instances from `first`. `phase` is where
    * they are in the stride relative to the shared one, or null when they stand still.

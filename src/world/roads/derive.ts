@@ -88,6 +88,54 @@ export function faces(graph: RoadGraph): { ids: string[]; points: Point[] }[] {
   return out;
 }
 
+/** A zebra crossing on the street from `a` to `b`: from `at` metres along it, `length` metres of it. */
+export interface Zebra {
+  a: Point;
+  b: Point;
+  at: number;
+  length: number;
+}
+
+/**
+ * Per street: where it is clear of its junctions (`from` to `to` metres along it), and its zebra
+ * crossings, just past the crossing street's asphalt at every end that is a junction with room.
+ */
+export function streetEnds(graph: RoadGraph): { a: Point; b: Point; length: number; from: number; to: number; zebras: Zebra[] }[] {
+  const at = new Map(graph.nodes.map((n) => [n.id, [n.x, n.z] as Point]));
+  const next = neighbours(graph);
+  const zebra = ROAD_SETTINGS.zebraLength;
+  /** How far from node `id` the crossing street's asphalt reaches along the street to `to`. */
+  const setback = (id: string, to: string): number => {
+    const o = at.get(id)!;
+    const angle = (n: string) => Math.atan2(at.get(n)![1] - o[1], at.get(n)![0] - o[0]);
+    let sharpest = Math.PI;
+    for (const other of next.get(id)!) {
+      if (other === to) continue;
+      const d = Math.abs(angle(other) - angle(to));
+      sharpest = Math.min(sharpest, d, Math.PI * 2 - d);
+    }
+    return KERB_OFFSET / Math.tan(sharpest / 2);
+  };
+  return graph.edges.map((e) => {
+    const a = at.get(e.a)!;
+    const b = at.get(e.b)!;
+    const length = dist(a, b);
+    const street = { a, b, length, from: 0, to: length, zebras: [] as Zebra[] };
+    for (const [id, other, start] of [[e.a, e.b, true], [e.b, e.a, false]] as const) {
+      if (next.get(id)!.length < 3) continue;
+      const clear = setback(id, other) + 1;
+      let used = clear;
+      if (clear + zebra < length / 2) {
+        street.zebras.push({ a, b, at: start ? clear : length - clear - zebra, length: zebra });
+        used += zebra + 1;
+      }
+      if (start) street.from = used;
+      else street.to = length - used;
+    }
+    return street;
+  });
+}
+
 /** Sharpest corner, most arms and shortest street: what makes junctions and driving awkward. */
 export function junctionStats(graph: RoadGraph): { junctions: number; maxArms: number; sharpest: number; shortest: number; length: number } {
   const at = new Map(graph.nodes.map((n) => [n.id, [n.x, n.z] as Point]));

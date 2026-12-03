@@ -26,6 +26,8 @@ export interface Person {
   wounded: boolean;
   /** Goes up whenever the model is re-posed or moved, so it is drawn again. */
   revision: number;
+  /** Indoors (pedestrians): not there to be seen, hit or frightened. */
+  away: boolean;
 }
 
 /** A person hit by a ray: which one, and where on their model. */
@@ -53,6 +55,8 @@ export interface PersonSnapshot {
   torsoHits: number;
   /** Parts shot off, from there down. */
   lost: Loss[];
+  /** Gone indoors: not in the world for now. */
+  indoors: boolean;
 }
 
 /**
@@ -77,8 +81,9 @@ export interface JointSnapshot {
 }
 
 /**
- * The other people in the world. For now they stay where they are (fixed capsules, so you can
- * bump into them); walking ones walk on the spot. Each has a model (`mesh`: rig and named parts)
+ * The other people in the world. Those of the city file stay where they are (fixed capsules, so
+ * you can bump into them; walking ones walk on the spot); pedestrians/ moves the town's walkers.
+ * Each has a model (`mesh`: rig and named parts)
  * that is posed here but not drawn itself; `batches` draws everyone with a few draw calls.
  */
 export class PeopleModule implements GameModule {
@@ -128,7 +133,7 @@ export class PeopleModule implements GameModule {
         .setRotation(new THREE.Quaternion().setFromEuler(new THREE.Euler(0, yaw, 0))),
     );
     world.physics.createCollider(RAPIER.ColliderDesc.capsule(cap.halfHeight, cap.radius), body);
-    const person: Person = { id: spec.id, kind, pose, look, mesh, body, phase, wounded: false, revision: 0 };
+    const person: Person = { id: spec.id, kind, pose, look, mesh, body, phase, wounded: false, revision: 0, away: false };
     this.bodies.add(body.handle);
     if (!canBeWounded(kind)) this.children.push(person);
     this.people.push(person);
@@ -165,7 +170,7 @@ export class PeopleModule implements GameModule {
     const along = new THREE.Vector3();
     let best: PersonHit | null = null;
     for (const person of this.people) {
-      if (!canBeWounded(person.kind)) continue;
+      if (person.away || !canBeWounded(person.kind)) continue;
       const { position } = person.mesh;
       // Roomy enough for outstretched arms, and for lying down.
       const radius = person.look.height * 0.85;
@@ -235,6 +240,7 @@ export class PeopleModule implements GameModule {
       action: c?.action ?? null,
       torsoHits: c?.health.torsoHits ?? 0,
       lost: c?.health.lost.map((l) => ({ zone: l.zone, side: l.side })) ?? [],
+      indoors: p.away,
       id: p.id,
       kind: p.kind,
       pose: p.pose,

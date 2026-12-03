@@ -15,15 +15,20 @@ npm run dev                        # http://localhost:5173
 
 URL options: `?scenario=empty&seed=7&detail=low&view=fps&projection=ortho&paused=1`.
 
-**A new city:** the scenario picker's "New city" form takes a seed and a number of lots (20–400)
-and opens a generated town with buildings, in first person ("Walk around") or from above. It
-opens `?scenario=town-buildings&seed=<seed>&lots=<lots>&view=fps`, which you can also type.
+**People:** towns with buildings have people walking about: along the sidewalks, across zebra
+crossings (now and then mid-block), standing still, in at front doors and out of others; children
+only with an adult. `&people=4` is the number per lot (1 to 10, default 4, `0` for none).
+
+**A new city:** the scenario picker's "New city" form takes a seed, a number of lots (20–400) and
+the number of people per lot, and opens a generated town with buildings, in first person ("Walk around") or from above. It
+opens `?scenario=town-buildings&seed=<seed>&lots=<lots>&people=<n>&view=fps`, which you can also type.
 
 **Scenario picker:** `http://localhost:5173/scenarios.html` (also the "Scenarios" link in the
 game). Scenarios: `empty`, `shooting-range`, `wounds`, `man-styles`, `woman-styles`, `neutral-styles`, `boy-styles`,
 `girl-styles`, `child-styles`, `hair-and-hats`, `town-voronoi` (a generated old town with streets
 and about 100 lots, no buildings; `&seed=2` gives another), `town-buildings` (a town of about 200
-lots with buildings, gardens, car parks and street trees; `&seed=`, `&lots=`), `town-crowd` (the
+lots with buildings, gardens, car parks, street trees and people; `&seed=`, `&lots=`, `&people=`),
+`town-people` (a small town to watch the walkers in), `town-crowd` (the
 same town with 4000 people on its sidewalks, a speed check), `building-types`
 (one of each building type side by side, to shoot at), `foliage` (the trees and bushes),
 `crowd-300`, `crowd-600`, `crowd-4000`.
@@ -67,8 +72,8 @@ of this checkout's own `npm run dev`): the tests use whatever answers there.
 **Settings:** every number that describes the city (building mixes per zone, sizes, setbacks,
 window spacing, colours, plant shapes and counts) is in a module's settings file
 (`src/buildings/settings.ts`, `src/foliage/settings.ts`, `src/world/zones.ts`,
-`src/world/roads/settings.ts`, `src/world/palette.ts`). A city file can change any of them with
-`"settings": { "buildings": { ... }, "foliage": { ... }, "zones": { ... } }`.
+`src/world/roads/settings.ts`, `src/people/settings.ts`, `src/world/palette.ts`). A city file can change any of them with
+`"settings": { "buildings": { ... }, "foliage": { ... }, "zones": { ... }, "people": { ... } }`.
 
 Browser screenshots go to `test-results/`. How the code is put together, and the rules every
 change follows, are in [CONTEXT.md](CONTEXT.md).

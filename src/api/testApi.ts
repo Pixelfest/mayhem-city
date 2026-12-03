@@ -6,6 +6,7 @@ import type { Game } from '../game/game';
 import { zoneOf } from '../people/anatomy';
 import type { Side, Zone } from '../people/damage';
 import type { GoreModule } from '../people/gore';
+import type { PedestriansModule, WalkerSnapshot } from '../people/pedestrians/pedestriansModule';
 import type { JointSnapshot, PersonSnapshot } from '../people/people';
 import type { PlayerIntent } from '../player/player';
 import { idleIntent } from '../player/player';
@@ -51,6 +52,8 @@ export interface MayhemTestApi {
   target(id: string): PersonSnapshot;
   /** Joint angles of one person (to check the walk animation). */
   joints(id: string): JointSnapshot;
+  /** The town's walkers: group, whether they lead it, indoors or not, the way they are on, place. */
+  walkers(): WalkerSnapshot[];
   view(mode?: ViewMode): ViewMode;
   projection(p?: Projection): Projection;
   detail(level?: DetailLevel): DetailLevel;
@@ -91,6 +94,8 @@ export interface WorldSnapshot {
   roads: ReturnType<Game['roads']['snapshot']>;
   buildings: ReturnType<Game['buildings']['snapshot']>;
   foliage: ReturnType<Game['foliage']['snapshot']>;
+  /** Counts of the town's walkers, or null without any. */
+  pedestrians: ReturnType<PedestriansModule['snapshot']>;
 }
 
 declare global {
@@ -165,6 +170,7 @@ export function createTestApi(game: Game): MayhemTestApi {
     targets: () => game.people.people.map((p) => p.id),
     target: (id) => game.people.describe(game.people.byId(id)),
     joints: (id) => game.people.joints(id),
+    walkers: () => game.world.get<PedestriansModule>('pedestrians').walkers(),
     view(mode) {
       if (mode) game.setView(mode);
       return game.rig.mode;
@@ -210,6 +216,7 @@ export function createTestApi(game: Game): MayhemTestApi {
         buildings: game.buildings.snapshot(),
         foliage: game.foliage.snapshot(),
         pistol: game.pistol.snapshot(),
+        pedestrians: game.world.get<PedestriansModule>('pedestrians').snapshot(),
         gore: game.world.get<GoreModule>('gore').snapshot(),
         physics: { bodies: game.world.physics.bodies.len(), colliders: game.world.physics.colliders.len() },
       };
