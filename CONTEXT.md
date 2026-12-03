@@ -55,6 +55,7 @@ Read the page in the last column before changing what its row names.
 | `src/foliage/` | The plant library: `settings.ts`, `species.ts` (tree and bush shapes), `placement.ts` (parks, street trees, no three.js), `foliageModule.ts` (planting, instanced drawing, trunk colliders). | [Foliage](docs/foliage.md) |
 | `src/people/`, `src/player/` | Modules: other people, you. `people/batches.ts` draws the crowd. | [People](docs/people.md), [Looking around](docs/game.md#looking-around) |
 | `src/people/pedestrians/`, `src/people/settings.ts` | The town's walkers and their settings. | [Walkers](docs/walkers.md) |
+| `src/weapon/launcher.ts`, `launcherModel.ts`, `cast.ts`, `weapon/settings.ts`, `src/blast/` | The rocket launcher (loading and rockets, its model, what a shot meets first) and explosions: what they do to people and surroundings (`blastModule.ts`), fire and smoke (`particles.ts`), thrown pieces that stay (`scatter.ts`), numbers (`blast/settings.ts`). `buildings/carve.ts` cuts the holes. | [Rocket launcher and explosions](docs/explosions.md) |
 | `src/weapon/`, `people/damage.ts`, `anatomy.ts`, `casualties.ts`, `reactions.ts`, `deaths.ts`, `gore.ts` | The handgun (magazine, the module with trigger, aim and bullets, the gun's model) and what bullets do to people. `game/viewModel.ts` draws the gun in your hands. | [Handgun and damage](docs/combat.md) |
 | `src/game/` | The page side: `game.ts` (ties it together), `loop.ts` (the only real-time code), `cameraRig.ts`, `renderer.ts`, `shadows.ts`, `input.ts`, `hud.ts`. | [Looking around, sun and shadows](docs/game.md) |
 | `src/scenarios/` | Test scenarios (city file, optional `prepare` of the city and `setup` of the game), opened with `?scenario=` or from the picker page. | [Test targets](docs/people.md#test-targets) |
@@ -87,7 +88,7 @@ Code anywhere that moves, poses, loops over or reads the parts of people first n
    file is degrees (0 north, 90 east), `rotation.y = -facing` in radians (`core/math.ts`).
 7. **Numbers live in settings.** Every number or choice that describes the world or how things
    behave in it (mixes, shares, sizes, distances, counts, colours, times, speed factors) is in its module's settings file: one typed object per
-   module (`BUILDING_SETTINGS`, `FOLIAGE_SETTINGS`, `ZONE_SETTINGS`, `ROAD_SETTINGS`, `PEOPLE_SETTINGS`, `PALETTE`),
+   module (`BUILDING_SETTINGS`, `FOLIAGE_SETTINGS`, `ZONE_SETTINGS`, `ROAD_SETTINGS`, `PEOPLE_SETTINGS`, `BLAST_SETTINGS`, `LAUNCHER_SETTINGS`, `PALETTE`),
    with a comment per value. Code keeps only maths (0, 1, ½, π) and the few-centimetre offsets that
    keep surfaces apart (a frame standing proud of its glass). A module merges a
    city file's `settings.<module>` over its defaults when it starts (`mergeSettings`, which refuses
@@ -110,11 +111,14 @@ Pitfall: while grounded, never ask the character controller for a purely vertica
 Rapier lets it sink through the ground. Leave staying on the ground to snap-to-ground.
 For debugging, `window.mc.game` is the live `Game` (scene, physics, modules).
 
-## Plans for scale and destruction (not built yet)
+## Plans for scale and destruction (not all built)
 
 - **Many things**: people are instanced already ([People](docs/people.md)). Cars and repeated props should follow the
   same way. With thousands of people their state should move to flat typed arrays, and asleep or
   far-away things should have no awake physics body.
+- **Built for explosions:** thrown pieces get no physics bodies; they fly a worked-out arc, then
+  lie still in one InstancedMesh ([explosions](docs/explosions.md)). Prefer that to Rapier bodies
+  for anything that only has to fall.
 - **Destruction**: when an object is hit hard enough, its instance is swapped for pieces, and
   those become Rapier bodies. How it breaks depends on the object and on where and how hard it
   was hit: fracture patterns around the impact point (several variants per object), loose parts

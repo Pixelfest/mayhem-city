@@ -5,18 +5,44 @@ import type { Rng } from '../core/rng';
 import { GRAVITY, type World } from '../core/world';
 import { addWound, exitOf, sever, type ModelHit } from './anatomy';
 import { death, deathTime, goLimp, poseDeath, type Death, type DeathCause, type DeathKind } from './deaths';
-import { canBeWounded, condition, healthy, severs, takeHit, type Health } from './damage';
+import { ARM_ZONES, LEG_ZONES, canBeWounded, condition, healthy, severs, takeHit, type BlastEffect, type Health, type Side, type Zone } from './damage';
 import type { GoreModule } from './gore';
 import type { Person } from './people';
 import { blend, capture, crawling, flinching, jolt, running, type Posture } from './reactions';
 import { peopleSettings, type PeopleSettings } from './settings';
-import { applyWalk, rigOf } from './walk';
+import { applyPose, applyWalk, rigOf } from './walk';
 
 /**
  * Everyone who has been hit, or frightened: what they are doing, where they go, how they are
  * posed and where they bleed. The rules are in damage.ts; this acts them out.
  */
-export type Action = 'flinch' | 'flee' | 'fall' | 'crawl' | 'die' | 'dead';
+/** `calm` is an unhurt runner stopping; `gone` is blown to pieces. */
+export type Action = 'flinch' | 'flee' | 'fall' | 'crawl' | 'die' | 'dead' | 'calm' | 'gone';
+
+/** The parts that can be torn off, per limb. */
+const LIMBS: readonly { zones: readonly Zone[]; side: Side }[] = [
+  { zones: ARM_ZONES, side: 'L' },
+  { zones: ARM_ZONES, side: 'R' },
+  { zones: LEG_ZONES, side: 'L' },
+  { zones: LEG_ZONES, side: 'R' },
+];
+/** How a blast treats someone it reaches (`BLAST_SETTINGS.people`). */
+export interface BlastForce {
+  /** Share of those knocked down who die; the rest lose one limb. */
+  knockdownDie: number;
+  /** Limbs torn off when dismembered, at least and at most. */
+  dismemberLimbs: [number, number];
+  /** Metres the dead are thrown, at least and at most. */
+  throw: [number, number];
+  /** How much faster than a shot-off limb these fly. */
+  limbSpeed: number;
+  /** Seconds the unhurt run before they stop, at least and at most. */
+  calm: [number, number];
+  /** Seconds they take to stop and stand. */
+  stopping: number;
+  /** Drops of blood sprayed out of someone caught in the blast, and hit by rubble. */
+  blood: { blast: number; rubble: number };
+}
 
 const RUN_SPEED = 4.2;
 const WOUNDED_SPEED = 2.8;
@@ -64,6 +90,8 @@ export interface Casualty {
   sinceDrip: number;
   sinceSpurt: number;
   trail: THREE.Vector2;
+  /** Seconds of running after which they stop, when unhurt; null runs on. */
+  calm: number | null;
 }
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -76,12 +104,16 @@ export class Casualties {
   private controller!: KinematicCharacterController;
   private rng!: Rng;
   private world!: World;
+  /** Seconds a runner takes to stop and stand (the blast says). */
+  private stopping = 0.5;
   gore: GoreModule | null = null;
   settings!: PeopleSettings;
   /** Someone who is to die one particular way (scenarios and tests). */
   readonly preset = new Map<Person, DeathKind>();
   /** Told when parts are added to or taken off a model from here. */
   changed: (person: Person) => void = () => {};
+  /** Told when someone is to be drawn the ordinary way again. */
+  redraw: (person: Person) => void = () => {};
   private readonly marks: { mesh: THREE.Mesh; owner: Casualty }[] = [];
   private maxWounds = 200;
   /** Bodies that are not ground: people and the player. */
@@ -164,6 +196,25 @@ export class Casualties {
     if (!cut) this.wound(c, hit, direction);
     // A hit on a stump hurts, but takes nothing more off.
     if (!severs(hit.zone) || cut) takeHit(c.health, hit.zone, hit.side);
+    this.react(c, hit.zone, direction, from, wasDead);
+  }
+
+  /** Flying rubble: counts as a hit in the head or the body, and takes nothing off. */
+  strike(person: Person, zone: 'head' | 'torso', at: THREE.Vector3, direction: THREE.Vector3, from: THREE.Vector3, drops: number): void {
+    if (!canBeWounded(person.kind) || person.gone) return;
+    const c = this.of(person, from);
+    if (c.health.dead) return;
+    const ground = this.groundAt(at.x, at.y, at.z);
+    this.gore?.spray(at, direction, ground, drops);
+    this.gore?.burst(at, direction, this.settings.impact.burst.body, this.settings.impact);
+    takeHit(c.health, zone, 'L');
+    this.react(c, zone, direction, from, false);
+  }
+
+  /** What a hit does next: jolt, get away from `from`, and fall, flinch or die. */
+  private react(c: Casualty, zone: Zone, direction: THREE.Vector3, from: THREE.Vector3, wasDead: boolean): void {
+    const { person } = c;
+    const { position } = person.mesh;
     person.revision++;
     c.sinceHit = 0;
 
@@ -176,11 +227,128 @@ export class Casualties {
     const down = c.action === 'fall' || c.action === 'crawl';
     if (state === 'dead') {
       const sideways = Math.abs(local.x) > Math.abs(local.z);
-      const cause: DeathCause = hit.zone === 'head' ? 'head' : sideways ? 'side' : hit.zone === 'torso' ? 'torso' : 'limb';
+      const cause: DeathCause = zone === 'head' ? 'head' : sideways ? 'side' : zone === 'torso' ? 'torso' : 'limb';
       this.die(c, cause, local, down);
     } else if (state === 'crawl') {
       if (!down) this.begin(c, 'fall');
     } else this.begin(c, 'flinch');
+  }
+
+  /**
+   * Caught in a blast at `at`: limbs torn off or knocked down (`gib` and `panic` have their own
+   * calls). The model must be posed. Returns the stumps' places, for the mess.
+   */
+  blast(person: Person, effect: Extract<BlastEffect, 'dismember' | 'knockdown'>, at: THREE.Vector3, force: BlastForce): void {
+    if (!canBeWounded(person.kind) || person.gone) return;
+    const c = this.of(person, at);
+    const wasDead = c.health.dead;
+    const down = c.action === 'fall' || c.action === 'crawl';
+    const { position } = person.mesh;
+    const ground = this.groundAt(position.x, position.y, position.z);
+    const away = new THREE.Vector3(position.x - at.x, 0, position.z - at.z);
+    if (away.lengthSq() < 1e-6) away.set(0, 0, 1);
+    away.normalize();
+    const chest = new THREE.Vector3(position.x, position.y + person.look.height * 0.65, position.z);
+    this.gore?.burst(chest, away, this.settings.impact.burst.head, this.settings.impact);
+    this.gore?.spray(chest, away, ground, force.blood.blast);
+
+    const dies = effect === 'dismember' || (!wasDead && this.rng.chance(force.knockdownDie));
+    const wanted = effect === 'dismember' ? this.rng.int(...force.dismemberLimbs) : dies || wasDead ? 0 : 1;
+    const left = LIMBS.filter((l) => !c.health.lost.some((x) => x.side === l.side && l.zones.includes(x.zone)));
+    let lost: Zone | null = null;
+    for (let i = 0; i < wanted && left.length; i++) {
+      const [limb] = left.splice(this.rng.int(0, left.length - 1), 1);
+      // Dismembered is the whole limb; knocked down, it may be only a hand or a foot.
+      const zone = effect === 'dismember' ? limb.zones[0] : this.rng.pick(limb.zones);
+      person.mesh.updateMatrixWorld(true);
+      const cut = sever(person.mesh, person.look, { zone, side: limb.side });
+      if (!cut) continue;
+      c.stumps.push({ mesh: cut.stump, age: 0 });
+      this.gore?.fling(cut.piece, cut.position, cut.quaternion, away, ground, force.limbSpeed);
+      takeHit(c.health, zone, limb.side);
+      lost = zone;
+    }
+    if (dies) c.health.dead = true;
+    person.revision++;
+    c.sinceHit = 0;
+    c.calm = null;
+    c.heading = yawTowards(away.x, away.z) + this.rng.range(-0.5, 0.5);
+    const local = away.clone().applyAxisAngle(UP, -person.mesh.rotation.y);
+    c.shove = { age: 0, x: local.x, z: local.z };
+    if (wasDead) return;
+    if (c.health.dead) this.thrown(c, away, down, force);
+    else if (condition(c.health) === 'crawl') {
+      if (!down) this.begin(c, 'fall');
+    } else if (lost) this.begin(c, 'flinch');
+  }
+
+  /** Thrown off their feet, dead: over backwards or forwards, carried away from the blast. */
+  private thrown(c: Casualty, away: THREE.Vector3, down: boolean, force: BlastForce): void {
+    const { person } = c;
+    this.begin(c, 'die');
+    if (down) {
+      c.dying = goLimp(person.look, this.settings.death.limp);
+      return;
+    }
+    const rig = rigOf(person.mesh)!;
+    // Over backwards when the blast is in front of them, on the face when it is behind.
+    const back = away.clone().applyAxisAngle(UP, -person.mesh.rotation.y).z > 0;
+    const dying = death('plank', person.look, rig, back, this.rng.chance(0.5) ? 1 : -1, this.settings.death, this.rng);
+    const far = this.rng.range(...force.throw);
+    const end = deathTime(dying);
+    for (const key of dying.keys) key.travel = far * Math.min(1, (key.t / end) * 1.3);
+    c.way.set(away.x, away.z);
+    c.travelled = 0;
+    // A wall in the way: they drop where they are.
+    const ray = new RAPIER.Ray({ x: person.mesh.position.x, y: person.mesh.position.y + 0.5, z: person.mesh.position.z }, away);
+    const wall = this.world.physics.castRay(ray, far + person.look.height, true, undefined, undefined, undefined, undefined, (col) => !this.isBody(col.parent()?.handle ?? -1));
+    if (wall) for (const key of dying.keys) key.travel = Math.min(key.travel, Math.max(0, wall.timeOfImpact - person.look.height));
+    c.dying = dying;
+  }
+
+  /** Blown to pieces: nothing is left of them but what the blast module throws about. */
+  obliterate(person: Person, at: THREE.Vector3): void {
+    if (!canBeWounded(person.kind) || person.gone) return;
+    const c = this.of(person, at);
+    c.health.dead = true;
+    c.action = 'gone';
+    c.shove = null;
+    person.gone = true;
+    person.body.setEnabled(false);
+    const { position } = person.mesh;
+    this.gore?.pool(position.x, this.groundAt(position.x, position.y + 1, position.z), position.z, 0.7);
+  }
+
+  /**
+   * Run for it without a scratch: `heading` is the way, as a yaw. Those who are unhurt stop after
+   * a while; the hurt and the fallen go on as they were.
+   */
+  panic(person: Person, from: THREE.Vector3, heading: number, force: BlastForce): void {
+    if (person.gone) return;
+    const c = this.of(person, from);
+    this.stopping = force.stopping;
+    if (c.health.dead || c.action === 'fall' || c.action === 'crawl') return;
+    c.heading = heading;
+    if (condition(c.health) === 'fine') c.calm = this.rng.range(...force.calm);
+    this.begin(c, 'flee');
+  }
+
+  /** Done running: an ordinary standing person again. */
+  private release(c: Casualty): void {
+    const { person } = c;
+    const { mesh, body, look } = person;
+    this.all.delete(person);
+    person.pose = 'standing';
+    person.wounded = false;
+    mesh.rotation.x = mesh.rotation.z = 0;
+    const rig = rigOf(mesh)!;
+    rig.body.rotation.set(0, 0, 0);
+    rig.body.position.set(0, 0, 0);
+    applyPose(mesh, 'standing');
+    body.setBodyType(RAPIER.RigidBodyType.Fixed, true);
+    body.setTranslation({ x: mesh.position.x, y: mesh.position.y + look.height / 2, z: mesh.position.z }, true);
+    person.revision++;
+    this.redraw(person);
   }
 
   /** Pick how they go and start on it. */
@@ -230,7 +398,7 @@ export class Casualties {
     const chest = new THREE.Vector3();
     const near = new THREE.Vector3();
     for (const person of children) {
-      if (person.away || this.all.has(person)) continue;
+      if (person.away || person.gone || this.all.has(person)) continue;
       const p = person.mesh.position;
       chest.set(p.x, p.y + person.look.height * 0.6, p.z);
       if (segment.closestPointToPoint(chest, true, near).distanceTo(chest) > SCARE_RADIUS) continue;
@@ -271,6 +439,7 @@ export class Casualties {
       sinceDrip: 0,
       sinceSpurt: 0,
       trail: new THREE.Vector2(p.x, p.z),
+      calm: null,
     };
     this.all.set(person, c);
     person.wounded = true;
@@ -293,8 +462,13 @@ export class Casualties {
   /** Before physics: decide and move. */
   update(dt: number): void {
     for (const c of this.all.values()) {
-      if (c.action === 'dead') continue;
+      if (c.action === 'dead' || c.action === 'gone') continue;
       c.time += dt;
+      if (c.action === 'flee' && c.calm !== null && c.time >= c.calm && condition(c.health) === 'fine') this.begin(c, 'calm');
+      else if (c.action === 'calm' && c.time >= this.stopping) {
+        this.release(c);
+        continue;
+      }
       if (c.action === 'flinch' && c.time >= FLINCH_TIME) this.begin(c, 'flee');
       else if (c.action === 'fall' && c.time >= FALL_TIME) this.begin(c, 'crawl');
       else if (c.action === 'die' && c.time >= deathTime(c.dying!)) this.finishDying(c);
@@ -366,6 +540,7 @@ export class Casualties {
     for (const c of this.all.values()) {
       const { person, action, time } = c;
       const { mesh, look, body } = person;
+      if (action === 'gone') continue;
       if (body.isEnabled()) {
         const t = body.translation();
         mesh.position.set(t.x, t.y - look.height / 2 - 0.02, t.z);
@@ -377,6 +552,7 @@ export class Casualties {
         else if (action === 'flee') blend(mesh, c.from, running(c.phase, c.health), Math.min(1, time / 0.2));
         else if (action === 'fall') blend(mesh, c.from, crawling(look, c.phase), Math.min(1, time / FALL_TIME) ** 2);
         else if (action === 'crawl') blend(mesh, c.from, crawling(look, c.phase), 1);
+        else if (action === 'calm') blend(mesh, c.from, { tip: 0, y: 0, z: 0 }, Math.min(1, time / this.stopping));
         else this.fallTo(c, poseDeath(mesh, c.from, c.dying!, time));
         this.shake(c);
         person.revision++;

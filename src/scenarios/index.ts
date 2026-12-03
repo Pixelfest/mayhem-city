@@ -44,6 +44,23 @@ export const SCENARIOS: Scenario[] = [
     view: 'fps',
   },
   {
+    id: 'rocket-range',
+    title: 'Rocket range',
+    description:
+      'First person with people around a marked spot 16 m ahead (ids at-0, at-2, at-4, at-7, at-9, at-13: metres from the spot; children child-2, child-7), buildings across the road behind them, and one person round the front corner of the middle building (id behind-corner). Press 2 for the rocket launcher, left click fires, 1 goes back to the pistol. Press T for slow motion.',
+    city: 'rocket-range',
+    view: 'fps',
+    setup: (game) => {
+      game.world.scene.add(label('spot', 24, 2.35, 20));
+      // Round the corner from a blast beside the west wall: nearer than it looks safe.
+      const house = game.buildings.list().find((b) => b.type === 'small-apartments');
+      if (!house) return;
+      const west = Math.min(...house.outline.map(([x]) => x));
+      const front = Math.max(...house.outline.map(([, z]) => z));
+      game.people.spawn(game.world, { id: 'behind-corner', kind: 'male', x: west + 1.5, z: front + 0.5, facing: 180 });
+    },
+  },
+  {
     id: 'wounds',
     title: 'Wounds',
     description:

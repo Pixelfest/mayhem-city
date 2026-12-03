@@ -1,5 +1,7 @@
 # Handgun and damage
 
+The rocket launcher and what explosions do are in [explosions.md](explosions.md).
+
 ## Handgun
 
 A Beretta 92F, first person only. `weapon/magazine.ts` (15 rounds, 0.12 s between shots, 1.6 s
@@ -75,7 +77,9 @@ run, unharmed.
 
 - Drawing: a hit person has `wounded` set and is drawn in full at any distance; raise
   `revision` after re-posing, and call `batches.refit` after adding or removing meshes.
-- Not done: bystanders do not react (children aside), runners pass nobody a message, nobody bleeds
+- Severed parts fly as their own meshes (`gore.ts`); once landed their parts move into shared
+  InstancedMeshes (`people/limbPile.ts`), at most `DETAIL.maxLimbs`.
+- Not done: bystanders do not react to gunfire (children aside), runners pass nobody a message, nobody bleeds
   out, and the blood on the ground and flying parts do not follow the detail level yet.
 - Tests: `mc.shoot(id, zone, side)` then step; `mc.target(id)` gives `condition`, `action`,
   `torsoHits`, `lost`, `death`, `wounds`; `snapshot().gore` counts. Scenarios `wounds`, `deaths`.

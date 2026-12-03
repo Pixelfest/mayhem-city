@@ -11,4 +11,11 @@ export const PALETTE = {
   foliage: { dark: 0x3e5f34, mid: 0x4f7a3a, light: 0x6b8f3e, trunk: 0x5b4636 },
   ground: { grass: 0x5f8a45, paving: 0x9a968c, asphalt: 0x4b4f55, mark: 0xeeeade, soil: 0x4a3b2c },
   accent: { red: 0x8a3e2e, teal: 0x3f6e6a, ochre: 0xc9a43e },
+  weapon: { olive: 0x4d5636, wood: 0x7a4a28, black: 0x1d1f22 },
+  /** Fire from the white-hot middle outwards, and what it leaves behind. */
+  fire: { white: 0xfff2b0, yellow: 0xffc23a, orange: 0xf2711c, red: 0xc2340f },
+  smoke: { dark: 0x2e2c2a, mid: 0x55514c, trail: 0xd8d5cd, dust: 0xa8977c },
+  /** The inside of a blown-up body, and a burnt surface. */
+  flesh: { red: 0x9c1010, dark: 0x5e0606 },
+  burnt: { scorch: 0x24211e, rim: 0x3a342e, hollow: 0x0d0e10, side: 0x1b1917 },
 } as const;

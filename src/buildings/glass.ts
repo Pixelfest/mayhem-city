@@ -87,14 +87,14 @@ export class GlassDebris {
   }
 
   /** Breaks a pane, hit at `hit` (or in its middle) by something travelling along `direction`. */
-  shatter(p: Pane, hit?: THREE.Vector3, direction?: THREE.Vector3): void {
+  shatter(p: Pane, hit?: THREE.Vector3, direction?: THREE.Vector3, { density = 1, remnants = true } = {}): void {
     const s = this.s;
     const r = this.rng;
     const side = new THREE.Vector3().crossVectors(Y, p.normal);
     const hole = hit ? new THREE.Vector2(hit.clone().sub(p.centre).dot(side), hit.y - p.centre.y) : new THREE.Vector2(0, 0);
     hole.x = THREE.MathUtils.clamp(hole.x, -p.width / 2, p.width / 2);
     hole.y = THREE.MathUtils.clamp(hole.y, -p.height / 2, p.height / 2);
-    const count = Math.min(s.maxPerPane, Math.round(p.width * p.height * s.perSquareMetre));
+    const count = Math.min(s.maxPerPane, Math.round(p.width * p.height * s.perSquareMetre * density));
     const through = direction ? direction.clone().normalize() : p.normal.clone().negate();
     for (let i = 0; i < count; i++) {
       const spray = i < count * s.spray;
@@ -136,7 +136,7 @@ export class GlassDebris {
       });
     }
     // Jagged pieces left in the frame, along its sides, pointing in.
-    const n = r.int(...s.remnants);
+    const n = remnants ? r.int(...s.remnants) : 0;
     for (let i = 0; i < n; i++) {
       const edge = r.int(0, 3);
       const along = r.range(-0.4, 0.4);
@@ -157,6 +157,15 @@ export class GlassDebris {
       this.remnants.push(frame.multiply(local));
       if (this.remnants.length > this.remnantMesh.instanceMatrix.count) this.remnants.shift();
     }
+    this.dirty = true;
+  }
+
+  /** Take away the jagged pieces within `radius` of a point (a hole was blown there). */
+  clearRemnants(at: THREE.Vector3, radius: number): void {
+    const where = new THREE.Vector3();
+    const left = this.remnants.filter((m) => where.setFromMatrixPosition(m).distanceTo(at) > radius);
+    if (left.length === this.remnants.length) return;
+    this.remnants = left;
     this.dirty = true;
   }
 

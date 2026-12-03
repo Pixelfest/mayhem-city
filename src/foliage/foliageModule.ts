@@ -28,6 +28,8 @@ export interface Plant {
   scale: number;
   matrix: THREE.Matrix4;
   color: THREE.Color;
+  /** Blown away by an explosion. */
+  gone?: boolean;
   /** Centre and radius of a sphere around it, for the view test. */
   centre: THREE.Vector3;
   radius: number;
@@ -187,6 +189,7 @@ export class FoliageModule implements GameModule {
     const far2 = view.distance * view.distance;
     this.counts = { near: 0, far: 0, hidden: 0 };
     for (const p of this.plants) {
+      if (p.gone) continue;
       sphere.set(p.centre, p.radius + SHADOW_MARGIN);
       if (!view.frustum.intersectsSphere(sphere)) {
         this.counts.hidden++;
@@ -207,6 +210,20 @@ export class FoliageModule implements GameModule {
         m.instanceMatrix.needsUpdate = true;
         if (m.instanceColor) m.instanceColor.needsUpdate = true;
       }
+  }
+
+  /**
+   * An explosion at `at`: bushes within `bushes` m are blown away for good. Returns them, and the
+   * trees within `leaves` m (they stay, and lose some leaves).
+   */
+  blast(at: THREE.Vector3, bushes: number, leaves: number): { blown: Plant[]; shaken: Plant[] } {
+    const near = (p: Plant, reach: number) => !p.gone && Math.hypot(p.x - at.x, p.z - at.z) <= reach && at.y - p.y < p.radius * 2 + reach;
+    const blown = this.plants.filter((p) => p.species === 'bush' && near(p, bushes));
+    const shaken = this.plants.filter((p) => p.species === 'tree' && near(p, leaves));
+    for (const p of blown) p.gone = true;
+    // Draw anew, though the camera has not moved.
+    if (blown.length) this.lastEye.set(Infinity, 0, 0);
+    return { blown, shaken };
   }
 
   /** A bullet that hits a trunk hit a `tree` (for the pistol). */

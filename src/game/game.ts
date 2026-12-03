@@ -4,11 +4,13 @@ import type { CitySource } from '../core/citySource';
 import { nextTimeScale } from '../core/clock';
 import { DETAIL, saveDetailLevel, type DetailLevel } from '../core/detail';
 import { yawToFacing } from '../core/math';
+import { BlastModule } from '../blast/blastModule';
 import { World } from '../core/world';
 import { BuildingsModule } from '../buildings/buildingsModule';
 import { entrance, type BuildingPlan } from '../buildings/plan';
 import { FoliageModule } from '../foliage/foliageModule';
 import { MAG_SIZE } from '../weapon/magazine';
+import { LauncherModule } from '../weapon/launcher';
 import { PistolModule } from '../weapon/pistol';
 import { GoreModule } from '../people/gore';
 import { PedestriansModule } from '../people/pedestrians/pedestriansModule';
@@ -22,7 +24,7 @@ import { Hud } from './hud';
 import { Input } from './input';
 import { startLoop } from './loop';
 import { Renderer } from './renderer';
-import { ViewModel } from './viewModel';
+import { ViewModel, type Weapon } from './viewModel';
 
 export interface GameOptions {
   canvas: HTMLCanvasElement;
@@ -54,6 +56,11 @@ export class Game {
   /** The last mouse capture was refused by the browser (the hint then says so). */
   private captureRefused = false;
   private readonly viewModel: ViewModel;
+  /** What you hold. */
+  weapon: Weapon = 'pistol';
+  private wheel = 0;
+  /** Drawn frames before the wheel counts again, so a trackpad does not flip back and forth. */
+  private wheelWait = 0;
   private stopLoop: (() => void) | null = null;
   private fps = 60;
   private peopleDetailDistance: number | undefined;
@@ -74,6 +81,8 @@ export class Game {
     readonly buildings: BuildingsModule,
     readonly foliage: FoliageModule,
     readonly pistol: PistolModule,
+    readonly blast: BlastModule,
+    readonly launcher: LauncherModule,
     private readonly canvas: HTMLCanvasElement,
     public detail: DetailLevel,
   ) {
@@ -104,6 +113,10 @@ export class Game {
       (collider, point, direction) => buildings.resolve(collider, point, direction),
       (collider) => foliage.resolve(collider),
     );
+    // After everything it blows up.
+    const blast = await world.add(new BlastModule(people, player, buildings, foliage, gore, pistol));
+    blast.applyDetail(DETAIL[o.detail]);
+    const launcher = await world.add(new LauncherModule(player, people, blast));
     pistol.applyDetail(DETAIL[o.detail]);
     people.applyDetail(DETAIL[o.detail]);
     gore.applyDetail(DETAIL[o.detail]);
@@ -115,7 +128,7 @@ export class Game {
     let game: Game | null = null;
     const hud = new Hud(o.hudRoot, (level) => game?.setDetail(level));
     const input = new Input(o.canvas, (code) => game?.onKey(code), (button, kind) => game?.onButton(button, kind));
-    game = new Game(scenario, world, renderer, rig, hud, input, player, people, ground, roads, buildings, foliage, pistol, o.canvas, o.detail);
+    game = new Game(scenario, world, renderer, rig, hud, input, player, people, ground, roads, buildings, foliage, pistol, blast, launcher, o.canvas, o.detail);
 
     game.peopleDetailDistance = o.peopleDetailDistance;
     world.clock.paused = !!o.paused;
@@ -160,9 +173,11 @@ export class Game {
       if (realDt > 0) this.fps += (1 / realDt - this.fps) * 0.05;
       this.readKeyboardIntent();
       const n = this.world.clock.advance(realDt);
-      this.pistol.pitch = this.rig.fpsPitch;
+      this.pistol.pitch = this.launcher.pitch = this.rig.fpsPitch;
       for (let i = 0; i < n; i++) this.world.step(this.world.clock.tick());
-      this.rig.update(realDt, this.input.consume(), this.player);
+      const input = this.input.consume();
+      if (this.rig.mode === 'fps') this.scroll(input.wheel);
+      this.rig.update(realDt, input, this.player);
       this.render();
     } catch (err) {
       this.reportError(err);
@@ -172,14 +187,22 @@ export class Game {
 
   /** Run `n` simulation steps now, whatever the pause state (tests). */
   step(n = 1): void {
-    this.pistol.pitch = this.rig.fpsPitch;
+    this.pistol.pitch = this.launcher.pitch = this.rig.fpsPitch;
     for (let i = 0; i < n; i++) this.world.step(this.world.clock.tick());
     this.render();
   }
 
   render(): void {
     this.player.mesh.visible = this.rig.mode !== 'fps';
-    if (this.rig.mode === 'fps') this.rig.followPlayer(this.player);
+    if (this.rig.mode === 'fps') {
+      this.rig.followPlayer(this.player);
+      // Only what you see shakes: your aim stays where it was.
+      const shake = this.blast.shake();
+      if (shake) {
+        const { rotation } = this.rig.perspective;
+        rotation.set(rotation.x + shake.pitch, rotation.y + shake.yaw, shake.roll, 'YXZ');
+      }
+    }
     const camera = this.rig.camera;
     // In the top view the haze starts at what you look at, so zooming out does not fade the town away.
     // First, because it moves the near and far planes, which decide what the camera sees.
@@ -198,7 +221,7 @@ export class Game {
     this.foliage.sync({ eye: camera.position, frustum: this.frustum, distance: detail.foliageDetailDistance }, this.viewMatrix);
     this.buildings.sync(camera.position, detail.buildingDetailDistance);
     const armed = this.rig.mode === 'fps';
-    if (armed) this.viewModel.update(this.pistol, this.rig.perspective, this.renderer.sunDirection);
+    if (armed) this.viewModel.update(this.weapon, this.pistol, this.launcher, this.rig.perspective, this.renderer.sunDirection);
     this.renderer.render(camera, this.rig.focus(this.player), armed ? this.viewModel : undefined, armed);
     const c = this.world.clock;
     this.hud.update({
@@ -213,9 +236,7 @@ export class Game {
       detail: this.detail,
       pointerLocked: this.input.pointerLocked,
       captureRefused: this.captureRefused,
-      ammo: this.pistol.magazine.rounds,
-      magazineSize: MAG_SIZE,
-      reloading: this.pistol.magazine.reloading,
+      ...this.ammo(),
     });
   }
 
@@ -228,8 +249,39 @@ export class Game {
     if (this.rig.mode !== 'fps') return;
     const counts = this.input.pointerLocked ? kind === 'press' : this.captureRefused && kind === 'click';
     if (!counts) return;
-    if (button === 0) this.pistol.pull();
-    else if (button === 2) this.pistol.reload();
+    if (button === 0) this.fire();
+    else if (button === 2) this.reload();
+  }
+
+  /** Pull the trigger of what you hold. */
+  fire(): void {
+    if (this.weapon === 'pistol') this.pistol.pull();
+    else this.launcher.pull();
+  }
+
+  /** The launcher loads by itself after every shot. */
+  reload(): void {
+    if (this.weapon === 'pistol') this.pistol.reload();
+  }
+
+  selectWeapon(weapon: Weapon): void {
+    this.weapon = weapon;
+    this.render();
+  }
+
+  /** A notch of the wheel takes the next weapon (there are two). */
+  private scroll(delta: number): void {
+    if (this.wheelWait > 0) this.wheelWait--;
+    this.wheel = this.wheelWait ? 0 : this.wheel + delta;
+    if (Math.abs(this.wheel) < 50) return;
+    this.wheel = 0;
+    this.wheelWait = 15;
+    this.selectWeapon(this.weapon === 'pistol' ? 'launcher' : 'pistol');
+  }
+
+  private ammo(): { weapon: string; ammo: number; magazineSize: number; reloading: boolean } {
+    if (this.weapon === 'pistol') return { weapon: 'Beretta 92F', ammo: this.pistol.magazine.rounds, magazineSize: MAG_SIZE, reloading: this.pistol.magazine.reloading };
+    return { weapon: 'RPG-7', ammo: this.launcher.loaded ? 1 : 0, magazineSize: 1, reloading: !this.launcher.loaded };
   }
 
   private readKeyboardIntent(): void {
@@ -254,6 +306,12 @@ export class Game {
       case 'Escape':
         // Browsers release the mouse on Esc themselves; this covers views that pass the key on.
         if (this.input.pointerLocked) document.exitPointerLock();
+        break;
+      case 'Digit1':
+        if (this.rig.mode === 'fps') this.selectWeapon('pistol');
+        break;
+      case 'Digit2':
+        if (this.rig.mode === 'fps') this.selectWeapon('launcher');
         break;
       case 'KeyV':
         this.setView(this.rig.mode === 'fps' ? 'top' : 'fps');
@@ -346,6 +404,7 @@ export class Game {
     this.people.applyDetail(DETAIL[level]);
     this.world.get<GoreModule>('gore').applyDetail(DETAIL[level]);
     this.buildings.applyDetail(DETAIL[level]);
+    this.blast.applyDetail(DETAIL[level]);
     this.rig.setViewDistance(DETAIL[level].viewDistance);
     this.resize();
   }

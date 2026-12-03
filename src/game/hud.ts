@@ -12,6 +12,7 @@ export interface HudState {
   detail: DetailLevel;
   pointerLocked: boolean;
   captureRefused: boolean;
+  weapon: string;
   ammo: number;
   magazineSize: number;
   reloading: boolean;
@@ -20,7 +21,8 @@ export interface HudState {
 const HELP = `
 <b>Always</b> V first person / top view · P pause · . one step (paused) · T slow motion · [ ] slower / faster · G grid · H hide help
 <b>Top view</b> WASD / arrows pan · drag pan · double-click go there in first person · right-drag rotate &amp; tilt · wheel zoom · Q / E rotate · O orthographic · F find yourself
-<b>First person</b> click to capture the mouse (Esc releases it) · WASD walk · Shift run · Space jump · left click shoot · right click reload`;
+<b>First person</b> click to capture the mouse (Esc releases it) · WASD walk · Shift run · Space jump · left click shoot · right click reload
+<b>Weapons</b> 1 pistol · 2 rocket launcher (loads by itself) · wheel next weapon`;
 
 /** The overlay: status line, help, detail picker, crosshair and errors. English UI. */
 export class Hud {
@@ -63,14 +65,14 @@ export class Hud {
   update(s: HudState): void {
     const speed = s.paused ? 'paused' : s.timeScale === 1 ? '1×' : `${s.timeScale}× ${s.timeScale < 1 ? 'slow motion' : 'fast'}`;
     const text = `Mayhem City · ${s.scenario} · seed ${s.seed} · ${s.view === 'fps' ? 'first person' : `top view (${s.projection})`} · ${speed} · t ${s.time.toFixed(1)} s · ${Math.round(s.fps)} fps`;
-    const key = `${text}|${s.detail}|${s.view}|${s.pointerLocked}|${s.captureRefused}|${s.ammo}|${s.reloading}`;
+    const key = `${text}|${s.detail}|${s.view}|${s.pointerLocked}|${s.captureRefused}|${s.weapon}|${s.ammo}|${s.reloading}`;
     if (key === this.last) return;
     this.last = key;
     this.status.textContent = text;
     this.detail.value = s.detail;
     this.crosshair.hidden = s.view !== 'fps';
     this.ammo.hidden = s.view !== 'fps';
-    this.ammo.textContent = s.reloading ? 'Reloading…' : `${s.ammo} / ${s.magazineSize}`;
+    this.ammo.textContent = `${s.weapon} · ${s.reloading ? 'Reloading…' : `${s.ammo} / ${s.magazineSize}`}`;
     this.hint.hidden = !(s.view === 'fps' && !s.pointerLocked);
     this.hint.textContent = s.captureRefused
       ? 'Mouse capture is not available right now: drag to look around'

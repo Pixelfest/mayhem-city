@@ -40,10 +40,36 @@ export class Mesher {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(this.position, 3));
     geo.setAttribute('color', new THREE.Float32BufferAttribute(this.color, 3));
-    geo.computeVertexNormals();
+    geo.setAttribute('normal', new THREE.BufferAttribute(faceNormals(this.position), 3));
     geo.computeBoundingSphere();
     return geo;
   }
+}
+
+/**
+ * Each triangle's normal for its three corners. As `computeVertexNormals`, many times faster: a
+ * hole rebuilds a whole block's mesh in the middle of a frame.
+ */
+function faceNormals(p: number[]): Float32Array {
+  const out = new Float32Array(p.length);
+  for (let i = 0; i < p.length; i += 9) {
+    const ax = p[i + 6] - p[i + 3];
+    const ay = p[i + 7] - p[i + 4];
+    const az = p[i + 8] - p[i + 5];
+    const bx = p[i] - p[i + 3];
+    const by = p[i + 1] - p[i + 4];
+    const bz = p[i + 2] - p[i + 5];
+    const x = ay * bz - az * by;
+    const y = az * bx - ax * bz;
+    const z = ax * by - ay * bx;
+    const k = 1 / (Math.hypot(x, y, z) || 1);
+    for (let j = i; j < i + 9; j += 3) {
+      out[j] = x * k;
+      out[j + 1] = y * k;
+      out[j + 2] = z * k;
+    }
+  }
+  return out;
 }
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -122,6 +148,8 @@ export interface BuildingParts {
   base: Mesher;
   detail: Mesher;
   panes: Pane[];
+  /** The corners of a pitched roof, for its collider; null for a flat one. */
+  roof: THREE.Vector3[] | null;
 }
 
 /** Colliders: each convex part of the footprint, from the ground to this height. */
@@ -245,7 +273,7 @@ function flat(m: Mesher, outline: Point[], hole: Point[] | null, y: number, colo
   for (const [i, j, k] of THREE.ShapeUtils.triangulateShape(shape, holes)) m.face([all[i], all[j], all[k]].map(([x, z]) => v3(x, y, z)), color, UP);
 }
 
-function pitchedRoof(plan: BuildingPlan, m: Mesher, ground: number, s: BuildingSettings): void {
+function pitchedRoof(plan: BuildingPlan, m: Mesher, ground: number, s: BuildingSettings): THREE.Vector3[] {
   const r = plan.rect!;
   const f = plan.frame;
   const over = s.roof.overhang;
@@ -264,9 +292,13 @@ function pitchedRoof(plan: BuildingPlan, m: Mesher, ground: number, s: BuildingS
   const lc = (L0 + L1) / 2;
   const drop = -over * tan;
   const color = plan.colors.roof;
+  const corners: THREE.Vector3[] = [];
   const centre = P(lc, mid, 0);
   const outward = (q: THREE.Vector3[]) => q.reduce((a, b) => a.add(b), v3(0, 0, 0)).divideScalar(q.length).sub(centre).setY(0.5);
-  const quad = (q: THREE.Vector3[]) => m.face(q, color, outward(q));
+  const quad = (q: THREE.Vector3[]) => {
+    corners.push(...q);
+    m.face(q, color, outward(q));
+  };
   quad([P(L0 - over, D0 - over, drop), P(L1 + over, D0 - over, drop), P(lc + ridge, mid, h + drop), P(lc - ridge, mid, h + drop)]);
   quad([P(L0 - over, D1 + over, drop), P(L1 + over, D1 + over, drop), P(lc + ridge, mid, h + drop), P(lc - ridge, mid, h + drop)]);
   if (plan.roof === 'hip') {
@@ -294,6 +326,7 @@ function pitchedRoof(plan: BuildingPlan, m: Mesher, ground: number, s: BuildingS
     m.face([c(-1, 0), c(1, 0), c(1, top), c(-1, top)], s.types.house.trims[0], o);
   }
   m.face([-1, 1].flatMap((a) => [-1, 1].map((b) => base.clone().add(v3(a * cs, top, b * cs * a)))), s.types.house.trims[0], UP);
+  return corners;
 }
 
 function flatRoof(plan: BuildingPlan, m: Mesher, ground: number, s: BuildingSettings, rng: Rng): void {
@@ -354,7 +387,7 @@ const positiveRing = (p: Point[]) => (signedArea(p) >= 0 ? p : p.slice().reverse
 
 /** All the triangles and panes of one building, standing on ground height `ground`. */
 export function buildBuilding(plan: BuildingPlan, s: BuildingSettings, ground: number): BuildingParts {
-  const parts: BuildingParts = { base: new Mesher(), detail: new Mesher(), panes: [] };
+  const parts: BuildingParts = { base: new Mesher(), detail: new Mesher(), panes: [], roof: null };
   const rng = new Rng(plan.seed);
   const { outline, hole, sides } = plan.footprint;
   const curtainWall = s.types[plan.type].facade === 'curtain';
@@ -373,7 +406,7 @@ export function buildBuilding(plan: BuildingPlan, s: BuildingSettings, ground: n
   if (plan.roof === 'flat') flatRoof(plan, parts.base, ground, s, rng.fork('roof'));
   else {
     flat(parts.base, outline, null, ground + plan.height, plan.colors.trim);
-    pitchedRoof(plan, parts.base, ground, s);
+    parts.roof = pitchedRoof(plan, parts.base, ground, s);
   }
   return parts;
 }

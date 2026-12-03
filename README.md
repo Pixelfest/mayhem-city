@@ -24,7 +24,8 @@ the number of people per lot, and opens a generated town with buildings, in firs
 opens `?scenario=town-buildings&seed=<seed>&lots=<lots>&people=<n>&view=fps`, which you can also type.
 
 **Scenario picker:** `http://localhost:5173/scenarios.html` (also the "Scenarios" link in the
-game). Scenarios: `empty`, `shooting-range`, `wounds`, `deaths`, `man-styles`, `woman-styles`, `neutral-styles`, `boy-styles`,
+game). Scenarios: `empty`, `shooting-range`, `rocket-range` (people at set distances from a marked spot,
+and buildings to blow holes in), `wounds`, `deaths`, `man-styles`, `woman-styles`, `neutral-styles`, `boy-styles`,
 `girl-styles`, `child-styles`, `hair-and-hats`, `town-voronoi` (a generated old town with streets
 and about 100 lots, no buildings; `&seed=2` gives another), `town-buildings` (a town of about 200
 lots with buildings, gardens, car parks, street trees and people; `&seed=`, `&lots=`, `&people=`),
@@ -44,7 +45,7 @@ same town with 4000 people on its sidewalks, a speed check), `building-types`
 |---|---|
 | Always | **V** first person / top view · **P** pause · **.** one step while paused · **T** slow motion · **[ ]** slower / faster · **G** grid · **H** help |
 | Top view | WASD / arrows or drag: pan · double-click: go there in first person (on a building: to its front door, facing the street) · right-drag: rotate and tilt · wheel: zoom · Q / E: rotate · O: orthographic · F: find yourself |
-| First person | click to capture the mouse, Esc to release it · WASD walk · Shift run · Space jump · left click shoot · right click reload |
+| First person | click to capture the mouse, Esc to release it · WASD walk · Shift run · Space jump · left click shoot · right click reload (pistol) · **1** pistol · **2** rocket launcher · wheel next weapon |
 
 **Bullets** fly at a real 9 mm speed (375 m/s) and drop with gravity; use slow motion (**T**) to
 see them.
@@ -54,6 +55,12 @@ blown off. Without a leg part someone falls and crawls away; with an arm part go
 shot they panic and run; with two parts gone they die. Children cannot be wounded; they run from
 gunfire. A shot window shatters: glass sprays from the hole and the whole pane falls out at once onto the street, and jagged pieces stay in the frame; a shot wall keeps a mark. Walls and tree
 trunks stop you; you walk through bushes.
+
+**Rocket launcher:** one rocket in the tube, loaded again by itself in 3 s. It explodes on whatever
+it meets: within 1 m people are blown to pieces, within 3 m they lose limbs and die, within 5 m
+they are knocked down (some die, some lose a limb), and within 10 m they panic, half of them away
+from you. Walls protect; children are never hurt. Windows within 5 m shatter, a hole is torn in a
+wall or roof, and the pieces stay where they fall.
 
 The detail level (low / medium / high / ultra) is in the top right and is remembered.
 

@@ -1,4 +1,3 @@
-import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import type { DetailSettings } from '../core/detail';
 import { round } from '../core/math';
@@ -6,8 +5,9 @@ import type { GameModule } from '../core/module';
 import type { Rng } from '../core/rng';
 import { GRAVITY, type World } from '../core/world';
 import type { Zone } from '../people/damage';
-import type { PeopleModule, PersonHit } from '../people/people';
+import type { PeopleModule } from '../people/people';
 import type { PlayerModule } from '../player/player';
+import { castShot, type Target } from './cast';
 import { Magazine } from './magazine';
 
 /**
@@ -60,14 +60,6 @@ interface Bullet {
   from: THREE.Vector3;
   mesh: THREE.Group;
   tracer: THREE.Mesh;
-}
-
-interface Target {
-  point: THREE.Vector3;
-  normal: THREE.Vector3;
-  person: PersonHit | null;
-  /** The collider that was hit, when it was not a person. */
-  collider: number | null;
 }
 
 /** What a module says a bullet hit, when the collider is one of its own. */
@@ -223,19 +215,8 @@ export class PistolModule implements GameModule {
     return b.age < BULLET_LIFE && next.y > -1;
   }
 
-  /** The first thing along a ray: a part of a person, or something solid. */
   private cast(world: World, from: THREE.Vector3, direction: THREE.Vector3, length: number): Target | null {
-    // People's capsules are only for bumping into; their models are what bullets hit.
-    const solid = world.physics.castRayAndGetNormal(new RAPIER.Ray(from, direction), length, true, undefined, undefined, undefined, this.player.rigidBody, (c) => !this.people.isPersonBody(c.parent()?.handle ?? -1));
-    const person = this.people.cast(from, direction, solid ? solid.timeOfImpact : length);
-    if (person) return { point: person.point, normal: direction.clone().negate(), person, collider: null };
-    if (!solid) return null;
-    return {
-      point: direction.clone().multiplyScalar(solid.timeOfImpact).add(from),
-      normal: new THREE.Vector3(solid.normal.x, solid.normal.y, solid.normal.z),
-      person: null,
-      collider: solid.collider.handle,
-    };
+    return castShot(world, this.player, this.people, from, direction, length);
   }
 
   private impact(world: World, hit: Target, direction: THREE.Vector3, from: THREE.Vector3): void {
@@ -261,7 +242,7 @@ export class PistolModule implements GameModule {
     if (person) return this.people.shoot(person, direction, from);
     if (target === 'wall' && !resolved) return;
     // Glass breaks (the building module does that); it keeps no mark.
-    if (resolved?.part === 'glass') return;
+    if (resolved?.part === 'glass' || resolved?.part === 'hole') return;
     this.puff(point, normal, this.dustMaterial);
     this.mark(point, normal);
   }
@@ -270,6 +251,15 @@ export class PistolModule implements GameModule {
   applyDetail(detail: DetailSettings): void {
     this.maxMarks = detail.maxMarks;
     while (this.marks.length > this.maxMarks) this.group.remove(this.marks.shift()!);
+  }
+
+  /** Take off the marks within `radius` of a point: a hole was blown there. */
+  clearMarks(at: THREE.Vector3, radius: number): void {
+    for (let i = this.marks.length - 1; i >= 0; i--) {
+      if (this.marks[i].position.distanceTo(at) > radius) continue;
+      this.group.remove(this.marks[i]);
+      this.marks.splice(i, 1);
+    }
   }
 
   private puff(at: THREE.Vector3, normal: THREE.Vector3, material: THREE.Material): void {

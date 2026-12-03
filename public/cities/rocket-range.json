@@ -1,0 +1,167 @@
+{
+  "format": "mayhem-city",
+  "version": 1,
+  "name": "Rocket range",
+  "seed": 3,
+  "ground": {
+    "size": 400
+  },
+  "player": {
+    "x": 24,
+    "z": 36,
+    "facing": 0
+  },
+  "people": [
+    {
+      "id": "at-0",
+      "kind": "male",
+      "x": 24.5,
+      "z": 20,
+      "facing": 180
+    },
+    {
+      "id": "at-2",
+      "kind": "female",
+      "x": 22,
+      "z": 20,
+      "facing": 180
+    },
+    {
+      "id": "at-4",
+      "kind": "neutral",
+      "x": 28,
+      "z": 20,
+      "facing": 180
+    },
+    {
+      "id": "at-7",
+      "kind": "male",
+      "x": 24,
+      "z": 13,
+      "facing": 180
+    },
+    {
+      "id": "at-9",
+      "kind": "female",
+      "x": 15,
+      "z": 20,
+      "facing": 180
+    },
+    {
+      "id": "at-13",
+      "kind": "male",
+      "x": 37,
+      "z": 20,
+      "facing": 180
+    },
+    {
+      "id": "child-2",
+      "kind": "child",
+      "x": 24,
+      "z": 18,
+      "facing": 180
+    },
+    {
+      "id": "child-7",
+      "kind": "girl",
+      "x": 30,
+      "z": 24,
+      "facing": 180
+    }
+  ],
+  "roads": {
+    "lotArea": 2000,
+    "nodes": [
+      {
+        "id": "sw",
+        "x": -100,
+        "z": 0
+      },
+      {
+        "id": "se",
+        "x": 100,
+        "z": 0
+      },
+      {
+        "id": "ne",
+        "x": 100,
+        "z": -80
+      },
+      {
+        "id": "nw",
+        "x": -100,
+        "z": -80
+      }
+    ],
+    "edges": [
+      {
+        "a": "sw",
+        "b": "se",
+        "type": "normal"
+      },
+      {
+        "a": "se",
+        "b": "ne",
+        "type": "normal"
+      },
+      {
+        "a": "ne",
+        "b": "nw",
+        "type": "normal"
+      },
+      {
+        "a": "nw",
+        "b": "sw",
+        "type": "normal"
+      }
+    ]
+  },
+  "buildings": [
+    {
+      "at": {
+        "x": -70,
+        "z": -15
+      },
+      "use": "office",
+      "storeys": 10
+    },
+    {
+      "at": {
+        "x": -24,
+        "z": -15
+      },
+      "use": "apartments",
+      "storeys": 6
+    },
+    {
+      "at": {
+        "x": 24,
+        "z": -15
+      },
+      "use": "small-apartments",
+      "storeys": 3
+    },
+    {
+      "at": {
+        "x": 70,
+        "z": -15
+      },
+      "use": "house",
+      "storeys": 2
+    },
+    {
+      "at": {
+        "x": -70,
+        "z": -65
+      },
+      "use": "park"
+    },
+    {
+      "at": {
+        "x": -24,
+        "z": -65
+      },
+      "use": "parking"
+    }
+  ]
+}

@@ -31,8 +31,12 @@ export interface DetailSettings {
   maxWounds: number;
   /** Most glass shards (falling or on the ground) at once; the oldest go first. */
   maxShards: number;
-  /** Most loose debris pieces alive at once. */
+  /** Most pieces of wall rubble at once; the oldest go first. */
   maxDebris: number;
+  /** Most chunks of blown-up people at once; the oldest go first. */
+  maxRemains: number;
+  /** Most severed limbs at once; the oldest go first. */
+  maxLimbs: number;
   /** Most physics bodies awake at once; the rest are frozen. */
   maxActiveBodies: number;
   /** Most particles (dust, smoke, sparks) alive at once. */
@@ -40,10 +44,10 @@ export interface DetailSettings {
 }
 
 export const DETAIL: Record<DetailLevel, DetailSettings> = {
-  low: { maxPixelRatio: 0.75, antialias: false, shadows: false, shadowMapSize: 512, shadowRange: 60, viewDistance: 250, peopleDetailDistance: 20, foliageDetailDistance: 45, buildingDetailDistance: 120, maxMarks: 30, maxWounds: 60, maxShards: 400, maxDebris: 300, maxActiveBodies: 150, maxParticles: 1000 },
-  medium: { maxPixelRatio: 1, antialias: true, shadows: true, shadowMapSize: 2048, shadowRange: 80, viewDistance: 400, peopleDetailDistance: 40, foliageDetailDistance: 80, buildingDetailDistance: 200, maxMarks: 60, maxWounds: 200, maxShards: 2500, maxDebris: 800, maxActiveBodies: 400, maxParticles: 3000 },
-  high: { maxPixelRatio: 1.5, antialias: true, shadows: true, shadowMapSize: 4096, shadowRange: 140, viewDistance: 600, peopleDetailDistance: 65, foliageDetailDistance: 130, buildingDetailDistance: 320, maxMarks: 120, maxWounds: 500, maxShards: 5000, maxDebris: 2000, maxActiveBodies: 1000, maxParticles: 8000 },
-  ultra: { maxPixelRatio: 2, antialias: true, shadows: true, shadowMapSize: 4096, shadowRange: 220, viewDistance: 900, peopleDetailDistance: 110, foliageDetailDistance: 200, buildingDetailDistance: 500, maxMarks: 250, maxWounds: 1200, maxShards: 10000, maxDebris: 5000, maxActiveBodies: 2500, maxParticles: 20000 },
+  low: { maxPixelRatio: 0.75, antialias: false, shadows: false, shadowMapSize: 512, shadowRange: 60, viewDistance: 250, peopleDetailDistance: 20, foliageDetailDistance: 45, buildingDetailDistance: 120, maxMarks: 30, maxWounds: 60, maxShards: 400, maxDebris: 300, maxRemains: 2000, maxLimbs: 80, maxActiveBodies: 150, maxParticles: 1000 },
+  medium: { maxPixelRatio: 1, antialias: true, shadows: true, shadowMapSize: 2048, shadowRange: 80, viewDistance: 400, peopleDetailDistance: 40, foliageDetailDistance: 80, buildingDetailDistance: 200, maxMarks: 60, maxWounds: 200, maxShards: 2500, maxDebris: 800, maxRemains: 8000, maxLimbs: 300, maxActiveBodies: 400, maxParticles: 3000 },
+  high: { maxPixelRatio: 1.5, antialias: true, shadows: true, shadowMapSize: 4096, shadowRange: 140, viewDistance: 600, peopleDetailDistance: 65, foliageDetailDistance: 130, buildingDetailDistance: 320, maxMarks: 120, maxWounds: 500, maxShards: 5000, maxDebris: 2000, maxRemains: 16000, maxLimbs: 600, maxActiveBodies: 1000, maxParticles: 8000 },
+  ultra: { maxPixelRatio: 2, antialias: true, shadows: true, shadowMapSize: 4096, shadowRange: 220, viewDistance: 900, peopleDetailDistance: 110, foliageDetailDistance: 200, buildingDetailDistance: 500, maxMarks: 250, maxWounds: 1200, maxShards: 10000, maxDebris: 5000, maxRemains: 30000, maxLimbs: 1200, maxActiveBodies: 2500, maxParticles: 20000 },
 };
 
 export const DEFAULT_DETAIL: DetailLevel = 'medium';

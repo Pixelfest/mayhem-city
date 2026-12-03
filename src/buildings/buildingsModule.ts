@@ -7,12 +7,13 @@ import type { GameModule } from '../core/module';
 import type { Rng } from '../core/rng';
 import { mergeSettings } from '../core/settings';
 import type { World } from '../core/world';
+import { addHole, cut, holeBounds, holeOutline, holePlanes, type HoleSettings, type HoleSpot, type Removed } from './carve';
 import { GlassDebris } from './glass';
 import type { Clearance, PlantSpot } from '../foliage/placement';
 import type { RoadsModule } from '../world/roads/roadsModule';
 import { ROAD_SETTINGS } from '../world/roads/settings';
 import { zoneSettings } from '../world/zones';
-import { buildBuilding, Mesher, paneMatrix, topOf, type Pane } from './model';
+import { buildBuilding, Facade, Mesher, paneMatrix, topOf, type Pane } from './model';
 import { planTown, type BuildingPlan, type LotPlan } from './plan';
 import { BUILDING_SETTINGS, type BuildingSettings } from './settings';
 
@@ -20,7 +21,8 @@ import { BUILDING_SETTINGS, type BuildingSettings } from './settings';
 export interface BuildingHit {
   /** The building's id. */
   target: string;
-  part: 'glass' | 'wall';
+  /** `hole` is where an explosion already took the wall away. */
+  part: 'glass' | 'wall' | 'hole';
   /** Index of the pane on its building. */
   pane?: number;
 }
@@ -30,6 +32,8 @@ interface PaneRef extends Pane {
   /** Instance index in the chunk's glass mesh. */
   slot: number;
   broken: boolean;
+  /** Blown out with the wall around it: not even a dark pane is left. */
+  gone: boolean;
 }
 
 interface Built {
@@ -37,8 +41,18 @@ interface Built {
   panes: PaneRef[];
 }
 
+/** What a hole in a building threw out. */
+export interface Blown {
+  spot: HoleSpot;
+  removed: Removed[];
+  /** The building's wall colour. */
+  wall: number;
+}
+
 interface Chunk {
   key: string;
+  /** The triangles of `base` and `detail`, kept so holes can be cut in them. */
+  shells: [Mesher, Mesher];
   base: THREE.Mesh;
   detail: THREE.Mesh;
   glass: THREE.InstancedMesh;
@@ -69,6 +83,9 @@ export class BuildingsModule implements GameModule {
   private glass: GlassDebris | null = null;
   private maxShards = 0;
   private broken = 0;
+  /** The holes there are, and how many hits made them. */
+  private readonly holes: { centre: THREE.Vector3; radius: number }[] = [];
+  private blasted = 0;
   private rng!: Rng;
   private ground = 0;
 
@@ -117,7 +134,7 @@ export class BuildingsModule implements GameModule {
       append(g.detail, parts.detail);
       const built: Built = { plan, panes: [] };
       for (const p of parts.panes) {
-        const ref = { ...p, chunk: null as unknown as Chunk, slot: g.panes.length, broken: false };
+        const ref = { ...p, chunk: null as unknown as Chunk, slot: g.panes.length, broken: false, gone: false };
         g.panes.push(ref);
         built.panes.push(ref);
       }
@@ -131,6 +148,9 @@ export class BuildingsModule implements GameModule {
         if (!desc) continue;
         this.byCollider.set(world.physics.createCollider(desc, body).handle, built);
       }
+      // A pitched roof is solid too, up to its ridge.
+      const roof = parts.roof && RAPIER.ColliderDesc.convexHull(new Float32Array(parts.roof.flatMap((v) => [v.x, v.y, v.z])));
+      if (roof) this.byCollider.set(world.physics.createCollider(roof, body).handle, built);
     }
     const unit = new THREE.PlaneGeometry(1, 1);
     const m = new THREE.Matrix4();
@@ -152,7 +172,7 @@ export class BuildingsModule implements GameModule {
       });
       glass.computeBoundingSphere();
       const sphere = base.geometry.boundingSphere!;
-      const chunk: Chunk = { key, base, detail, glass, centre: sphere.center.clone(), radius: sphere.radius };
+      const chunk: Chunk = { key, shells: [g.base, g.detail], base, detail, glass, centre: sphere.center.clone(), radius: sphere.radius };
       for (const p of g.panes) p.chunk = chunk;
       this.chunks.push(chunk);
       this.group.add(base, detail, glass);
@@ -205,19 +225,176 @@ export class BuildingsModule implements GameModule {
       d.subVectors(point, p.centre);
       if (Math.abs(d.dot(p.normal)) > 0.3) continue;
       if (Math.abs(d.dot(p.along)) > p.width / 2 + 0.03 || Math.abs(d.y) > p.height / 2 + 0.03) continue;
+      if (p.gone) break;
       if (!p.broken) this.breakPane(p, point, direction);
       return { target: built.plan.id, part: 'glass', pane: i };
     }
-    return { target: built.plan.id, part: 'wall' };
+    const holed = this.holes.some((h) => h.centre.distanceTo(point) < h.radius * 0.9);
+    return { target: built.plan.id, part: holed ? 'hole' : 'wall' };
   }
 
   /** Breaks one pane: it goes dark (the room behind) and its glass comes down (glass.ts). */
-  breakPane(p: PaneRef, hit?: THREE.Vector3, direction?: THREE.Vector3): void {
+  breakPane(p: PaneRef, hit?: THREE.Vector3, direction?: THREE.Vector3, options?: { density?: number; remnants?: boolean }): void {
     p.broken = true;
     this.broken++;
     p.chunk.glass.setColorAt(p.slot, new THREE.Color(this.settings.brokenGlass));
     p.chunk.glass.instanceColor!.needsUpdate = true;
-    this.glass?.shatter(p, hit, direction);
+    this.glass?.shatter(p, hit, direction, options);
+  }
+
+  /** The whole panes within `radius` of a point, with how far each is. */
+  panesWithin(at: THREE.Vector3, radius: number): { pane: PaneRef; distance: number }[] {
+    const found: { pane: PaneRef; distance: number }[] = [];
+    const d = new THREE.Vector3();
+    for (const { panes } of this.buildings)
+      for (const pane of panes) {
+        if (pane.broken || pane.chunk.centre.distanceTo(at) > pane.chunk.radius + radius) continue;
+        d.subVectors(at, pane.centre);
+        const side = Math.max(0, Math.abs(d.dot(pane.along)) - pane.width / 2);
+        const distance = Math.hypot(side, Math.max(0, Math.abs(d.y) - pane.height / 2), d.dot(pane.normal));
+        if (distance <= radius) found.push({ pane, distance });
+      }
+    return found;
+  }
+
+  /** Whether this collider is a building's. */
+  owns(collider: number): boolean {
+    return this.byCollider.has(collider);
+  }
+
+  /** Is a building between these two points? */
+  blocks(world: World, from: THREE.Vector3, to: THREE.Vector3): boolean {
+    const way = to.clone().sub(from);
+    const length = way.length();
+    if (length < 1e-3) return false;
+    return world.physics.castRay(new RAPIER.Ray(from, way.divideScalar(length)), length, false, undefined, undefined, undefined, undefined, (c) => this.byCollider.has(c.handle)) !== null;
+  }
+
+  /** How far along the way from `from` to `to` a building is, or null when none is in it. */
+  wallAlong(world: World, from: THREE.Vector3, to: THREE.Vector3): number | null {
+    const way = to.clone().sub(from);
+    const length = way.length();
+    if (length < 1e-3) return null;
+    const hit = world.physics.castRay(new RAPIER.Ray(from, way.divideScalar(length)), length, false, undefined, undefined, undefined, undefined, (c) => this.byCollider.has(c.handle));
+    return hit ? hit.timeOfImpact : null;
+  }
+
+  /** The nearest wall within `reach` of a point on the ground, looking around at knee height. */
+  wallNear(world: World, at: THREE.Vector3, reach: number): { collider: number; point: THREE.Vector3; normal: THREE.Vector3 } | null {
+    let best: { collider: number; point: THREE.Vector3; normal: THREE.Vector3 } | null = null;
+    let nearest = reach;
+    const from = { x: at.x, y: Math.max(at.y, this.ground) + 0.5, z: at.z };
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2;
+      const way = { x: Math.cos(a), y: 0, z: Math.sin(a) };
+      const hit = world.physics.castRayAndGetNormal(new RAPIER.Ray(from, way), nearest, false, undefined, undefined, undefined, undefined, (c) => this.byCollider.has(c.handle));
+      if (!hit) continue;
+      nearest = hit.timeOfImpact;
+      best = {
+        collider: hit.collider.handle,
+        point: new THREE.Vector3(from.x + way.x * nearest, from.y, from.z + way.z * nearest),
+        normal: new THREE.Vector3(hit.normal.x, hit.normal.y, hit.normal.z),
+      };
+    }
+    return best;
+  }
+
+  /**
+   * Blow a hole where an explosion hit a building: cut it out of the shells (carve.ts), take out
+   * the panes in it and say what came off. Null when the collider is no building's.
+   */
+  blow(collider: number, point: THREE.Vector3, normal: THREE.Vector3, s: HoleSettings, rng: Rng): Blown | null {
+    const built = this.byCollider.get(collider);
+    if (!built) return null;
+    const earlier = this.holes.find((h) => h.centre.distanceTo(point) < h.radius * 1.2);
+    const spot = this.spotOn(built.plan, point, normal, earlier ? Math.min(s.max, earlier.radius * s.grow) : s.radius);
+    const outline = holeOutline(spot.radius, s.corners, rng);
+    const back = s.depth + 0.05;
+    const planes = holePlanes(spot, outline, back, s.reach);
+    const bounds = holeBounds(spot, outline, back, s.reach);
+    const removed: Removed[] = [];
+    const changed = new Set<THREE.Mesh>();
+    for (const chunk of this.chunks) {
+      if (chunk.centre.distanceTo(spot.centre) > chunk.radius + spot.radius + s.reach) continue;
+      chunk.shells.forEach((shell, i) => {
+        const taken = cut(shell.position, shell.color, planes, bounds);
+        if (!taken.length) return;
+        changed.add(i ? chunk.detail : chunk.base);
+        for (const r of taken) removed.push(r);
+      });
+    }
+    const home = built.panes[0]?.chunk ?? this.chunks[0];
+    addHole(home.shells[0], spot, outline, built.plan.colors.wall, s, rng);
+    changed.add(home.base);
+    for (const chunk of this.chunks)
+      [chunk.base, chunk.detail].forEach((mesh, i) => {
+        if (!changed.has(mesh)) return;
+        mesh.geometry.dispose();
+        mesh.geometry = chunk.shells[i].geometry();
+      });
+    this.removePanes(spot);
+    this.blasted++;
+    // A hit on an earlier hole widens that one.
+    if (earlier) {
+      earlier.centre.copy(spot.centre);
+      earlier.radius = spot.radius;
+    } else this.holes.push({ centre: spot.centre.clone(), radius: spot.radius });
+    return { spot, removed, wall: built.plan.colors.wall };
+  }
+
+  /** The hole's place on the wall that was hit, kept clear of corners and the roof line; else where it was hit. */
+  private spotOn(plan: BuildingPlan, point: THREE.Vector3, normal: THREE.Vector3, radius: number): HoleSpot {
+    const { outline, hole } = plan.footprint;
+    let found: { facade: Facade; s: number; off: number } | undefined;
+    if (Math.abs(normal.y) < 0.3) {
+      const sides: { facade: Facade; s: number; off: number }[] = [];
+      for (const [ring, sign] of [[outline, 1], ...(hole ? [[hole, -1]] : [])] as [typeof outline, number][])
+        ring.forEach((a, i) => {
+          const facade = new Facade(a, ring[(i + 1) % ring.length], sign, this.ground);
+          if (facade.length < 0.5 || facade.out.dot(normal) < 0.7) return;
+          const d = point.clone().sub(facade.at(0, 0, 0));
+          const s = d.dot(facade.along);
+          const off = Math.abs(d.dot(facade.out));
+          if (s > -0.5 && s < facade.length + 0.5 && off < 0.5) sides.push({ facade, s, off });
+        });
+      found = sides.sort((a, b) => a.off - b.off)[0];
+    }
+    if (!found) {
+      const n = normal.clone().normalize();
+      const u = new THREE.Vector3(0, 1, 0).cross(n);
+      if (u.lengthSq() < 1e-6) u.set(1, 0, 0);
+      u.normalize();
+      const wide = radius * 2;
+      return { centre: point.clone(), normal: n, u, v: n.clone().cross(u), radius, bounds: { uMin: -wide, uMax: wide, vMin: -wide, vMax: wide } };
+    }
+    const { facade } = found;
+    const r = Math.min(radius, facade.length / 2 - 0.1);
+    const s = THREE.MathUtils.clamp(found.s, r + 0.05, facade.length - r - 0.05);
+    const top = topOf(plan, this.settings);
+    const y = Math.max(0, Math.min(point.y - this.ground, top - r * 0.9));
+    const centre = facade.at(s, y, 0);
+    const n = facade.out;
+    const u = new THREE.Vector3(0, 1, 0).cross(n);
+    const ends = [facade.at(0, y, 0), facade.at(facade.length, y, 0)].map((e) => e.sub(centre).dot(u));
+    return { centre, normal: n, u, v: new THREE.Vector3(0, 1, 0), radius: r, bounds: { uMin: Math.min(...ends), uMax: Math.max(...ends), vMin: -y, vMax: top - y } };
+  }
+
+  /** Panes in a hole are blown out altogether, with the jagged pieces of those broken before. */
+  private removePanes(spot: HoleSpot): void {
+    const d = new THREE.Vector3();
+    const nothing = new THREE.Matrix4().makeScale(0, 0, 0);
+    for (const { panes } of this.buildings)
+      for (const p of panes) {
+        d.subVectors(spot.centre, p.centre);
+        if (d.lengthSq() > 100 || p.gone || p.normal.dot(spot.normal) < 0.9 || Math.abs(d.dot(p.normal)) > 0.5) continue;
+        if (Math.hypot(Math.max(0, Math.abs(d.dot(p.along)) - p.width / 2), Math.max(0, Math.abs(d.y) - p.height / 2)) > spot.radius * 0.85) continue;
+        if (!p.broken) this.breakPane(p, undefined, p.normal.clone().negate(), { density: 0.25, remnants: false });
+        p.gone = true;
+        p.chunk.glass.setMatrixAt(p.slot, nothing);
+        p.chunk.glass.instanceMatrix.needsUpdate = true;
+        this.glass?.clearRemnants(p.centre, Math.hypot(p.width, p.height) / 2 + 0.05);
+      }
+    this.glass?.clearRemnants(spot.centre, spot.radius * 1.1);
   }
 
   afterPhysics(dt: number): void {
@@ -261,6 +438,9 @@ export class BuildingsModule implements GameModule {
       panes: this.buildings.reduce((s, b) => s + b.panes.length, 0),
       broken: this.broken,
       shards: this.glass?.count ?? 0,
+      /** Hits that tore a hole, and the radius of the widest there is. */
+      holes: this.blasted,
+      widestHole: round(this.holes.reduce((r, h) => Math.max(r, h.radius), 0), 2),
       remnants: this.glass?.remnantCount ?? 0,
       chunks: this.chunks.length,
     };

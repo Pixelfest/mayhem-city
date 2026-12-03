@@ -3,6 +3,7 @@ import type { DetailSettings } from '../core/detail';
 import type { GameModule } from '../core/module';
 import type { Rng } from '../core/rng';
 import { GRAVITY, type World } from '../core/world';
+import { LimbPile } from './limbPile';
 
 /**
  * Blood and the parts that come off: drops in the air, splats and pools on the ground, and severed
@@ -12,7 +13,6 @@ const MAX_DROPS = 900;
 const MAX_SPLATS = 900;
 /** Kept apart from the splats, so a lot of dripping never wipes the pool under a body. */
 const MAX_POOLS = 150;
-const MAX_PIECES = 80;
 const MAX_CHUNKS = 600;
 const POOL_TIME = 4;
 const BLOOD = 0x8c0b0b;
@@ -80,6 +80,9 @@ export class GoreModule implements GameModule {
   private poolMesh!: THREE.InstancedMesh;
   private poolCount = 0;
   private rng!: Rng;
+  private maxPieces = 80;
+  /** Severed parts lying about. */
+  private readonly pile = new LimbPile(this.group);
 
   init(world: World): void {
     this.rng = world.rng.fork('gore');
@@ -115,6 +118,8 @@ export class GoreModule implements GameModule {
 
   /** What the detail level allows. */
   applyDetail(detail: DetailSettings): void {
+    this.maxPieces = detail.maxLimbs;
+    this.pile.setLimit(detail.maxLimbs);
     this.maxChunks = Math.min(MAX_CHUNKS, detail.maxParticles);
     this.chunks.splice(0, this.chunks.length - this.maxChunks);
   }
@@ -183,8 +188,8 @@ export class GoreModule implements GameModule {
     mesh.instanceMatrix.needsUpdate = true;
   }
 
-  /** Send a severed part flying. It lies where it lands. */
-  fling(object: THREE.Object3D, at: THREE.Vector3, turned: THREE.Quaternion, direction: THREE.Vector3, ground: number): void {
+  /** Send a severed part flying, `speed` times as fast as a shot sends it. It lies where it lands. */
+  fling(object: THREE.Object3D, at: THREE.Vector3, turned: THREE.Quaternion, direction: THREE.Vector3, ground: number, speed = 1): void {
     object.position.copy(at);
     object.quaternion.copy(turned);
     this.group.add(object);
@@ -192,9 +197,10 @@ export class GoreModule implements GameModule {
     v.x += this.rng.range(-0.8, 0.8);
     v.y = this.rng.range(1.2, 2.6);
     v.z += this.rng.range(-0.8, 0.8);
+    v.multiplyScalar(speed);
     const spin = new THREE.Vector3(this.rng.range(-9, 9), this.rng.range(-5, 5), this.rng.range(-9, 9));
     this.pieces.push({ object, v, spin, ground, landed: false });
-    if (this.pieces.length > MAX_PIECES) this.group.remove(this.pieces.shift()!.object);
+    if (this.pieces.length > this.maxPieces) this.group.remove(this.pieces.shift()!.object);
   }
 
   afterPhysics(dt: number): void {
@@ -211,7 +217,15 @@ export class GoreModule implements GameModule {
     this.dropMesh.count = this.drops.length;
     this.dropMesh.instanceMatrix.needsUpdate = true;
 
-    for (const piece of this.pieces) if (!piece.landed) this.flyPiece(piece, dt);
+    for (let i = this.pieces.length - 1; i >= 0; i--) {
+      const piece = this.pieces[i];
+      this.flyPiece(piece, dt);
+      if (!piece.landed) continue;
+      // Down: from its own meshes into the shared batches.
+      this.group.remove(piece.object);
+      this.pile.add(piece.object);
+      this.pieces.splice(i, 1);
+    }
 
     for (let i = this.pools.length - 1; i >= 0; i--) {
       const p = this.pools[i];
@@ -238,11 +252,12 @@ export class GoreModule implements GameModule {
   }
 
   snapshot() {
-    return { drops: this.drops.length, splats: this.splatMesh.count, pools: this.poolMesh.count, pieces: this.pieces.length, chunks: this.chunks.length };
+    return { drops: this.drops.length, splats: this.splatMesh.count, pools: this.poolMesh.count, pieces: this.pieces.length + this.pile.count, chunks: this.chunks.length };
   }
 
   dispose(world: World): void {
     world.scene.remove(this.group);
+    this.pile.dispose();
     this.poolMesh.dispose();
     (this.chunkMesh.material as THREE.Material).dispose();
     this.chunkMesh.dispose();

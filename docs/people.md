@@ -76,6 +76,9 @@ The model (`person.mesh`: rig and named parts) is the source of truth and is **n
 Anything that changes the camera for a frame (near and far planes, in `renderer.prepare`) must run
 before this, or the view test uses the previous planes.
 
+Someone blown to pieces has `gone` set: not drawn, not hit, not frightened, for good (`away` is
+only for being indoors).
+
 **Levels are about drawing only** (the user's concern: explosions and the like reach people nobody
 sees). Positions, capsules, walk phase and snapshots never depend on the camera. But a model that
 is not drawn in full has not been posed, so code that acts on people must:

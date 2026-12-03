@@ -13,6 +13,16 @@ import type { BodyKind } from '../core/city';
  *   or a torso hit    panics and runs
  *
  * Children are never wounded; shooting near them only makes them run.
+ *
+ * An explosion goes by how far away you are (the radii are the blast's settings):
+ *
+ *   gib         blown into pieces
+ *   dismember   loses limbs and dies
+ *   knockdown   dies, or loses one limb
+ *   panic       unhurt, runs
+ *
+ * A wall between you and the blast leaves only the panic, and children only ever panic.
+ * Flying rubble that hits you counts as a bullet in the head or the body; it takes nothing off.
  */
 export const ZONES = ['head', 'torso', 'upperArm', 'forearm', 'hand', 'thigh', 'shin', 'foot'] as const;
 export type Zone = (typeof ZONES)[number];
@@ -56,6 +66,24 @@ export function takeHit(health: Health, zone: Zone, side: Side): Condition {
   else health.lost.push({ zone, side });
   if (health.torsoHits >= TORSO_HITS_TO_KILL || health.lost.length >= PARTS_LOST_TO_KILL) health.dead = true;
   return condition(health);
+}
+
+export type BlastEffect = 'gib' | 'dismember' | 'knockdown' | 'panic' | 'none';
+
+/** Metres from the blast up to which each effect reaches. */
+export interface BlastRadii {
+  gib: number;
+  dismember: number;
+  knockdown: number;
+  panic: number;
+}
+
+/** What a blast `distance` metres away does to someone. `shielded`: a wall is in between. */
+export function blastEffect(distance: number, radii: BlastRadii, kind: BodyKind, shielded: boolean): BlastEffect {
+  if (distance > radii.panic) return 'none';
+  if (shielded || !canBeWounded(kind) || distance > radii.knockdown) return 'panic';
+  if (distance <= radii.gib) return 'gib';
+  return distance <= radii.dismember ? 'dismember' : 'knockdown';
 }
 
 export function condition(health: Health): Condition {

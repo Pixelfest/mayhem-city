@@ -34,6 +34,8 @@ export interface Drawn {
   revision?: number;
   /** Gone indoors: not drawn at all. */
   away?: boolean;
+  /** Blown to pieces: nothing left to draw. */
+  gone?: boolean;
 }
 
 /** What is being looked from, for one drawn frame. */
@@ -189,7 +191,7 @@ export class PeopleBatches {
   }
 
   private levelFor(e: Entry, view: View): Level {
-    if (e.person.away) return 'hidden';
+    if (e.person.away || e.person.gone) return 'hidden';
     const { position } = e.person.mesh;
     const half = e.person.look.height / 2;
     sphere.center.set(position.x, position.y + half, position.z);

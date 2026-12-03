@@ -1,0 +1,166 @@
+import { expect, test, type Page } from '@playwright/test';
+import type { WorldSnapshot } from '../../src/api/testApi';
+
+async function boot(page: Page, query = 'scenario=rocket-range&paused=1&detail=low') {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => {
+    if (m.type() === 'error') errors.push(m.text());
+  });
+  await page.goto(`/?${query}`);
+  await page.waitForFunction(() => window.mc?.ready || window.mcFatal, null, { timeout: 30_000 });
+  expect(await page.evaluate(() => window.mcFatal)).toBeUndefined();
+  await page.evaluate(() => window.mc!.wait(0.3));
+  return errors;
+}
+
+const snap = (page: Page) => page.evaluate(() => window.mc!.snapshot() as WorldSnapshot);
+const person = (page: Page, id: string) => page.evaluate((id) => window.mc!.target(id), id);
+const wait = (page: Page, seconds: number) => page.evaluate((s) => window.mc!.wait(s), seconds);
+
+/** Aim from the eyes at a spot in the world. */
+const aimAt = (page: Page, x: number, y: number, z: number) =>
+  page.evaluate(
+    ([x, y, z]) => {
+      const eye = window.mc!.snapshot().camera;
+      const facing = (Math.atan2(x - eye.x, -(z - eye.z)) * 180) / Math.PI;
+      window.mc!.aim(facing, (Math.atan2(y - eye.y, Math.hypot(x - eye.x, z - eye.z)) * 180) / Math.PI);
+    },
+    [x, y, z],
+  );
+
+/** The front wall of the middle building: its west end, its east end and how far south it is. */
+const front = (page: Page) =>
+  page.evaluate(() => {
+    const b = window.mc!.buildings().find((x) => x.type === 'small-apartments')!;
+    const xs = b.outline.map(([x]) => x);
+    return { west: Math.min(...xs), east: Math.max(...xs), z: Math.max(...b.outline.map(([, z]) => z)) };
+  });
+
+test('what a blast does to people goes by the distance; children only run', async ({ page }) => {
+  const errors = await boot(page);
+  await page.evaluate(() => window.mc!.blast(24, 0, 20));
+  await wait(page, 0.1);
+  await page.screenshot({ path: 'test-results/rocket-fireball.png' });
+  await wait(page, 0.9);
+
+  expect(await person(page, 'at-0')).toMatchObject({ gone: true, condition: 'dead' });
+  const two = await person(page, 'at-2');
+  expect(two.condition).toBe('dead');
+  expect(two.lost.length).toBeGreaterThanOrEqual(2);
+  const four = await person(page, 'at-4');
+  expect(four.condition).not.toBe('fine');
+  expect(four.lost.length).toBeLessThanOrEqual(1);
+  for (const id of ['at-7', 'at-9']) expect(await person(page, id), id).toMatchObject({ action: 'flee', condition: 'fine', lost: [] });
+  expect(await person(page, 'at-13')).toMatchObject({ action: null });
+  for (const id of ['child-2', 'child-7']) expect(await person(page, id), id).toMatchObject({ action: 'flee', condition: 'fine', gone: false, lost: [] });
+
+  const s = await snap(page);
+  expect(s.blast).toMatchObject({ explosions: 1, obliterated: 1, scorches: 1 });
+  expect(s.blast.chunks).toBe(40);
+  expect(s.blast.particles).toBeGreaterThan(0);
+  await page.screenshot({ path: 'test-results/rocket-smoke.png' });
+
+  // The unhurt stop running and stand; what was thrown about stays where it lies.
+  await wait(page, 30);
+  for (const id of ['at-7', 'at-9', 'child-2']) expect(await person(page, id), id).toMatchObject({ action: null, condition: 'fine' });
+  const rest = await person(page, 'at-7');
+  await wait(page, 2);
+  expect(await person(page, 'at-7')).toMatchObject({ x: rest.x, z: rest.z });
+  const later = await snap(page);
+  expect(later.blast).toMatchObject({ chunks: 40, flying: 0, particles: 0, shaking: false, flash: 0 });
+  await page.screenshot({ path: 'test-results/rocket-after.png' });
+  expect(errors).toEqual([]);
+});
+
+test('a rocket leaves the tube, explodes where you aim, and the next is loaded in 3 s', async ({ page }) => {
+  const errors = await boot(page);
+  await page.keyboard.press('Digit2');
+  expect((await snap(page)).weapon).toBe('launcher');
+  await expect(page.locator('.hud-ammo')).toHaveText('RPG-7 · 1 / 1');
+  await page.screenshot({ path: 'test-results/rocket-launcher.png' });
+  await aimAt(page, 24, 0, 20);
+  await page.evaluate(() => {
+    window.mc!.fire();
+    window.mc!.step(1);
+  });
+  const fired = await snap(page);
+  expect(fired.launcher).toMatchObject({ shots: 1, loaded: false });
+  expect(fired.launcher.rockets).toHaveLength(1);
+  expect(fired.launcher.rockets[0].speed).toBe(115);
+  await wait(page, 0.5);
+  const hit = await snap(page);
+  expect(hit.launcher.rockets).toHaveLength(0);
+  expect(hit.blast.explosions).toBe(1);
+  expect(await person(page, 'at-0')).toMatchObject({ gone: true });
+  await expect(page.locator('.hud-ammo')).toHaveText('RPG-7 · Reloading…');
+  await wait(page, 1.3);
+  await page.screenshot({ path: 'test-results/rocket-loading.png' });
+  // A pull while loading is lost.
+  await page.evaluate(() => window.mc!.fire());
+  await wait(page, 1.4);
+  expect((await snap(page)).launcher).toMatchObject({ shots: 1, loaded: true });
+  await page.keyboard.press('Digit1');
+  await expect(page.locator('.hud-ammo')).toHaveText('Beretta 92F · 15 / 15');
+  expect(errors).toEqual([]);
+});
+
+test('a rocket tears a hole in a wall and shatters the windows around it; a second widens it', async ({ page }) => {
+  const errors = await boot(page);
+  const wall = await front(page);
+  await page.evaluate(() => window.mc!.weapon('launcher'));
+  await page.evaluate(([x, z]) => window.mc!.teleport(x, z), [(wall.west + wall.east) / 2, wall.z + 14]);
+  await wait(page, 0.1);
+  await aimAt(page, (wall.west + wall.east) / 2, 4, wall.z);
+  await page.screenshot({ path: 'test-results/rocket-wall-before.png' });
+  await page.evaluate(() => window.mc!.fire());
+  await wait(page, 0.6);
+  const first = await snap(page);
+  expect(first.blast.explosions).toBe(1);
+  expect(first.buildings.holes).toBe(1);
+  expect(first.buildings.broken).toBeGreaterThan(1);
+  expect(first.blast.rubble).toBeGreaterThanOrEqual(30);
+  await wait(page, 8);
+  await page.screenshot({ path: 'test-results/rocket-wall.png' });
+  await page.evaluate(() => window.mc!.fire());
+  await wait(page, 8);
+  const second = (await snap(page)).buildings;
+  expect(second.holes).toBe(2);
+  expect(second.widestHole).toBeGreaterThan(first.buildings.widestHole);
+  await page.screenshot({ path: 'test-results/rocket-wall-twice.png' });
+  await page.evaluate(() => window.mc!.fire());
+  await wait(page, 8);
+  expect((await snap(page)).buildings.widestHole).toBeGreaterThan(second.widestHole);
+  expect(errors).toEqual([]);
+});
+
+test('a wall shields from the blast, but not from the fright', async ({ page }) => {
+  const errors = await boot(page);
+  const wall = await front(page);
+  await page.evaluate(([x, z]) => window.mc!.blast(x, 0, z), [wall.west - 0.5, wall.z - 1.5]);
+  await wait(page, 1);
+  expect(await person(page, 'behind-corner')).toMatchObject({ action: 'flee', condition: 'fine', lost: [] });
+  expect(errors).toEqual([]);
+});
+
+test('hundreds blown apart do not cost more draw calls', async ({ page }) => {
+  const errors = await boot(page, 'scenario=crowd-300&paused=1&detail=medium');
+  const blasts = (spots: [number, number][]) =>
+    page.evaluate((spots) => {
+      // All at once, before anyone has run.
+      for (const [x, z] of spots) window.mc!.blast(x, 0, z);
+      window.mc!.wait(10);
+      window.mc!.render();
+      return { calls: window.mc!.drawing().drawCalls, blast: (window.mc!.snapshot() as WorldSnapshot).blast, gore: (window.mc!.snapshot() as WorldSnapshot).gore };
+    }, spots);
+  const people = await page.evaluate(() => window.mc!.targets().map((id) => window.mc!.target(id)));
+  const spots = people.filter((p) => !["boy", "girl", "child"].includes(p.kind)).filter((_, i) => i % 5 === 0).map((p): [number, number] => [p.x, p.z]);
+  // The far end of the crowd first, then most of the rest.
+  const few = await blasts(spots.slice(0, 4));
+  const many = await blasts(spots.slice(12));
+  expect(many.blast.obliterated).toBeGreaterThan(few.blast.obliterated + 10);
+  expect(many.gore.pieces).toBeGreaterThan(few.gore.pieces);
+  expect(many.calls).toBeLessThanOrEqual(few.calls + 15);
+  await page.screenshot({ path: 'test-results/rocket-crowd.png' });
+  expect(errors).toEqual([]);
+});

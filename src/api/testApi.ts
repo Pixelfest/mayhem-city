@@ -1,8 +1,10 @@
+import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import { DETAIL_LEVELS, isDetailLevel, type DetailLevel } from '../core/detail';
 import { round } from '../core/math';
 import type { Projection, ViewMode } from '../game/cameraRig';
 import type { Game } from '../game/game';
+import type { Weapon } from '../game/viewModel';
 import { zoneOf } from '../people/anatomy';
 import type { Side, Zone } from '../people/damage';
 import type { GoreModule } from '../people/gore';
@@ -38,8 +40,15 @@ export interface MayhemTestApi {
   enterAt(x: number, z: number): void;
   /** Look at this heading (degrees, 0 = north) and angle up (+) or down, in degrees. */
   aim(facing: number, pitch?: number): void;
-  /** Pull the trigger once; the shot happens in the next simulation step. */
+  /** Pull the trigger of what you hold once; the shot happens in the next simulation step. */
   fire(): void;
+  /** What you hold; switches when given. */
+  weapon(weapon?: Weapon): Weapon;
+  /**
+   * An explosion at a spot, as a rocket would make it. `normal` is the way out of the surface
+   * (default up); a building's wall there is found by itself.
+   */
+  blast(x: number, y: number, z: number, normal?: [number, number, number]): void;
   reload(): void;
   /**
    * Aim at that part of someone, as they are now, and pull the trigger; step to let it happen.
@@ -89,6 +98,9 @@ export interface WorldSnapshot {
   player: ReturnType<Game['player']['snapshot']>;
   people: ReturnType<Game['people']['snapshot']>;
   pistol: ReturnType<Game['pistol']['snapshot']>;
+  weapon: Weapon;
+  launcher: ReturnType<Game['launcher']['snapshot']>;
+  blast: ReturnType<Game['blast']['snapshot']>;
   gore: ReturnType<GoreModule['snapshot']>;
   physics: { bodies: number; colliders: number };
   roads: ReturnType<Game['roads']['snapshot']>;
@@ -146,8 +158,20 @@ export function createTestApi(game: Game): MayhemTestApi {
       game.rig.fpsPitch = (pitch * Math.PI) / 180;
       game.render();
     },
-    fire: () => game.pistol.pull(),
-    reload: () => game.pistol.reload(),
+    fire: () => game.fire(),
+    reload: () => game.reload(),
+    weapon(weapon) {
+      if (weapon) game.selectWeapon(weapon);
+      return game.weapon;
+    },
+    blast(x, y, z, normal = [0, 1, 0]) {
+      const point = new THREE.Vector3(x, y, z);
+      const n = new THREE.Vector3(...normal).normalize();
+      // The wall there, when there is one just behind the spot.
+      const hit = game.buildings.wallAlong(game.world, point.clone().addScaledVector(n, 0.2), point.clone().addScaledVector(n, -0.2));
+      const collider = hit === null ? null : game.world.physics.castRay(new RAPIER.Ray(point.clone().addScaledVector(n, 0.2), n.clone().negate()), 0.4, false)?.collider.handle ?? null;
+      game.blast.explode({ point, normal: n, collider });
+    },
     shoot(id, zone, side = 'L') {
       const model = game.people.posed(game.people.byId(id));
       // The biggest part of that zone is the easiest to hit.
@@ -165,6 +189,7 @@ export function createTestApi(game: Game): MayhemTestApi {
       const way = target.sub(game.player.eyePosition(new THREE.Vector3()));
       game.player.yaw = Math.atan2(-way.x, -way.z);
       game.rig.fpsPitch = Math.atan2(way.y, Math.hypot(way.x, way.z));
+      game.weapon = 'pistol';
       game.pistol.pull();
     },
     targets: () => game.people.people.map((p) => p.id),
@@ -216,6 +241,9 @@ export function createTestApi(game: Game): MayhemTestApi {
         buildings: game.buildings.snapshot(),
         foliage: game.foliage.snapshot(),
         pistol: game.pistol.snapshot(),
+        weapon: game.weapon,
+        launcher: game.launcher.snapshot(),
+        blast: game.blast.snapshot(),
         pedestrians: game.world.get<PedestriansModule>('pedestrians').snapshot(),
         gore: game.world.get<GoreModule>('gore').snapshot(),
         physics: { bodies: game.world.physics.bodies.len(), colliders: game.world.physics.colliders.len() },

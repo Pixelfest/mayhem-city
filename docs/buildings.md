@@ -29,7 +29,8 @@ depends only on the seed, its own id and shape, and the town's radius, like the 
   right-handed basis (a mirrored one is no rotation and turned panes sideways; a unit test checks
   every pane of a town). Faces get their winding from an outward hint,
   so there are no back faces. Lot grounds, paths and bay lines are one mesh for the town.
-- **Physics and damage:** each footprint part is a fixed convex hull up to the parapet. The pistol
+- **Physics and damage:** each footprint part is a fixed convex hull up to the parapet, and a
+  pitched roof one more up to its ridge. The pistol
   asks the modules what a collider is (`PistolModule.resolvers`): a building's id with `part`
   `glass` or `wall` (a mark, turned to the wall, `DETAIL.maxMarks`).
 - **Breaking glass** (`buildings/glass.ts`, numbers in `settings.breaking`): the pane goes dark
@@ -44,7 +45,14 @@ depends only on the seed, its own id and shape, and the town's radius, like the 
   nothing to reflect, metal looks dark. No interiors: behind a broken pane is dark. Not built yet: walls
   coming apart (the plan already has storeys and facade sides to split along), public and service
   buildings, lit windows, signs.
-- Tests: `mc.buildings()`, `mc.lots()`, `mc.pane(building, i)`; `snapshot().buildings`
+- **Holes** (`buildings/carve.ts`, numbers in `BLAST_SETTINGS.hole`): an explosion cuts a prism
+  standing on the wall or roof out of the chunk's triangles (wall, bands, balconies, awnings,
+  frames, an earlier hole's hollow), puts a dark hollow with a jagged, scorched rim in its place,
+  and takes out the panes in it. A hit on an earlier hole widens it, up to `hole.max`. Only what is
+  seen changes: the collider stays, so nothing passes through and nothing collapses. Only the
+  triangles near the hole are cut and only the meshes that changed are rebuilt.
+- Tests: `mc.buildings()`, `mc.lots()`, `mc.pane(building, i)`; `snapshot().buildings.holes` (hits
+  that tore a hole) and `widestHole`; `snapshot().buildings`
   (`broken`, `shards`). Scenarios `town-buildings`, `town-crowd`, `building-types`; plan tests in
   `tests/unit/buildings.test.ts` run every lot of several towns.
 

@@ -8,7 +8,7 @@ import { Rng } from '../core/rng';
 import type { World } from '../core/world';
 import { castModel, type ModelHit } from './anatomy';
 import { PeopleBatches } from './batches';
-import { Casualties, type Action } from './casualties';
+import { Casualties, type Action, type BlastForce } from './casualties';
 import type { DeathKind } from './deaths';
 import { canBeWounded, condition, type Condition, type Loss } from './damage';
 import { WALK_CADENCE, applyWalk, buildPerson, randomLook, rigOf, type PersonLook } from './personModel';
@@ -30,6 +30,8 @@ export interface Person {
   revision: number;
   /** Indoors (pedestrians): not there to be seen, hit or frightened. */
   away: boolean;
+  /** Blown to pieces: not there at all any more. */
+  gone: boolean;
 }
 
 /** A person hit by a ray: which one, and where on their model. */
@@ -63,6 +65,8 @@ export interface PersonSnapshot {
   lost: Loss[];
   /** Gone indoors: not in the world for now. */
   indoors: boolean;
+  /** Blown to pieces. */
+  gone: boolean;
 }
 
 /**
@@ -109,6 +113,7 @@ export class PeopleModule implements GameModule {
     world.scene.add(this.batches.group);
     this.casualties.init(world);
     this.casualties.changed = (person) => this.batches.refit(person);
+    this.casualties.redraw = (person) => this.batches.redraw(person);
     this.casualties.isBody = (handle) => this.bodies.has(handle);
     for (const spec of world.city.people) this.spawn(world, spec);
   }
@@ -140,7 +145,7 @@ export class PeopleModule implements GameModule {
         .setRotation(new THREE.Quaternion().setFromEuler(new THREE.Euler(0, yaw, 0))),
     );
     world.physics.createCollider(RAPIER.ColliderDesc.capsule(cap.halfHeight, cap.radius), body);
-    const person: Person = { id: spec.id, kind, pose, look, mesh, body, phase, wounded: false, revision: 0, away: false };
+    const person: Person = { id: spec.id, kind, pose, look, mesh, body, phase, wounded: false, revision: 0, away: false, gone: false };
     this.bodies.add(body.handle);
     if (!canBeWounded(kind)) this.children.push(person);
     this.people.push(person);
@@ -177,7 +182,7 @@ export class PeopleModule implements GameModule {
     const along = new THREE.Vector3();
     let best: PersonHit | null = null;
     for (const person of this.people) {
-      if (person.away || !canBeWounded(person.kind)) continue;
+      if (person.away || person.gone || !canBeWounded(person.kind)) continue;
       const { position } = person.mesh;
       // Roomy enough for outstretched arms, and for lying down.
       const radius = person.look.height * 0.85;
@@ -199,9 +204,23 @@ export class PeopleModule implements GameModule {
     if (parts !== countParts(hit.person.mesh)) this.batches.refit(hit.person);
   }
 
+  /** A blast at `at` tears limbs off someone or knocks them down. */
+  blast(person: Person, effect: 'dismember' | 'knockdown', at: THREE.Vector3, force: BlastForce): void {
+    this.posed(person);
+    const parts = countParts(person.mesh);
+    this.casualties.blast(person, effect, at, force);
+    if (parts !== countParts(person.mesh)) this.batches.refit(person);
+  }
+
   /** What the detail level allows. */
   applyDetail(detail: DetailSettings): void {
     this.casualties.limitWounds(detail.maxWounds);
+  }
+
+  /** Flying rubble hits someone in the head or the body. */
+  strike(person: Person, zone: 'head' | 'torso', at: THREE.Vector3, direction: THREE.Vector3, from: THREE.Vector3, drops: number): void {
+    this.posed(person);
+    this.casualties.strike(person, zone, at, direction, from, drops);
   }
 
   /** A bullet passed from `a` to `b`. */
@@ -255,6 +274,7 @@ export class PeopleModule implements GameModule {
       torsoHits: c?.health.torsoHits ?? 0,
       lost: c?.health.lost.map((l) => ({ zone: l.zone, side: l.side })) ?? [],
       indoors: p.away,
+      gone: p.gone,
       id: p.id,
       kind: p.kind,
       pose: p.pose,
