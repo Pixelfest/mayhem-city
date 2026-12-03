@@ -88,7 +88,9 @@ is not drawn in full has not been posed, so code that acts on people must:
 Also:
 
 - The simulation only advances `phase` (and `people.stride`, the same step). Full walkers are posed
-  by `batches`: only joints are recomputed, so a part's own `matrixWorld` is stale until `posed`.
+  by `batches`, and so is anyone whose `revision` went up (hit, falling, running): only joints are
+  recomputed, so a part's own `matrixWorld` is stale until `posed`. So `revision` covers joints and
+  the person's place; a part that changed needs `batches.refit` or `redraw`.
 - A new part needs no registration: any mesh in a model is picked up. A part's colour is its
   material's colour; its material otherwise (only the face map) comes from the batch.
 - `swing.ts` patches two lines of three.js shader chunks; a unit test fails if an update moves them.
@@ -105,6 +107,16 @@ everyone in full 50 ms, `crowd-600` 7–9 ms; zoomed in with a 30 m switch dista
 desktop app pane gave 17–25 fps, but only 17 with the people hidden too, so it is not a good judge.
 What costs most zoomed in is posing and drawing the full people. Next levers: a shorter switch
 distance, or walking full people on the graphics card too (joint chains, far more work than boxes).
+
+Many dying at once, `crowd-4000` from far above on the same laptop (medium, 1280×720, waiting for
+the graphics card): 6–7 ms a frame before; while they fall about 20 ms with 1000 and 43 ms with
+3000, most of it processor time spent re-posing and copying them; 9–11 ms once they lie still.
+
+**Timing the drawing:** `gl.finish()` does not wait for the frame in headless Chromium with software
+rendering. A loop of `mc.render()` timed that way looks very fast while frames pile up, and the first call that must wait
+(a new shader being compiled, say) is then charged for all of them: this once looked like 97 ms a
+frame while 150 people fell in headless (software) rendering. Read one pixel (`gl.readPixels`) after
+each frame to wait for real, and judge speed on a real graphics card.
 
 ## Test targets
 

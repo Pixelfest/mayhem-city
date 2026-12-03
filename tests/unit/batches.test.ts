@@ -1,8 +1,11 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
+import { STYLE_KIND, type BodyKind, type PersonStyle } from '../../src/core/city';
 import { Rng } from '../../src/core/rng';
+import { addWound, sever } from '../../src/people/anatomy';
 import { PeopleBatches, type Drawn, type View } from '../../src/people/batches';
 import { applyWalk, buildPerson, randomLook } from '../../src/people/personModel';
+import { rigOf } from '../../src/people/walk';
 import { SWING_PATCHES } from '../../src/people/swing';
 
 /** A row of people `gap` metres apart going north from the origin, every third one walking. */
@@ -186,6 +189,58 @@ describe('people batches', () => {
       // A box person only turns about the upright axis.
       if (distance) expect(instances(b)).toEqual(instances(fresh));
       expect(instances(b).some((s) => s.includes(',3.'))).toBe(true);
+    }
+  });
+
+  it('shows a re-posed person as drawn from scratch, though only their joints are recomputed', () => {
+    const people = crowd(6);
+    const b = drawn(people);
+    b.sync(view(0, 1000));
+    const hit = people[1]; // standing
+    hit.wounded = true;
+    for (const [seen, turn] of [[true, 0.4], [false, 1.3]] as const) {
+      // Also posed while out of sight, and looked at again.
+      if (!seen) b.sync(view(0, 1000, { frustum: frustum(new THREE.Vector3(0, 3, 50), new THREE.Vector3(0, 3, 90)) }));
+      const rig = rigOf(hit.mesh)!;
+      rig.body.rotation.x = turn;
+      rig.spine!.rotation.z = turn / 2;
+      rig.kneeL!.rotation.x = -turn;
+      hit.mesh.position.x += turn;
+      hit.revision = (hit.revision ?? 0) + 1;
+      b.sync(view(0, 1000));
+      const fresh = drawn(people);
+      fresh.sync(view(0, 1000));
+      expect(instances(b)).toEqual(instances(fresh));
+    }
+  });
+
+  it('keeps every part of every style on when re-posed, also after losing a hand and a shin', () => {
+    const styles = Object.entries(STYLE_KIND) as [PersonStyle, BodyKind | null][];
+    for (const [style, kind] of styles) {
+      for (const hair of ['short', 'cap'] as const) {
+        const look = { ...randomLook(new Rng(7), kind ?? 'male', style), hairStyle: hair };
+        const person: Drawn = { mesh: buildPerson(look, 'standing'), look, pose: 'standing', phase: 0, wounded: true, revision: 0 };
+        const b = drawn([person]);
+        b.sync(view(0, 1000));
+        const check = (turn: number) => {
+          const rig = rigOf(person.mesh)!;
+          for (const joint of Object.values(rig)) if (joint instanceof THREE.Object3D) joint.rotation.set(turn, turn / 3, turn / 2);
+          person.revision = person.revision! + 1;
+          b.sync(view(0, 1000));
+          const fresh = drawn([person]);
+          fresh.sync(view(0, 1000));
+          expect(instances(b), `${style} ${hair}`).toEqual(instances(fresh));
+        };
+        check(0.5);
+        person.mesh.updateMatrixWorld(true);
+        for (const zone of ['hand', 'shin'] as const) expect(sever(person.mesh, look, { zone, side: 'L' }), `${style} ${zone}`).not.toBeNull();
+        const torso = person.mesh.getObjectByName('torso') as THREE.Mesh;
+        addWound(torso, torso.getWorldPosition(new THREE.Vector3()), new THREE.Vector3(0, 0, -1), 0.05);
+        b.refit(person);
+        b.sync(view(0, 1000));
+        check(0.9);
+        check(-0.7);
+      }
     }
   });
 

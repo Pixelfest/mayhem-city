@@ -27,7 +27,8 @@ export interface Drawn {
   phase: number;
   /**
    * Hit or frightened: boxes cannot lose a part or lie down, so they are drawn in full wherever
-   * they are, and whatever poses them raises `revision`.
+   * they are, and whatever poses them raises `revision`. That covers joints and the person's own
+   * place only: a part that changed needs `refit` (added or taken off) or `redraw`.
    */
   wounded?: boolean;
   revision?: number;
@@ -281,18 +282,18 @@ export class PeopleBatches {
   }
 
   /**
-   * Copy a person's parts into their slots. Once placed, only joints can have moved (a walk), so only
-   * they are recomputed; parts hang still from them. A part's own `matrixWorld` is then left behind:
-   * `PeopleModule.posed` brings the whole model up to date.
+   * Copy a person's parts into their slots. Once placed, only joints can have moved (a walk, or a
+   * new pose: a raised `revision`), so only they are recomputed; parts hang still from them. A part's
+   * own `matrixWorld` is then left behind: `PeopleModule.posed` brings the whole model up to date.
+   * This is what keeps many people falling at once affordable.
    */
   private writeParts(e: Entry): void {
     const walking = e.person.pose === 'walking' && !e.person.wounded;
     if (walking) applyWalk(e.person.mesh, e.person.phase);
-    if (e.drawn !== (e.person.revision ?? 0)) e.placed = false;
     if (!e.placed) {
       e.person.mesh.updateMatrixWorld(true);
       e.placed = true;
-    } else if (walking) {
+    } else if (walking || e.drawn !== (e.person.revision ?? 0)) {
       for (const j of e.joints) {
         j.updateMatrix();
         if (j.parent) j.matrixWorld.multiplyMatrices(j.parent.matrixWorld, j.matrix);
