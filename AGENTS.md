@@ -17,7 +17,7 @@ npm install
 npx playwright install chromium   # once, for the browser tests
 npm run dev                        # http://localhost:5173, scenario picker at /scenarios.html
 npm run test:all                   # typecheck + unit tests (vitest) + browser tests (Playwright)
-npm run perf                       # simulation and drawing times, for speed work
+npm run perf                       # simulation and crowd update times, for speed work
 ```
 
 Run `npm run test:all` before you call a change done. Browser tests start their own dev server

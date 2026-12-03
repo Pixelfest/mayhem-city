@@ -1,13 +1,10 @@
 # Coding standards
 
-For reviewing a change. The rules every change follows are in [CONTEXT.md](CONTEXT.md#rules);
-check the diff against all of them, and look hardest at these two, which no test fully covers:
+For reviewing a change. Check the diff against all [the rules every change follows](CONTEXT.md#rules);
+look hardest at rules 4 (scenarios and tests) and 7 (numbers in settings), which no test fully covers.
 
-- **Rule 4:** a new feature has a scenario and an e2e test that drives it.
-- **Rule 7:** every number or choice that describes the world or a behaviour (distances, times,
-  shares, speed factors) is a commented value in its module's settings file.
-
-Judgement calls about people ([why](docs/people.md#drawing-many-people)):
+Judgement calls about people ([drawing them](docs/people.md#drawing-many-people),
+[who is indoors](docs/walkers.md)):
 
 - A loop over people handles those who are indoors (`away`) and those `wounded`: skipped, or
   treated as such on purpose.

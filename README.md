@@ -64,7 +64,7 @@ npm run typecheck
 npm test            # unit tests (vitest), no browser
 npm run test:e2e    # browser tests (Playwright), starts its own dev server
 npm run test:all    # all three
-npm run perf        # simulation and drawing times (not part of test:all)
+npm run perf        # simulation and crowd update times (not part of test:all)
 ```
 
 The browser tests' server runs beside `npm run dev`, on a port that differs per checkout. If that

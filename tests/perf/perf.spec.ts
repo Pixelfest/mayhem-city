@@ -1,4 +1,5 @@
 import { test } from '@playwright/test';
+import { DETAIL } from '../../src/core/detail';
 
 /**
  * Prints what a step of the simulation and updating the crowd's instances cost (CPU time, averaged).
@@ -18,7 +19,7 @@ test('speed', async ({ page }) => {
   for (const query of CASES) {
     await page.goto(`/?${query}&paused=1&detail=medium`);
     await page.waitForFunction(() => window.mc?.ready || window.mcFatal, null, { timeout: 200_000 });
-    rows[query] = await page.evaluate(() => {
+    rows[query] = await page.evaluate((distance) => {
       const mc = window.mc!;
       const { game } = mc;
       const { world, people, rig } = game;
@@ -38,11 +39,11 @@ test('speed', async ({ page }) => {
       let crowd = 0;
       for (let i = 0; i < 60; i++) {
         step();
-        crowd += time(1, () => people.batches.sync({ eye: rig.camera.position, distance: 40, stride: people.stride }));
+        crowd += time(1, () => people.batches.sync({ eye: rig.camera.position, distance, stride: people.stride }));
       }
       const round = (v: number) => Math.round(v * 100) / 100;
       return { people: people.people.length, 'step (ms)': round(stepMs), 'crowd update per frame (ms)': round(crowd / 60) };
-    });
+    }, DETAIL.medium.peopleDetailDistance);
   }
   console.table(rows);
 });
