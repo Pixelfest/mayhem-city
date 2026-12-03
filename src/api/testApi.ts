@@ -8,6 +8,7 @@ import type { Weapon } from '../game/viewModel';
 import { zoneOf } from '../people/anatomy';
 import type { Side, Zone } from '../people/damage';
 import type { GoreModule } from '../people/gore';
+import type { CarsModule } from '../cars/carsModule';
 import type { PedestriansModule, WalkerSnapshot } from '../people/pedestrians/pedestriansModule';
 import type { JointSnapshot, PersonSnapshot } from '../people/people';
 import type { PlayerIntent } from '../player/player';
@@ -86,6 +87,8 @@ export interface MayhemTestApi {
   /** Draw a frame now (before a screenshot while paused). */
   render(): void;
   snapshot(): WorldSnapshot;
+  /** Every car: where, which way, how fast, what it is doing and why it brakes. */
+  cars(): ReturnType<CarsModule['list']>;
   /** Errors caught in the frame loop. */
   errors: string[];
   /** The game itself, for debugging (scene, physics, modules). Tests should prefer the calls above. */
@@ -112,6 +115,7 @@ export interface WorldSnapshot {
   roads: ReturnType<Game['roads']['snapshot']>;
   buildings: ReturnType<Game['buildings']['snapshot']>;
   foliage: ReturnType<Game['foliage']['snapshot']>;
+  cars: ReturnType<CarsModule['snapshot']>;
   /** Counts of the town's walkers, or null without any. */
   pedestrians: ReturnType<PedestriansModule['snapshot']>;
 }
@@ -202,6 +206,7 @@ export function createTestApi(game: Game): MayhemTestApi {
     target: (id) => game.people.describe(game.people.byId(id)),
     joints: (id) => game.people.joints(id),
     walkers: () => game.world.get<PedestriansModule>('pedestrians').walkers(),
+    cars: () => game.world.get<CarsModule>('cars').list(),
     view(mode) {
       if (mode) game.setView(mode);
       return game.rig.mode;
@@ -257,6 +262,7 @@ export function createTestApi(game: Game): MayhemTestApi {
         launcher: game.launcher.snapshot(),
         blast: game.blast.snapshot(),
         pedestrians: game.world.get<PedestriansModule>('pedestrians').snapshot(),
+        cars: game.world.get<CarsModule>('cars').snapshot(),
         gore: game.world.get<GoreModule>('gore').snapshot(),
         physics: { bodies: game.world.physics.bodies.len(), colliders: game.world.physics.colliders.len() },
       };

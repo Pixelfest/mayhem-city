@@ -7,6 +7,7 @@ import { yawToFacing } from '../core/math';
 import { BlastModule } from '../blast/blastModule';
 import { World } from '../core/world';
 import { BuildingsModule } from '../buildings/buildingsModule';
+import { CarsModule } from '../cars/carsModule';
 import { entrance, type BuildingPlan } from '../buildings/plan';
 import { FoliageModule } from '../foliage/foliageModule';
 import { MAG_SIZE } from '../weapon/magazine';
@@ -46,6 +47,8 @@ export interface GameOptions {
   lots?: number;
   /** Overrides how many walkers there are per lot (`settings.people.perLot`; 0 for none). */
   perLot?: number;
+  /** Overrides how many cars there are per lot in every zone (`settings.cars.perLot`; 0 for none). */
+  carsPerLot?: number;
   /** Overrides how finely buildings break (`settings.buildings.damage.detail`: 1 normal, 2 twice the parts). */
   parts?: number;
 }
@@ -97,6 +100,10 @@ export class Game {
     if (o.lots !== undefined && city.town) city.town = { ...city.town, lots: o.lots };
     if (scenario.prepare) city = scenario.prepare(city, o.seed ?? city.seed);
     if (o.perLot !== undefined) city = { ...city, settings: { ...city.settings, people: { ...(city.settings?.people as object), perLot: o.perLot } } };
+    if (o.carsPerLot !== undefined) {
+      const n = o.carsPerLot;
+      city = { ...city, settings: { ...city.settings, cars: { ...(city.settings?.cars as object), perLot: { core: n, inner: n, outskirts: n } } } };
+    }
     if (o.parts !== undefined) {
       const buildings = (city.settings?.buildings ?? {}) as { damage?: object };
       city = { ...city, settings: { ...city.settings, buildings: { ...buildings, damage: { ...buildings.damage, detail: o.parts } } } };
@@ -112,15 +119,20 @@ export class Game {
     people.casualties.gore = gore;
     const player = await world.add(new PlayerModule(o.personStyle));
     // After the player: walkers step around where you are.
-    await world.add(new PedestriansModule(people, player));
+    const walkers = await world.add(new PedestriansModule(people, player));
+    // After the walkers: cars use their crossings and say when they may cross.
+    const cars = await world.add(new CarsModule(people, player));
+    walkers.mayCross = (way, person) => cars.mayCross(way, person);
     // After the player, so a shot leaves from where you are after this step.
     const pistol = await world.add(new PistolModule(player, people));
     pistol.resolvers.push(
       (collider, point, direction) => buildings.resolve(collider, point, direction),
       (collider) => foliage.resolve(collider),
+      (collider) => cars.resolve(collider),
     );
     // After everything it blows up.
     const blast = await world.add(new BlastModule(people, player, buildings, foliage, gore, pistol));
+    blast.onExplode.push((at) => cars.blast(at));
     blast.applyDetail(DETAIL[o.detail]);
     const launcher = await world.add(new LauncherModule(player, people, blast, buildings));
     pistol.applyDetail(DETAIL[o.detail]);

@@ -168,3 +168,23 @@ describe('settings overrides', () => {
     expect(core.every((p) => p.use === 'office' || p.use === 'park')).toBe(true);
   });
 });
+
+describe('parking spots', () => {
+  it('lie inside their lot, a car width apart; car parks have bays, many houses a driveway', () => {
+    for (const seed of [1, 7]) {
+      const t = town(seed);
+      const ps = plans(seed);
+      for (const plan of ps) {
+        const lot = t.lots.find((l) => l.id === plan.lot)!;
+        for (const [i, a] of plan.parking.entries()) {
+          expect(within(lot.points, [a.x, a.z]), `${seed} ${plan.lot}`).toBe(true);
+          for (const b of plan.parking.slice(i + 1)) expect(dist([a.x, a.z], [b.x, b.z])).toBeGreaterThan(2.3);
+        }
+      }
+      for (const p of ps.filter((p) => p.use === 'parking')) expect(p.parking.length).toBeGreaterThanOrEqual(4);
+      const houses = ps.filter((p) => p.use === 'house');
+      const driveways = houses.filter((p) => p.parking.some((s) => s.kind === 'driveway')).length;
+      expect(driveways / houses.length).toBeGreaterThan(0.25);
+    }
+  });
+});

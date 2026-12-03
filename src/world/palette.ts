@@ -11,6 +11,40 @@ export const PALETTE = {
   foliage: { dark: 0x3e5f34, mid: 0x4f7a3a, light: 0x6b8f3e, trunk: 0x5b4636 },
   ground: { grass: 0x5f8a45, paving: 0x9a968c, asphalt: 0x4b4f55, mark: 0xeeeade, soil: 0x4a3b2c },
   accent: { red: 0x8a3e2e, teal: 0x3f6e6a, ochre: 0xc9a43e },
+  /**
+   * Cars: paints as seen on European streets (greys, white, black and silver most, then dark blue
+   * and red, a few greens, browns and bright ones), the wedge pickup's stainless steel, and the
+   * parts that are never painted: tyres, wheels, black trim and wheel wells, lights, indicators,
+   * number plates. Glass is `glass`. How often each paint is picked is in cars/settings.ts.
+   */
+  car: {
+    paint: {
+      darkGrey: 0x4a4e52,
+      grey: 0x7a7f83,
+      white: 0xe6e5e0,
+      black: 0x1c1d1f,
+      silver: 0xb4b8ba,
+      darkBlue: 0x22324a,
+      blue: 0x3d5a7a,
+      red: 0x7e1f1c,
+      green: 0x2f4a3a,
+      brown: 0x8a7458,
+      yellow: 0xd2a32a,
+      orange: 0xc4602a,
+    },
+    steel: { brushed: 0xa9acab, dark: 0x8e9192 },
+    tyre: 0x1e1f21,
+    rim: 0x9da2a6,
+    trim: 0x2c2f33,
+    well: 0x111214,
+    headlight: 0xe9e6d6,
+    taillight: 0xa3201b,
+    indicator: 0x9a6a2a,
+    plate: 0xe2dfd2,
+    /** Lights when they are on: brake lights and blinking indicators. */
+    brakeOn: 0xff3b2a,
+    indicatorOn: 0xffa21c,
+  },
   weapon: { olive: 0x4d5636, wood: 0x7a4a28, black: 0x1d1f22 },
   /** Fire from the white-hot middle outwards, and what it leaves behind. */
   fire: { white: 0xfff2b0, yellow: 0xffc23a, orange: 0xf2711c, red: 0xc2340f },

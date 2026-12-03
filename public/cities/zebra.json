@@ -1,0 +1,150 @@
+{
+  "format": "mayhem-city",
+  "version": 1,
+  "name": "Zebra crossing",
+  "seed": 5,
+  "ground": {
+    "size": 400
+  },
+  "player": {
+    "x": 1.6,
+    "z": 9,
+    "facing": 180
+  },
+  "people": [],
+  "roads": {
+    "lotArea": 900,
+    "nodes": [
+      {
+        "id": "n00",
+        "x": -70,
+        "z": -70
+      },
+      {
+        "id": "n01",
+        "x": 0,
+        "z": -70
+      },
+      {
+        "id": "n02",
+        "x": 70,
+        "z": -70
+      },
+      {
+        "id": "n10",
+        "x": -70,
+        "z": 0
+      },
+      {
+        "id": "n11",
+        "x": 0,
+        "z": 0
+      },
+      {
+        "id": "n12",
+        "x": 70,
+        "z": 0
+      },
+      {
+        "id": "n20",
+        "x": -70,
+        "z": 70
+      },
+      {
+        "id": "n21",
+        "x": 0,
+        "z": 70
+      },
+      {
+        "id": "n22",
+        "x": 70,
+        "z": 70
+      }
+    ],
+    "edges": [
+      {
+        "a": "n00",
+        "b": "n01",
+        "type": "normal"
+      },
+      {
+        "a": "n00",
+        "b": "n10",
+        "type": "normal"
+      },
+      {
+        "a": "n01",
+        "b": "n02",
+        "type": "normal"
+      },
+      {
+        "a": "n01",
+        "b": "n11",
+        "type": "normal"
+      },
+      {
+        "a": "n02",
+        "b": "n12",
+        "type": "normal"
+      },
+      {
+        "a": "n10",
+        "b": "n11",
+        "type": "normal"
+      },
+      {
+        "a": "n10",
+        "b": "n20",
+        "type": "normal"
+      },
+      {
+        "a": "n11",
+        "b": "n12",
+        "type": "normal"
+      },
+      {
+        "a": "n11",
+        "b": "n21",
+        "type": "normal"
+      },
+      {
+        "a": "n12",
+        "b": "n22",
+        "type": "normal"
+      },
+      {
+        "a": "n20",
+        "b": "n21",
+        "type": "normal"
+      },
+      {
+        "a": "n21",
+        "b": "n22",
+        "type": "normal"
+      }
+    ]
+  },
+  "cars": [
+    {
+      "id": "car",
+      "style": "sedan-fastback",
+      "paint": "silver",
+      "drive": true,
+      "x": 1.6,
+      "z": 55,
+      "facing": 0
+    }
+  ],
+  "settings": {
+    "people": {
+      "perLot": 0
+    },
+    "cars": {
+      "perLot": {
+        "core": 0,
+        "inner": 0,
+        "outskirts": 0
+      }
+    }
+  }
+}

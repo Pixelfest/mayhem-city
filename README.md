@@ -18,6 +18,7 @@ URL options: `?scenario=empty&seed=7&detail=low&view=fps&projection=ortho&paused
 **People:** towns with buildings have people walking about: along the sidewalks, across zebra
 crossings (now and then mid-block), standing still, in at front doors and out of others; children
 only with an adult. `&people=4` is the number per lot (1 to 10, default 4, `0` for none).
+`&cars=1` is the number of cars per lot (0 to 4, default 1): about a third drive, the rest park.
 `&parts=2` breaks buildings into twice as many (smaller) parts when they are hit (0.25 to 4,
 default 1; see [Damage to buildings](docs/buildings.md#damage-to-buildings)).
 
@@ -30,10 +31,13 @@ game). Scenarios: `empty`, `shooting-range`, `rocket-range` (people at set dista
 and buildings to break up and bring down), `wounds`, `deaths`, `man-styles`, `woman-styles`, `neutral-styles`, `boy-styles`,
 `girl-styles`, `child-styles`, `hair-and-hats`, `town-voronoi` (a generated old town with streets
 and about 100 lots, no buildings; `&seed=2` gives another), `town-buildings` (a town of about 200
-lots with buildings, gardens, car parks, street trees and people; `&seed=`, `&lots=`, `&people=`),
+lots with buildings, gardens, car parks, street trees, people and cars; `&seed=`, `&lots=`, `&people=`, `&cars=`),
 `town-people` (a small town to watch the walkers in), `town-crowd` (the
 same town with 4000 people on its sidewalks, a speed check), `building-types`
 (one of each building type side by side, to shoot at), `foliage` (the trees and bushes),
+`car-styles` (the car options: five saloons, five MPVs, four pickups, three vans),
+`town-traffic` (a small town with cars driving and parked; `&cars=`), `junction` (four cars at a
+crossroads at once), `zebra` (a car stops for you on a zebra crossing),
 `crowd-300`, `crowd-600`, `crowd-4000`.
 `&personStyle=` gives everyone that model fits, you included: `classic`, `jointed`, `soft`,
 `cartoon` (men), `casual`, `dress`, `sporty` (women), `hoodie`, `tunic`, `jacket` (neutral),

@@ -21,6 +21,9 @@ depends only on the seed, its own id and shape, and the town's radius, like the 
 - **The rest of the lot:** garden (houses: hedge, path, maybe a driveway that street trees keep
   clear of), park, car park (bays in rows) or paving, and their plants, which the foliage module
   plants (`plantsWanted`, `keepClear`).
+- **Parking spots** (`LotPlan.parking`): every bay of a car park (nose toward the row it backs
+  onto) and a house's driveway when it is long enough for a car (reversed in, nose to the street).
+  The cars module parks town cars on them ([Cars](cars.md)).
 - **Drawing** (`model.ts`, `buildingsModule.ts`): each facade side is a `Facade` (`s` along, `y`
   up, `o` out). Shells are merged per 100 m chunk into a `base` mesh (walls, bands, pillars,
   balconies, awnings, roofs) and a `detail` mesh (window frames, sills, door frames) that only

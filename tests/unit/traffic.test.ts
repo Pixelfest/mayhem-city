@@ -1,0 +1,209 @@
+import { describe, expect, it } from 'vitest';
+import type { RoadGraph } from '../../src/core/roads';
+import { Rng } from '../../src/core/rng';
+import { buildLanes, type LaneGraph, type Turn } from '../../src/cars/lanes';
+import { CAR_SETTINGS } from '../../src/cars/settings';
+import { Traffic, type Driver } from '../../src/cars/traffic';
+
+/** Nine nodes 60 m apart: a crossroads in the middle (n11), T-junctions at the sides, bends at the corners. */
+function grid(): RoadGraph {
+  const nodes = [];
+  const edges: RoadGraph['edges'] = [];
+  for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) nodes.push({ id: `n${r}${c}`, x: (c - 1) * 60, z: (r - 1) * 60 });
+  for (let r = 0; r < 3; r++)
+    for (let c = 0; c < 3; c++) {
+      if (c < 2) edges.push({ a: `n${r}${c}`, b: `n${r}${c + 1}`, type: 'normal' });
+      if (r < 2) edges.push({ a: `n${r}${c}`, b: `n${r + 1}${c}`, type: 'normal' });
+    }
+  return { nodes, edges, lotArea: 600 };
+}
+
+const SIZE = { length: 4.6, width: 1.8, wheelbase: 2.75 };
+
+/** The lane from node `from` into node `to`. */
+function laneInto(g: LaneGraph, graph: RoadGraph, from: string, to: string): number {
+  const id = g.lanes.find((l) => {
+    const seg = g.segments[l];
+    const e = graph.edges[seg.street];
+    return seg.to === to && (e.a === from || e.b === from);
+  });
+  if (id === undefined) throw new Error(`no lane ${from} → ${to}`);
+  return id;
+}
+
+/** Put a car `before` metres before the end of a lane, routed through the junction with `turn`. */
+function carAt(traffic: Traffic, lane: number, before: number, turn: Turn, id: string): Driver {
+  const seg = traffic.g.segments[lane];
+  const d = traffic.add(id, SIZE, lane, seg.length - before, new Rng(id.length));
+  const link = seg.next.find((l) => traffic.g.segments[l].turn === turn)!;
+  d.route = [link, traffic.g.segments[link].next[0]];
+  return d;
+}
+
+/** The zebra a car on `lane` drives over first, going straight on. */
+function firstZebra(g: LaneGraph, lane: number): number {
+  const link = g.segments[g.segments[lane].next.find((l) => g.segments[l].turn === 'straight')!];
+  return [...link.crossings].sort((a, b) => a.s0 - b.s0)[0].crossing;
+}
+
+const run = (traffic: Traffic, seconds: number, people: { x: number; z: number }[] = [], each?: () => void) => {
+  for (let i = 0; i < seconds * 60; i++) {
+    traffic.step(1 / 60, people);
+    each?.();
+  }
+};
+
+describe('lanes', () => {
+  const graph = grid();
+  const g = buildLanes(graph, CAR_SETTINGS);
+  it('two lanes per street, links through every node but no U-turns, zebras at junctions', () => {
+    expect(g.lanes.length).toBe(graph.edges.length * 2);
+    expect(g.junctions.get('n11')!.links.length).toBe(4 * 3);
+    expect(g.junctions.get('n01')!.links.length).toBe(3 * 2);
+    expect(g.junctions.has('n00')).toBe(false);
+    // Keep right: the lane north into the crossroads is east of the centre line.
+    const north = g.segments[laneInto(g, graph, 'n21', 'n11')];
+    expect(north.pts[0][0]).toBeCloseTo(CAR_SETTINGS.traffic.laneOffset, 5);
+    expect(g.crossings.filter((c) => c.kind === 'zebra').length).toBe(4 + 4 * 3);
+    // A lane ends before the zebra: the zebra lies on the link that follows it.
+    expect(north.crossings).toEqual([]);
+    expect(g.segments[north.next[0]].crossings.length).toBeGreaterThan(0);
+  });
+  it('turns are slower than straight on, and at 12 to 15 km/h or so', () => {
+    const lane = g.segments[laneInto(g, graph, 'n21', 'n11')];
+    const by = (turn: Turn) => g.segments[lane.next.find((l) => g.segments[l].turn === turn)!].limit;
+    expect(by('right')).toBeLessThan(by('left'));
+    expect(by('right') * 3.6).toBeGreaterThan(11);
+    expect(by('left') * 3.6).toBeLessThan(20);
+    expect(by('straight')).toBe(CAR_SETTINGS.traffic.junctionSpeed);
+  });
+});
+
+describe('traffic', () => {
+  const graph = grid();
+  const g = buildLanes(graph, CAR_SETTINGS);
+
+  it('a car keeps to 30 km/h and drives round the town for minutes', () => {
+    const t = new Traffic(g, CAR_SETTINGS);
+    const d = t.add('a', SIZE, g.lanes[0], 5, new Rng(3));
+    let top = 0;
+    let moved = 0;
+    let last = [d.x, d.z];
+    run(t, 180, [], () => {
+      top = Math.max(top, d.v);
+      moved += Math.hypot(d.x - last[0], d.z - last[1]);
+      last = [d.x, d.z];
+    });
+    expect(top).toBeLessThanOrEqual(CAR_SETTINGS.traffic.maxSpeed + 1e-6);
+    expect(top).toBeGreaterThan(8);
+    expect(moved).toBeGreaterThan(800);
+  });
+
+  it('priority to the right: of two cars arriving together, the one on the right goes first', () => {
+    const t = new Traffic(g, CAR_SETTINGS);
+    const north = carAt(t, laneInto(g, graph, 'n21', 'n11'), 25, 'straight', 'from-south');
+    const west = carAt(t, laneInto(g, graph, 'n12', 'n11'), 25, 'straight', 'from-east');
+    const firstIn: string[] = [];
+    run(t, 20, [], () => {
+      for (const d of [north, west]) if (d.committed !== null && !firstIn.includes(d.id)) firstIn.push(d.id);
+    });
+    expect(firstIn).toEqual(['from-east', 'from-south']);
+  });
+
+  it('turning left gives way to oncoming traffic going straight on', () => {
+    const t = new Traffic(g, CAR_SETTINGS);
+    const left = carAt(t, laneInto(g, graph, 'n21', 'n11'), 25, 'left', 'turning');
+    const straight = carAt(t, laneInto(g, graph, 'n01', 'n11'), 25, 'straight', 'oncoming');
+    const firstIn: string[] = [];
+    run(t, 20, [], () => {
+      for (const d of [left, straight]) if (d.committed !== null && !firstIn.includes(d.id)) firstIn.push(d.id);
+    });
+    expect(firstIn).toEqual(['oncoming', 'turning']);
+  });
+
+  it('four cars at once: the one who waited longest goes, then the rest, never two crossing paths together', () => {
+    const t = new Traffic(g, CAR_SETTINGS);
+    const cars = [
+      carAt(t, laneInto(g, graph, 'n21', 'n11'), 25, 'straight', 'south'),
+      carAt(t, laneInto(g, graph, 'n12', 'n11'), 25, 'straight', 'east'),
+      carAt(t, laneInto(g, graph, 'n01', 'n11'), 25, 'straight', 'north'),
+      carAt(t, laneInto(g, graph, 'n10', 'n11'), 25, 'straight', 'west'),
+    ];
+    const junction = g.junctions.get('n11')!;
+    let clash = false;
+    const passed = new Set<string>();
+    run(t, 40, [], () => {
+      const inside = cars.filter((d) => d.committed !== null).map((d) => d.committed!);
+      for (let i = 0; i < inside.length; i++)
+        for (let j = i + 1; j < inside.length; j++) if (junction.conflicts.has(`${Math.min(inside[i], inside[j])} ${Math.max(inside[i], inside[j])}`)) clash = true;
+      for (const d of cars) if (g.segments[d.seg].kind === 'lane' && g.segments[d.seg].to !== 'n11') passed.add(d.id);
+    });
+    expect(clash).toBe(false);
+    expect([...passed].sort()).toEqual(['east', 'north', 'south', 'west']);
+  });
+
+  it('waits before a zebra with someone on it, and drives on once they are gone', () => {
+    const t = new Traffic(g, CAR_SETTINGS);
+    const lane = laneInto(g, graph, 'n21', 'n11');
+    const d = carAt(t, lane, 40, 'straight', 'car');
+    const zebra = g.crossings[firstZebra(g, lane)];
+    const person = { x: zebra.centre[0] + 1.6, z: zebra.centre[1] };
+    run(t, 15, [person]);
+    expect(d.v).toBeLessThan(0.05);
+    // Its front is before the zebra.
+    expect(d.z - d.halfLength).toBeGreaterThan(zebra.centre[1] + zebra.halfAlong);
+    run(t, 10, []);
+    expect(d.z).toBeLessThan(zebra.centre[1]);
+  });
+
+  it('a walker may cross unless a car is too close to stop, and the car then waits for them', () => {
+    const t = new Traffic(g, CAR_SETTINGS);
+    const lane = laneInto(g, graph, 'n21', 'n11');
+    const zebraId = firstZebra(g, lane);
+    const near = carAt(t, lane, 3, 'straight', 'near');
+    near.v = 8;
+    run(t, 1 / 60);
+    expect(t.mayCross(zebraId)).toBe(false);
+
+    const t2 = new Traffic(g, CAR_SETTINGS);
+    // 20 m off at 15 km/h: it can stop in time, so the walker goes and the car waits.
+    const far = carAt(t2, lane, 20, 'straight', 'far');
+    far.v = 4;
+    run(t2, 1 / 60);
+    expect(t2.mayCross(zebraId)).toBe(true);
+    const zebra = g.crossings[zebraId];
+    // While the walker keeps the crossing the car brakes for it; then they are on it, and it stands.
+    run(t2, 1.5);
+    expect(['crossing', 'junction']).toContain(far.cause);
+    expect(far.acc).toBeLessThan(0);
+    run(t2, 4, [{ x: zebra.centre[0] + 1, z: zebra.centre[1] }]);
+    expect(far.v).toBeLessThan(0.05);
+    expect(far.z - far.halfLength).toBeGreaterThan(zebra.centre[1] + zebra.halfAlong);
+  });
+
+  it('passes someone standing in the lane after a while, in the other lane', () => {
+    const t = new Traffic(g, CAR_SETTINGS);
+    const lane = laneInto(g, graph, 'n21', 'n11');
+    const seg = g.segments[lane];
+    const d = t.add('car', SIZE, lane, 2, new Rng(1));
+    const person = { x: seg.pts[0][0], z: seg.pts[0][1] - 20 };
+    run(t, 8, [person]);
+    expect(d.v).toBeLessThan(0.05);
+    expect(d.cause).toBe('person');
+    run(t, 20, [person]);
+    expect(d.z).toBeLessThan(person.z - 3);
+  });
+
+  it('a blast close by makes cars stop and stand for a while', () => {
+    const t = new Traffic(g, CAR_SETTINGS);
+    const d = t.add('car', SIZE, g.lanes[0], 2, new Rng(1));
+    run(t, 5);
+    expect(d.v).toBeGreaterThan(5);
+    t.blast(d.x, d.z);
+    run(t, 3);
+    expect(d.v).toBe(0);
+    expect(d.state).toBe('stunned');
+    run(t, 10);
+    expect(d.v).toBeGreaterThan(1);
+  });
+});

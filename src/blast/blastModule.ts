@@ -95,6 +95,9 @@ export class BlastModule implements GameModule {
     private readonly pistol: PistolModule,
   ) {}
 
+  /** Others that react to an explosion (cars stop). */
+  readonly onExplode: ((at: THREE.Vector3) => void)[] = [];
+
   init(world: World): void {
     this.world = world;
     this.settings = blastSettings(world.city);
@@ -179,6 +182,7 @@ export class BlastModule implements GameModule {
   explode({ point, normal, collider }: Explosion): void {
     const s = this.settings;
     this.explosions++;
+    for (const listen of this.onExplode) listen(point);
     const origin = point.clone().addScaledVector(normal, s.sight);
     this.damageSurroundings(point, normal, collider);
 

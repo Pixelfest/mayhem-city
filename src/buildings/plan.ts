@@ -95,7 +95,19 @@ export interface LotPlan {
   plants: PlantSpot[];
   /** Where no street tree may stand: driveways. */
   clear: Clearance[];
+  /** Where a car can park: the middle of each bay and driveway, and which way a car there faces (degrees). */
+  parking: ParkingSpot[];
 }
+
+export interface ParkingSpot {
+  x: number;
+  z: number;
+  facing: number;
+  kind: 'bay' | 'driveway';
+}
+
+/** Compass facing (degrees, 0 north) of the direction from a to b. */
+const facingOf = (a: Point, b: Point): number => ((Math.atan2(b[0] - a[0], -(b[1] - a[1])) * 180) / Math.PI + 360) % 360;
 
 const clamp = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x));
 
@@ -395,7 +407,7 @@ function line(a: Point, b: Point, w: number): Point[] {
 }
 
 /** Rows of parking bays inside `region` (world), lines across the rows. */
-function parkingBays(region: Point[], f: Frame, s: BuildingSettings): Point[][] {
+function parkingBays(region: Point[], f: Frame, s: BuildingSettings, spots: ParkingSpot[]): Point[][] {
   const { bayWidth, bayDepth, aisle } = s.parking;
   const local = region.map((q) => toLocal(f, q) as Point);
   const ts = local.map((q) => q[1]);
@@ -408,7 +420,14 @@ function parkingBays(region: Point[], f: Frame, s: BuildingSettings): Point[][] 
     const lo = Math.max(a[0], b[0]) + 0.3;
     const hi = Math.min(a[1], b[1]) - 0.3;
     if (hi - lo < bayWidth * 2) continue;
-    for (let x = lo; x <= hi + 0.01; x += bayWidth) marks.push(line(toWorld(f, x, t), toWorld(f, x, t + bayDepth), 0.12));
+    for (let x = lo; x <= hi + 0.01; x += bayWidth) {
+      marks.push(line(toWorld(f, x, t), toWorld(f, x, t + bayDepth), 0.12));
+      if (x + bayWidth > hi + 0.01) continue;
+      // Nose in: towards the row behind (the rows stand back to back), away from the aisle.
+      const [cx, cz] = toWorld(f, x + bayWidth / 2, t + bayDepth / 2);
+      const ahead = toWorld(f, x + bayWidth / 2, t + bayDepth / 2 + (row % 2 ? -1 : 1));
+      spots.push({ x: cx, z: cz, facing: facingOf([cx, cz], ahead), kind: 'bay' });
+    }
   }
   return marks;
 }
@@ -432,7 +451,7 @@ export function planLot(lot: Lot, town: Town, s: BuildingSettings, zones: ZoneSe
     }
     if (!building) use = 'park';
   }
-  const plan: LotPlan = { lot: lot.id, zone, use, rest: null, building, areas: [], marks: [], plants: [], clear: [] };
+  const plan: LotPlan = { lot: lot.id, zone, use, rest: null, building, areas: [], marks: [], plants: [], clear: [], parking: [] };
   const ground = inset(lot.points, s.lotInset);
   const f = frameOf(lot);
   const C = s.colors;
@@ -459,7 +478,7 @@ export function planLot(lot: Lot, town: Town, s: BuildingSettings, zones: ZoneSe
   if (use === 'parking') {
     plan.areas.push({ points: ground, color: C.asphalt, lift: 0.01 });
     const inner = inset(lot.points, s.parkingInset);
-    if (area(inner) > 20) plan.marks.push(...parkingBays(inner, f, s));
+    if (area(inner) > 20) plan.marks.push(...parkingBays(inner, f, s, plan.parking));
     // A tree in each corner where there is room.
     lot.points.forEach((q, i) => {
       if (i % 2 === 0) plant('tree', lerp(q, centroid(lot.points), 0.12));
@@ -478,7 +497,7 @@ export function planLot(lot: Lot, town: Town, s: BuildingSettings, zones: ZoneSe
   const room = behind.length > 2 && Math.abs(area(behind)) >= s.minRest;
   if (rest === 'parking' && room) {
     plan.areas.push({ points: behind, color: C.asphalt, lift: 0.02 });
-    plan.marks.push(...parkingBays(behind, f, s));
+    plan.marks.push(...parkingBays(behind, f, s, plan.parking));
   } else if ((rest === 'park' || rest === 'garden') && room) green(inset(behind, 0.8));
   else if (rest === 'paving' && room) green(inset(behind, 1));
 
@@ -500,6 +519,11 @@ export function planLot(lot: Lot, town: Town, s: BuildingSettings, zones: ZoneSe
       plan.areas.push({ points: pts, color: C.paving, lift: 0.02 });
       const mid = toWorld(f, (drive[0] + drive[1]) / 2, 0);
       plan.clear.push({ x: mid[0], z: mid[1], r: s.driveway.width });
+      // Room for a car, reversed in so it faces the street.
+      if (end >= s.driveway.carLength + 0.6) {
+        const at = toWorld(f, (drive[0] + drive[1]) / 2, 0.4 + s.driveway.carLength / 2);
+        plan.parking.push({ x: at[0], z: at[1], facing: facingOf(at, toWorld(f, (drive[0] + drive[1]) / 2, 0)), kind: 'driveway' });
+      }
     }
     if (front && b.rect.t0 > 2.5)
       for (let x = front[0] + 0.8; x < front[1] - 0.8; x += s.greenery.hedgeEvery) {

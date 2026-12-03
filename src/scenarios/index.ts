@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { CarsModule } from '../cars/carsModule';
 import { BODY_KINDS, type CityData, type PersonSpec } from '../core/city';
 import { dist, lerp, offsetPolygon } from '../core/geometry2d';
 import { Rng } from '../core/rng';
@@ -164,7 +165,7 @@ export const SCENARIOS: Scenario[] = [
     id: 'town-buildings',
     title: 'Town with buildings',
     description:
-      'A generated town of about 200 lots with buildings: offices and apartment blocks in the core, apartment blocks further out, houses and small apartment buildings at the edge, with gardens, small parks, car parks and street trees, and people walking about (4 per lot; &people=1 to 10, 0 for none). You start on a street beside the square; press V to walk. In the top view, double-click a building to stand at its front door, or anywhere else to stand there. Add &seed=2 for another town, &lots=120 for another size.',
+      'A generated town of about 200 lots with buildings: offices and apartment blocks in the core, apartment blocks further out, houses and small apartment buildings at the edge, with gardens, small parks, car parks and street trees, people walking about (4 per lot; &people=1 to 10, 0 for none) and about 200 cars, a third of them driving (1 per lot; &cars=0 to 4). You start on a street beside the square; press V to walk. In the top view, double-click a building to stand at its front door, or anywhere else to stand there. Add &seed=2 for another town, &lots=120 for another size.',
     city: 'town-buildings',
     setup: (game) => {
       game.ground.grid.visible = false;
@@ -231,6 +232,73 @@ export const SCENARIOS: Scenario[] = [
       'The plant library: a row of six trees and a row of eight bushes, each from its own seed, and a man for size. Trees have trunks you bump into; you walk through bushes.',
     city: 'foliage',
     view: 'fps',
+  },
+  {
+    id: 'car-styles',
+    title: 'Car options',
+    description:
+      'Options for the cars, at real size, each turned three-quarters to you with a man (1.80 m) at the end of each row. Front to back: five saloons (S1 notchback, S2 fastback, S3 long, S4 compact, S5 upright), five MPVs (M1 compact, M2 tall box, M3 long, M4 sloped nose, M5 seven seats), four pickups (P1 single cab, P2 double cab, P3 extended cab, P4 wedge) and three vans (V1 low roof, V2 high roof, V3 minibus). Ids are the style names, for example sedan-fastback. Cars stand still and you bump into them.',
+    city: 'car-styles',
+    setup: (game) => {
+      const cars = game.world.get<CarsModule>('cars');
+      for (const car of cars.cars) {
+        const d = cars.settings.models[car.style];
+        game.world.scene.add(label(d.label, car.x, d.height + 0.7, car.z));
+      }
+      game.rig.distance = 30;
+      game.rig.pitch = (32 * Math.PI) / 180;
+      game.rig.target.set(0, 0.8, -16);
+      game.rig.placeTop();
+    },
+  },
+  {
+    id: 'town-traffic',
+    title: 'Traffic in a small town',
+    description:
+      'A small town (40 lots) with one car per lot (&cars=0 to 4): about a third drive round at up to 30 km/h, the rest stand on driveways and in car parks. Cars keep right, give way to the right, let oncoming traffic go before turning left, stop for people on zebra crossings and pass someone standing in the road after a while. Rockets nearby make them stop for a bit. Walkers on the sidewalks too. &seed= for another town.',
+    city: 'town-buildings',
+    prepare: (city) => ({ ...city, name: 'Town with traffic', town: city.town && { ...city.town, lots: 40 } }),
+    setup: (game) => {
+      game.ground.grid.visible = false;
+      const spot = game.roads.viewpoint();
+      if (spot) game.player.teleport(spot.x, spot.z, spot.facing);
+      game.rig.distance = 90;
+      game.rig.pitch = (50 * Math.PI) / 180;
+      game.rig.target.set(spot?.x ?? 0, 0, spot?.z ?? 0);
+      game.rig.placeTop();
+    },
+  },
+  {
+    id: 'junction',
+    title: 'Four cars at a crossroads',
+    description:
+      'A grid of streets and four cars driving at the crossroads in the middle together, one from each side (ids from-south, from-east, from-north, from-west). Nobody has the right of way, so the one who waited longest goes first, then the rest by priority to the right; never two with crossing paths at once. Then they drive on round the town.',
+    city: 'junction',
+    setup: (game) => {
+      game.ground.grid.visible = false;
+      game.rig.distance = 60;
+      game.rig.pitch = (60 * Math.PI) / 180;
+      game.rig.target.set(0, 0, 0);
+      game.rig.placeTop();
+    },
+  },
+  {
+    id: 'zebra',
+    title: 'Car at a zebra crossing',
+    description:
+      'You stand on a zebra crossing and a car (id car) drives up to it from the south. It stops before the stripes and waits; walk off the crossing (press V, then WASD) and it drives on.',
+    city: 'zebra',
+    setup: (game) => {
+      game.ground.grid.visible = false;
+      // Stand in the middle of the first zebra the car comes to.
+      const lanes = game.world.get<CarsModule>('cars').lanes;
+      const zebra = lanes?.crossings.filter((c) => c.kind === 'zebra' && c.centre[1] > 0 && Math.abs(c.centre[0]) < 5).sort((a, b) => a.centre[1] - b.centre[1])[0];
+      if (zebra) game.player.teleport(zebra.centre[0] + 1.6, zebra.centre[1], 180);
+      game.rig.distance = 40;
+      game.rig.pitch = (40 * Math.PI) / 180;
+      game.rig.target.set(0, 0, 20);
+      game.rig.placeTop();
+    },
   },
   {
     id: 'crowd-300',
@@ -314,7 +382,7 @@ function label(text: string, x: number, y: number, z: number): THREE.Sprite {
   c.font = 'bold 34px system-ui, sans-serif';
   c.textAlign = 'center';
   c.textBaseline = 'middle';
-  c.fillText(text, 128, 34);
+  c.fillText(text, 128, 34, 244);
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture }));

@@ -29,9 +29,10 @@ module (ids `walker-0`…), so drawing, bullets and damage work as for anyone el
 - **Hit or frightened** people leave their group for good and `casualties.ts` takes over (it brings
   the body to the model first). Another adult takes the lead; children left without an adult stand
   where they are. Casualties are not replaced. Adults still ignore gunfire.
-- **Traffic:** every leader asks `mayCross(way, person)` before stepping onto a crossing; it always
-  says yes today. Followers come after on the leader's trail without asking, so cars will have to
-  deal with that (or followers ask too).
+- **Traffic:** every leader asks `mayCross(way, person)` before stepping onto a crossing; the cars
+  module answers (game.ts wires it): no while a car is too close to stop before it, else yes, and
+  the crossing is then kept for them a moment so cars brake. Followers come after on the leader's
+  trail without asking; cars stop for anyone on or right beside a zebra anyway ([Cars](cars.md)).
 - Tests: `mc.walkers()`, `snapshot().pedestrians`; scenario `town-people`.
 
 Measured with `npm run perf` in headless Chromium on this laptop (CPU time per simulation step):

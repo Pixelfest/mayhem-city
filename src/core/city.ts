@@ -108,6 +108,36 @@ export interface PlantSpec {
   seed?: number;
 }
 
+/**
+ * Car models (cars/settings.ts), named by class and shape, never by a real make. The class says
+ * what a model is for; the city picks among the models of a class.
+ */
+export const CAR_STYLES = [
+  'sedan-notchback', 'sedan-fastback', 'sedan-long', 'sedan-compact', 'sedan-upright',
+  'mpv-compact', 'mpv-tallbox', 'mpv-long', 'mpv-slopednose', 'mpv-seven',
+  'pickup-single', 'pickup-double', 'pickup-extended', 'pickup-wedge',
+  'van-low', 'van-high', 'van-minibus',
+] as const;
+export type CarStyle = (typeof CAR_STYLES)[number];
+export const CAR_CLASSES = ['sedan', 'mpv', 'pickup', 'van'] as const;
+export type CarClass = (typeof CAR_CLASSES)[number];
+export const carClass = (style: CarStyle): CarClass => style.slice(0, style.indexOf('-')) as CarClass;
+export const isCarStyle = (v: unknown): v is CarStyle => (CAR_STYLES as readonly unknown[]).includes(v);
+
+/** Car paints by name (`PALETTE.car.paint`). */
+export const CAR_PAINTS = ['darkGrey', 'grey', 'white', 'black', 'silver', 'darkBlue', 'blue', 'red', 'green', 'brown', 'yellow', 'orange'] as const;
+export type CarPaint = (typeof CAR_PAINTS)[number];
+
+/** A car placed by hand: parked where it is, or (`drive`) driving off along the nearest lane. */
+export interface CarSpec extends Spawn {
+  id: string;
+  style: CarStyle;
+  /** Default one drawn from the seed (by the town's colour mix). */
+  paint?: CarPaint;
+  drive?: boolean;
+  seed?: number;
+}
+
 /** Generic building types (buildings/settings.ts). Public and service buildings come later. */
 export const BUILDING_TYPES = ['office', 'apartments', 'small-apartments', 'house'] as const;
 export type BuildingType = (typeof BUILDING_TYPES)[number];
@@ -153,6 +183,7 @@ export interface CityData {
   /** Overrides for what is generated on the lots (default: everything drawn from the seed). */
   buildings?: BuildingSpec[];
   plants?: PlantSpec[];
+  cars?: CarSpec[];
   /**
    * Changes to module settings: `{ buildings: {...}, foliage: {...}, zones: {...} }`, each a partial
    * copy of that module's settings object. Each module checks its own part when it starts.
@@ -193,6 +224,23 @@ export function validateCity(data: unknown): string[] {
           errors.push(`plants[${i}]: expected { species: ${PLANT_SPECIES.join(' | ')}, x, z }`);
         else if (p.seed !== undefined && !isNum(p.seed)) errors.push(`plants[${i}].seed: expected a number`);
       });
+  }
+  if (data.cars !== undefined) {
+    if (!Array.isArray(data.cars)) errors.push('cars: expected an array');
+    else {
+      const ids = new Set<string>();
+      data.cars.forEach((c, i) => {
+        checkSpawn(c, `cars[${i}]`, errors);
+        if (!isObj(c)) return;
+        if (typeof c.id !== 'string' || !c.id) errors.push(`cars[${i}].id: expected a string`);
+        else if (ids.has(c.id)) errors.push(`cars[${i}].id: duplicate "${c.id}"`);
+        else ids.add(c.id);
+        if (!isCarStyle(c.style)) errors.push(`cars[${i}].style: expected one of ${CAR_STYLES.join(', ')}`);
+        if (c.paint !== undefined && !(CAR_PAINTS as readonly unknown[]).includes(c.paint)) errors.push(`cars[${i}].paint: expected one of ${CAR_PAINTS.join(', ')}`);
+        if (c.drive !== undefined && typeof c.drive !== 'boolean') errors.push(`cars[${i}].drive: expected true or false`);
+        if (c.seed !== undefined && !isNum(c.seed)) errors.push(`cars[${i}].seed: expected a number`);
+      });
+    }
   }
   if (data.buildings !== undefined) {
     if (!Array.isArray(data.buildings)) errors.push('buildings: expected an array');

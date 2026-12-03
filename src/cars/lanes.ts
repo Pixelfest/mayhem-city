@@ -1,0 +1,288 @@
+/**
+ * Where cars drive: lanes along the streets and links through junctions and bends, derived from
+ * the road graph. No three.js, so tests can check whole towns.
+ *
+ * Every street has a lane each way, `laneOffset` right of its centre line (cars keep right). A lane
+ * runs from just past the zebra at one end to the stop line before the zebra at the other (at a
+ * bend that is no junction: to where the bend starts). Links join the end of a lane to the start
+ * of each other lane leaving that node (no U-turns), as curves.
+ */
+import { dist, segmentsCross, type Point } from '../core/geometry2d';
+import type { RoadGraph } from '../core/roads';
+import { KERB_OFFSET, neighbours, streetEnds } from '../world/roads/derive';
+import type { CarSettings } from './settings';
+
+export type Turn = 'straight' | 'left' | 'right';
+
+export interface Segment {
+  id: number;
+  kind: 'lane' | 'link';
+  /** The polyline and, per point, the distance along it. */
+  pts: Point[];
+  cum: number[];
+  length: number;
+  /** Fastest allowed here (m/s). */
+  limit: number;
+  /** Segments that can follow this one (a lane: its links; a link: its lane). */
+  next: number[];
+  /** Crossings this segment runs over, from `s0` to `s1` metres along it. */
+  crossings: { crossing: number; s0: number; s1: number }[];
+  /** Lanes: the street (index into the graph's edges), the node it leads to, the lane the other way. */
+  street: number;
+  to: string;
+  reverse: number;
+  /** Links: the node, the lane it comes from, the turn, and whether the node is a junction (3+ arms). */
+  node: string;
+  from: number;
+  turn: Turn;
+  junction: boolean;
+}
+
+/** A zebra or a mid-block crossing: a rectangle over the road. */
+export interface Crossing {
+  id: number;
+  kind: 'zebra' | 'jaywalk';
+  centre: Point;
+  /** Unit vector along the street, and half the crossing's size along it and across the road. */
+  along: Point;
+  halfAlong: number;
+  halfAcross: number;
+}
+
+export interface Junction {
+  node: string;
+  at: Point;
+  links: number[];
+  /** Link ids that may not be driven at the same time, as "a b" with a < b. */
+  conflicts: Set<string>;
+}
+
+export interface LaneGraph {
+  segments: Segment[];
+  lanes: number[];
+  crossings: Crossing[];
+  junctions: Map<string, Junction>;
+}
+
+const sub = (a: Point, b: Point): Point => [a[0] - b[0], a[1] - b[1]];
+const add = (a: Point, b: Point, k = 1): Point => [a[0] + b[0] * k, a[1] + b[1] * k];
+const dot = (a: Point, b: Point) => a[0] * b[0] + a[1] * b[1];
+const cross = (a: Point, b: Point) => a[0] * b[1] - a[1] * b[0];
+const unit = (a: Point): Point => {
+  const l = Math.hypot(a[0], a[1]) || 1;
+  return [a[0] / l, a[1] / l];
+};
+/** Right of a heading (x east, z south): north (0, -1) has east (1, 0) on its right. */
+export const rightOf = (d: Point): Point => [-d[1], d[0]];
+
+function polyline(pts: Point[]): { pts: Point[]; cum: number[]; length: number } {
+  const cum = [0];
+  for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + dist(pts[i - 1], pts[i]));
+  return { pts, cum, length: cum[cum.length - 1] };
+}
+
+/** Point and unit direction `s` metres along a segment. */
+export function pointAt(seg: Pick<Segment, 'pts' | 'cum' | 'length'>, s: number): { p: Point; d: Point } {
+  const { pts, cum } = seg;
+  const t = Math.max(0, Math.min(seg.length, s));
+  let i = 1;
+  while (i < cum.length - 1 && cum[i] < t) i++;
+  const a = pts[i - 1];
+  const b = pts[i];
+  const l = cum[i] - cum[i - 1] || 1;
+  const k = (t - cum[i - 1]) / l;
+  return { p: [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k], d: unit(sub(b, a)) };
+}
+
+/** The heading at each end of a segment. */
+const startDir = (s: Segment) => unit(sub(s.pts[1], s.pts[0]));
+const endDir = (s: Segment) => unit(sub(s.pts[s.pts.length - 1], s.pts[s.pts.length - 2]));
+
+/** A cubic curve from p (heading dp) to q (heading dq), in `n` pieces. */
+function curve(p: Point, dp: Point, q: Point, dq: Point, n: number): Point[] {
+  // Where the two headings meet gives a curve close to a circle; straight on, a third of the way.
+  const den = cross(dp, dq);
+  let k1 = dist(p, q) / 3;
+  let k2 = k1;
+  if (Math.abs(den) > 0.05) {
+    const t = cross(sub(q, p), dq) / den;
+    const w = cross(sub(q, p), dp) / den;
+    if (t > 0 && w > 0 && t < dist(p, q) * 3 && w < dist(p, q) * 3) {
+      k1 = t * 0.55;
+      k2 = w * 0.55;
+    }
+  }
+  const c1 = add(p, dp, k1);
+  const c2 = add(q, dq, -k2);
+  const out: Point[] = [];
+  for (let i = 0; i <= n; i++) {
+    const t = i / n;
+    const u = 1 - t;
+    out.push([
+      u * u * u * p[0] + 3 * u * u * t * c1[0] + 3 * u * t * t * c2[0] + t * t * t * q[0],
+      u * u * u * p[1] + 3 * u * u * t * c1[1] + 3 * u * t * t * c2[1] + t * t * t * q[1],
+    ]);
+  }
+  return out;
+}
+
+const polylinesCross = (a: Point[], b: Point[]) => {
+  for (let i = 1; i < a.length; i++) for (let j = 1; j < b.length; j++) if (segmentsCross(a[i - 1], a[i], b[j - 1], b[j])) return true;
+  return false;
+};
+
+/** Where a segment runs inside a crossing's rectangle: [s0, s1], or null. */
+function overlap(seg: Segment, c: Crossing): [number, number] | null {
+  const across = rightOf(c.along);
+  let s0 = Infinity;
+  let s1 = -Infinity;
+  for (let s = 0; s <= seg.length; s += 0.25) {
+    const { p } = pointAt(seg, s);
+    const r = sub(p, c.centre);
+    if (Math.abs(dot(r, c.along)) <= c.halfAlong && Math.abs(dot(r, across)) <= c.halfAcross) {
+      s0 = Math.min(s0, s);
+      s1 = Math.max(s1, s);
+    }
+  }
+  return s0 <= s1 ? [s0, s1] : null;
+}
+
+/**
+ * The lanes, links, crossings and junctions of a road graph. `jaywalks` are the mid-block crossings
+ * walkers use (from their network), as the middle of each and its direction across the road.
+ */
+export function buildLanes(graph: RoadGraph, s: CarSettings, jaywalks: { centre: Point; across: Point }[] = []): LaneGraph {
+  const t = s.traffic;
+  const at = new Map(graph.nodes.map((n) => [n.id, [n.x, n.z] as Point]));
+  const next = neighbours(graph);
+  const ends = streetEnds(graph);
+  const segments: Segment[] = [];
+  const blank = { next: [], crossings: [], street: -1, to: '', reverse: -1, node: '', from: -1, turn: 'straight' as Turn, junction: false };
+
+  /** How far a street is kept back from a bend that is no junction: room for the curve. */
+  const bendTrim = (id: string): number => {
+    const o = at.get(id)!;
+    const [x, y] = next.get(id)!;
+    const d1 = unit(sub(at.get(x)!, o));
+    const d2 = unit(sub(at.get(y)!, o));
+    const angle = Math.acos(Math.max(-1, Math.min(1, dot(d1, d2))));
+    // The turn is π − angle between the two streets.
+    return t.laneOffset * Math.tan((Math.PI - angle) / 2) + t.bendTrim;
+  };
+
+  const lanes: number[] = [];
+  graph.edges.forEach((e, i) => {
+    const a = at.get(e.a)!;
+    const b = at.get(e.b)!;
+    const length = dist(a, b);
+    const u = unit(sub(b, a));
+    const r = rightOf(u);
+    const end = ends[i];
+    let trimA = next.get(e.a)!.length >= 3 ? end.from : bendTrim(e.a);
+    let trimB = next.get(e.b)!.length >= 3 ? length - end.to : bendTrim(e.b);
+    const room = length - 4;
+    if (trimA + trimB > room) {
+      const k = room / (trimA + trimB);
+      trimA *= k;
+      trimB *= k;
+    }
+    const make = (p: Point, q: Point, to: string): number => {
+      const id = segments.length;
+      segments.push({ ...blank, next: [], crossings: [], id, kind: 'lane', ...polyline([p, q]), limit: t.maxSpeed, street: i, to });
+      lanes.push(id);
+      return id;
+    };
+    const ab = make(add(add(a, u, trimA), r, t.laneOffset), add(add(b, u, -trimB), r, t.laneOffset), e.b);
+    const ba = make(add(add(b, u, -trimB), r, -t.laneOffset), add(add(a, u, trimA), r, -t.laneOffset), e.a);
+    segments[ab].reverse = ba;
+    segments[ba].reverse = ab;
+  });
+
+  // Links: from every lane into a node to every lane out of it, except straight back.
+  const into = new Map<string, number[]>();
+  const outOf = new Map<string, number[]>();
+  for (const id of lanes) {
+    const seg = segments[id];
+    const e = graph.edges[seg.street];
+    const from = seg.to === e.b ? e.a : e.b;
+    (into.get(seg.to) ?? into.set(seg.to, []).get(seg.to)!).push(id);
+    (outOf.get(from) ?? outOf.set(from, []).get(from)!).push(id);
+  }
+  const junctions = new Map<string, Junction>();
+  for (const [node, ins] of into) {
+    const junction = next.get(node)!.length >= 3;
+    const links: number[] = [];
+    for (const inId of ins) {
+      const inSeg = segments[inId];
+      for (const outId of outOf.get(node) ?? []) {
+        if (outId === inSeg.reverse) continue;
+        const outSeg = segments[outId];
+        const p = inSeg.pts[inSeg.pts.length - 1];
+        const q = outSeg.pts[0];
+        const dp = endDir(inSeg);
+        const dq = startDir(outSeg);
+        const angle = Math.atan2(cross(dp, dq), dot(dp, dq));
+        const turn: Turn = Math.abs(angle) < (t.turnAngle * Math.PI) / 180 ? 'straight' : angle > 0 ? 'right' : 'left';
+        const pts = curve(p, dp, q, dq, Math.abs(angle) < 0.1 ? 2 : 10);
+        const line = polyline(pts);
+        // Fastest through the curve: sideways acceleration at most `turnGrip`.
+        const radius = Math.abs(angle) < 0.05 ? Infinity : line.length / Math.abs(angle);
+        const limit = Math.max(t.minTurnSpeed, Math.min(junction && turn === 'straight' ? t.junctionSpeed : t.maxSpeed, Math.sqrt(t.turnGrip * radius)));
+        const id = segments.length;
+        segments.push({ ...blank, next: [outId], crossings: [], id, kind: 'link', ...line, limit, node, from: inId, turn, junction });
+        inSeg.next.push(id);
+        links.push(id);
+      }
+    }
+    if (!junction) continue;
+    const conflicts = new Set<string>();
+    for (let i = 0; i < links.length; i++)
+      for (let j = i + 1; j < links.length; j++) {
+        const a = segments[links[i]];
+        const b = segments[links[j]];
+        if (a.from === b.from) continue;
+        if (a.next[0] === b.next[0] || polylinesCross(a.pts, b.pts)) conflicts.add(`${Math.min(a.id, b.id)} ${Math.max(a.id, b.id)}`);
+      }
+    junctions.set(node, { node, at: at.get(node)!, links, conflicts });
+  }
+
+  // Crossings: the zebras at junctions, and the mid-block ones walkers use.
+  const crossings: Crossing[] = [];
+  for (const street of ends)
+    for (const z of street.zebras) {
+      const u = unit(sub(street.b, street.a));
+      crossings.push({ id: crossings.length, kind: 'zebra', centre: add(street.a, u, z.at + z.length / 2), along: u, halfAlong: z.length / 2, halfAcross: KERB_OFFSET });
+    }
+  for (const j of jaywalks) {
+    if (crossings.some((c) => dist(c.centre, j.centre) < 2)) continue;
+    crossings.push({ id: crossings.length, kind: 'jaywalk', centre: j.centre, along: [j.across[1], -j.across[0]], halfAlong: 0.75, halfAcross: KERB_OFFSET });
+  }
+  for (const seg of segments)
+    for (const c of crossings) {
+      const reach = seg.length + c.halfAlong + c.halfAcross;
+      if (dist(seg.pts[0], c.centre) > reach) continue;
+      const o = overlap(seg, c);
+      if (o) seg.crossings.push({ crossing: c.id, s0: o[0], s1: o[1] });
+    }
+  return { segments, lanes, crossings, junctions };
+}
+
+/** The lane nearest to a point whose direction is within 60° of `heading`, and how far along it. */
+export function nearestLane(g: LaneGraph, x: number, z: number, heading: Point): { lane: number; s: number } | null {
+  let best: { lane: number; s: number } | null = null;
+  let near = Infinity;
+  for (const id of g.lanes) {
+    const seg = g.segments[id];
+    const a = seg.pts[0];
+    const d = startDir(seg);
+    if (dot(d, heading) < 0.5) continue;
+    const s = Math.max(0, Math.min(seg.length, dot(sub([x, z], a), d)));
+    const q = add(a, d, s);
+    const off = dist(q, [x, z]);
+    if (off < near) {
+      near = off;
+      best = { lane: id, s };
+    }
+  }
+  return best;
+}

@@ -133,7 +133,8 @@ export const BUILDING_SETTINGS = {
   /** Car park bays (m) and the share of the open part of a lot a park or garden plants per 100 m². */
   parking: { bayWidth: 2.5, bayDepth: 5, aisle: 6 },
   greenery: { treesPer100: 0.5, bushesPer100: 1.2, spread: [0.6, 1.2] as [number, number], hedgeEvery: 1.4, hedgeFromStreet: 0.9, treeGap: 4, bushGap: 1.6 },
-  driveway: { width: 3, chance: 0.6 },
+  /** Driveways: width, how often a house has one, and the longest car one must hold to be parked on (m). */
+  driveway: { width: 3, chance: 0.6, carLength: 5 },
   /**
    * A type that does not fit its lot tries the next one here (skipping types the zone's mix leaves
    * out); with none left the lot becomes a park.

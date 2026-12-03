@@ -1,0 +1,189 @@
+{
+  "format": "mayhem-city",
+  "version": 1,
+  "name": "Car options side by side",
+  "seed": 1,
+  "ground": {
+    "size": 200
+  },
+  "player": {
+    "x": 0,
+    "z": 6,
+    "facing": 0
+  },
+  "people": [
+    {
+      "id": "man-6",
+      "x": 17.5,
+      "z": -6,
+      "facing": 180,
+      "style": "jointed",
+      "hair": "short",
+      "seed": 2426
+    },
+    {
+      "id": "man-14",
+      "x": 17.5,
+      "z": -14,
+      "facing": 180,
+      "style": "jointed",
+      "hair": "short",
+      "seed": 2426
+    },
+    {
+      "id": "man-22",
+      "x": 14.25,
+      "z": -22,
+      "facing": 180,
+      "style": "jointed",
+      "hair": "short",
+      "seed": 2426
+    },
+    {
+      "id": "man-30",
+      "x": 11.0,
+      "z": -30,
+      "facing": 180,
+      "style": "jointed",
+      "hair": "short",
+      "seed": 2426
+    }
+  ],
+  "cars": [
+    {
+      "id": "sedan-notchback",
+      "style": "sedan-notchback",
+      "x": -13.0,
+      "z": -6,
+      "facing": 135,
+      "paint": "darkBlue"
+    },
+    {
+      "id": "sedan-fastback",
+      "style": "sedan-fastback",
+      "x": -6.5,
+      "z": -6,
+      "facing": 135,
+      "paint": "red"
+    },
+    {
+      "id": "sedan-long",
+      "style": "sedan-long",
+      "x": 0.0,
+      "z": -6,
+      "facing": 135,
+      "paint": "silver"
+    },
+    {
+      "id": "sedan-compact",
+      "style": "sedan-compact",
+      "x": 6.5,
+      "z": -6,
+      "facing": 135,
+      "paint": "white"
+    },
+    {
+      "id": "sedan-upright",
+      "style": "sedan-upright",
+      "x": 13.0,
+      "z": -6,
+      "facing": 135,
+      "paint": "black"
+    },
+    {
+      "id": "mpv-compact",
+      "style": "mpv-compact",
+      "x": -13.0,
+      "z": -14,
+      "facing": 135,
+      "paint": "green"
+    },
+    {
+      "id": "mpv-tallbox",
+      "style": "mpv-tallbox",
+      "x": -6.5,
+      "z": -14,
+      "facing": 135,
+      "paint": "brown"
+    },
+    {
+      "id": "mpv-long",
+      "style": "mpv-long",
+      "x": 0.0,
+      "z": -14,
+      "facing": 135,
+      "paint": "darkGrey"
+    },
+    {
+      "id": "mpv-slopednose",
+      "style": "mpv-slopednose",
+      "x": 6.5,
+      "z": -14,
+      "facing": 135,
+      "paint": "darkBlue"
+    },
+    {
+      "id": "mpv-seven",
+      "style": "mpv-seven",
+      "x": 13.0,
+      "z": -14,
+      "facing": 135,
+      "paint": "red"
+    },
+    {
+      "id": "pickup-single",
+      "style": "pickup-single",
+      "x": -9.75,
+      "z": -22,
+      "facing": 135,
+      "paint": "silver"
+    },
+    {
+      "id": "pickup-double",
+      "style": "pickup-double",
+      "x": -3.25,
+      "z": -22,
+      "facing": 135,
+      "paint": "white"
+    },
+    {
+      "id": "pickup-extended",
+      "style": "pickup-extended",
+      "x": 3.25,
+      "z": -22,
+      "facing": 135,
+      "paint": "black"
+    },
+    {
+      "id": "pickup-wedge",
+      "style": "pickup-wedge",
+      "x": 9.75,
+      "z": -22,
+      "facing": 135
+    },
+    {
+      "id": "van-low",
+      "style": "van-low",
+      "x": -6.5,
+      "z": -30,
+      "facing": 135,
+      "paint": "brown"
+    },
+    {
+      "id": "van-high",
+      "style": "van-high",
+      "x": 0.0,
+      "z": -30,
+      "facing": 135,
+      "paint": "darkGrey"
+    },
+    {
+      "id": "van-minibus",
+      "style": "van-minibus",
+      "x": 6.5,
+      "z": -30,
+      "facing": 135,
+      "paint": "darkBlue"
+    }
+  ]
+}
