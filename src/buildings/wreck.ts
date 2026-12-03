@@ -193,11 +193,14 @@ export class Wreck {
     const out: number[] = [];
     const { parts, ground, levels, sides } = this.f;
     const along = side === null ? null : sides[side];
+    // The floor along a side that gives way comes down to the middle of the building (a floor
+    // spans from wall to wall; it does not hang from one).
+    const reach = along ? Math.max(this.s.sideReach, 0.5 * Math.max(...sides.flatMap(([a]) => [toLine(a[0], a[1], along)]))) : 0;
     parts.forEach((p, i) => {
       if (!this.standing[i] || p.storey !== k) return;
       if (along) {
         // One side: its walls, and the floor near it.
-        if (p.kind === WALL ? p.side !== side : toLine(p.centre[0], p.centre[2], along) > this.s.sideReach) return;
+        if (p.kind === WALL ? p.side !== side : toLine(p.centre[0], p.centre[2], along) > reach) return;
       }
       if (k === 0 && p.kind === WALL) {
         const wobble = 0.5 + 0.5 * Math.sin(p.centre[0] * 1.7 + p.centre[2] * 2.3);

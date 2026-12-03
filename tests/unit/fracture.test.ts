@@ -5,6 +5,10 @@ import { BUILDING_SETTINGS } from '../../src/buildings/settings';
 import { mergeSettings } from '../../src/core/settings';
 import type { Point } from '../../src/core/geometry2d';
 import { Rng } from '../../src/core/rng';
+import * as THREE from 'three';
+import { fellPieces } from '../../src/foliage/fell';
+import { FOLIAGE_SETTINGS } from '../../src/foliage/settings';
+import { buildShapes } from '../../src/foliage/species';
 import { deriveTown } from '../../src/world/roads/derive';
 import { generateTown } from '../../src/world/roads/voronoi';
 import { ZONE_SETTINGS } from '../../src/world/zones';
@@ -68,6 +72,26 @@ describe('breaking buildings up', () => {
     const all = f.parts.map(() => true);
     expect(roof.every((_, i) => Number.isFinite(f.baseline[f.parts.indexOf(roof[i])]))).toBe(true);
     expect(supportCost(f.parts, f.touching, all).every(Number.isFinite)).toBe(true);
+  });
+
+  it('breaks a tree into wood that lies down and closed clumps of leaves', () => {
+    const shape = buildShapes('tree', 1, new Rng(5), FOLIAGE_SETTINGS)[0];
+    const matrix = new THREE.Matrix4().makeTranslation(10, 0, 4);
+    const pieces = fellPieces(shape, matrix, new THREE.Color(1, 1, 1), new Rng(2), FOLIAGE_SETTINGS.fell, FOLIAGE_SETTINGS.leaves);
+    const wood = pieces.filter((p) => p.trunk);
+    const leaves = pieces.filter((p) => !p.trunk);
+    expect(wood.length).toBeGreaterThanOrEqual(FOLIAGE_SETTINGS.fell.trunk);
+    expect(leaves).toHaveLength(FOLIAGE_SETTINGS.fell.crown);
+    // All of the wood is there: as many triangles' worth of area as the bare tree.
+    const area = (a: Float32Array) => {
+      let sum = 0;
+      for (let i = 0; i < a.length; i += 9) sum += new THREE.Triangle(...([0, 3, 6].map((k) => new THREE.Vector3().fromArray(a, i + k)) as [THREE.Vector3, THREE.Vector3, THREE.Vector3])).getArea();
+      return sum;
+    };
+    const bare = shape.bare!.index ? shape.bare!.toNonIndexed() : shape.bare!;
+    expect(wood.reduce((s, p) => s + area(p.position), 0)).toBeCloseTo(area(bare.getAttribute('position').array as Float32Array), 1);
+    // In the world where the tree stood.
+    for (const p of pieces) expect(Math.abs(p.position[0] - 10)).toBeLessThan(shape.radius * 2);
   });
 
   it('makes more parts with more detail', () => {

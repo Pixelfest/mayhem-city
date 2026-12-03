@@ -19,3 +19,24 @@ The plant library (`src/foliage/`) is for the whole city, on lots and off them.
 - **Physics:** tree trunks are fixed cylinders (you slide round them; bullets hit a `tree`);
   bushes have none.
 - Scenario `foliage`: six trees, eight bushes, a man for size.
+
+## Explosions
+
+What a blast does to plants is decided by distance (`settings.blast.plants`); how they come apart
+and burn is the foliage's (`settings.foliage.burn`, `fell`).
+
+- **Felled** (trees within 3 m): `foliage/fell.ts` breaks the tree up. Its wood (trunk and
+  branches) is cut by a Voronoi pattern in 3D round seeds up the trunk and in the crown; its crown
+  becomes closed, lumpy clumps of leaves (cutting the hollow leaf clusters left open shells). The
+  pieces go to the buildings' debris (`BuildingsModule.throwPiece`): thrown, the higher the
+  harder, they fall, bounce and lie (wood along its length), crush whoever is under them, and stay
+  within `DETAIL.maxWreckParts`. 260 loose leaves drift down from the crown and lie on the ground
+  6–12 s. The trunk's collider goes.
+- **Burning** (trees and bushes within 8 m): the crown chars (to 22% of its colour in 3 s) and
+  shrinks to nothing in 10 s, with flames, smoke and glowing leaves from it, fewer as it burns
+  down. A tree keeps its trunk and branches, charred (`Shape.bare`); a bush is gone. Drawn with two
+  more InstancedMeshes per variant (bare wood, burning crown), refreshed every frame while
+  something burns. Fire does not spread.
+- **Shaken** (trees within 10 m): some leaves blown off.
+- `snapshot().foliage` has `felled`, `burning`, `burnt`; `mc.trees()` lists every tree. Test: in
+  `tests/e2e/rocket.spec.ts`; `fellPieces` in `tests/unit/fracture.test.ts`.

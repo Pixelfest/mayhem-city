@@ -93,15 +93,48 @@ export const BLAST_SETTINGS = {
   /** Glass shatters within this far (m); fewer shards than a shot pane, as many go at once. */
   glass: { radius: 5, density: 0.25 },
   /** Bushes within this far (m) are blown away; trees within `leaves` lose leaves. */
+  /**
+   * Plants, by how far (m) they are from the blast: bushes are blown away within `bushes`, trees
+   * felled within `fell`, crowns catch fire within `burn` (foliage settings say how they burn),
+   * trees lose some leaves within `leaves`.
+   */
   plants: {
     bushes: 3,
-    leaves: 5,
+    fell: 3,
+    burn: 8,
+    leaves: 10,
     leavesPerTree: 40,
     leafBits: [P.foliage.dark, P.foliage.mid, P.foliage.light],
     /** Size (m), speed (m/s) and seconds of a leaf blown off. */
     leafSize: [0.1, 0.2] as [number, number],
     leafSpeed: [1, 4] as [number, number],
     leafLife: [0.8, 2.5] as [number, number],
+    /**
+     * A felled tree: its pieces are thrown at up to `throw` m/s (and `lift` up), and loose leaves
+     * come down: `fallingLeaves` of them, drifting at `leafFall` m/s, lying `leafLie` s before they go.
+     */
+    throw: [2, 7] as [number, number],
+    lift: [1, 4] as [number, number],
+    fallingLeaves: 260,
+    leafFall: 0.8,
+    leafLie: [6, 12] as [number, number],
+    /**
+     * A burning crown: flames, smoke and glowing leaves per second (at its start; fewer as it burns
+     * down), their sizes (m) and seconds.
+     */
+    fire: {
+      flames: 70,
+      flameSize: [0.8, 1.8] as [number, number],
+      flameLife: [0.4, 0.9] as [number, number],
+      flameRise: [1.5, 3.5] as [number, number],
+      colors: [P.fire.yellow, P.fire.orange, P.fire.orange, P.fire.red],
+      smoke: 6,
+      smokeSize: [1.2, 2.6] as [number, number],
+      smokeLife: [4, 7] as [number, number],
+      smokeColors: [P.smoke.dark, P.smoke.mid],
+      embers: 8,
+      emberColor: P.fire.orange,
+    },
   },
   /** A piece landing faster than this (m/s) bounces once. */
   bounceFrom: 3,

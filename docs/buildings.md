@@ -85,7 +85,8 @@ passes a bigger radius. Numbers in `BUILDING_SETTINGS.damage` (`settings.buildin
   frames, balconies, roof, and its glass as triangles) are clipped into the wall or roof part they
   belong to (anything above the walls of a pitched roof, chimney included, to the roof face it lies
   in); each part gets plaster inside, a floor on top and broken concrete sides. Roof faces and
-  gables rest on the top storey's walls and attic floor where they reach them. The glass
+  gables rest on the top storey's walls and attic floor where two of their corners come within
+  `roofRest` (0.35 m) of them. The glass
   stays the module's: each pane is tied to the wall part it sits on, still breaks as before, and
   goes when that part goes (shattering, at most `panesPerStep` a step: a whole storey of panes at
   once took 100 ms). Bullet marks and glass remnants on a part go with it. Then which
@@ -109,18 +110,29 @@ passes a bigger radius. Numbers in `BUILDING_SETTINGS.damage` (`settings.buildin
     cheapest way down is at most `span` (4 m) longer than its baseline. What fails falls as
     connected sections, leaning towards the last hit.
   - *Sides:* one side of a storey whose walls are down to `storeyFails` (0.45)
-    gives way, with the floor above it `sideReach` m in: part of the building comes down.
+    gives way, with the floor above it to the middle of the building (a floor spans from wall to
+    wall; it does not hang from one): part of the building comes down.
   - *Storeys:* two sides gone, or all walls down to `storeyFails`: the storey gives way. The
     ground floor leaves a jagged stump of walls.
   - *Whole:* less than `standingLeast` of the parts standing: the ground floor gives way.
   - *Crushing:* a falling section that drops `crushDrop` m onto a storey and weighs at least
     `crushShare` of it crushes that storey and falls on: buildings pancake.
 - **Debris** (`debris.ts`): no physics bodies. A section falls as one mesh until it hits
-  something, then breaks into its parts. A loose part flies with gravity and a spin, bounces once,
-  and lies down on its broad face (a little askew) on the ground, on a floor that still stands, or
-  on the heap: a height per 1 m cell and per surface that rises by `layer` for each part lying on
-  it. Parts lying on a floor fall again when that floor goes. Parts lying still are merged into
-  batches; `DETAIL.maxWreckParts` (1,500 / 4,000 / 8,000 / 15,000) drops the oldest batches.
+  something, then breaks into its parts. A loose part flies with gravity and a spin, bounces off
+  walls, standing parts and trunks it flies into (a ray against fixed colliders each step), bounces
+  once on landing, and lies down on its broad face (a little askew) on the ground, on a floor that
+  still stands, or on the heap; then it is pushed out of any wall its corners ended up in. Its
+  corners include the box round all it carries (a balcony).
+- **The heap:** a height per 1 m cell and per surface (the ground, each floor). A part settles at
+  the average height under its middle and corners, and raises the cells under it to its top (its
+  bottom at its edge), so the next lies on it, not in it. Where the heap is steeper than `repose`
+  (0.6 m per m) beyond its edge it slides down first (at most `slideMost` times, never through a
+  wall): rubble spreads into a heap instead of stacking into a tower. When something under lying
+  parts goes (a floor, a part they lay on, rubble cleared over the limit), the heap there is built
+  again from what still lies there, lowest first, and a part with more than `gapMost` (0.3 m) of
+  air under it falls again: nothing is left floating.
+- A broken side on the edge of a plate (a wall's end in the facade round the corner) is drawn 2 cm
+  into its part, so it does not flicker against the surface it lies in.
 - **Dust and crushing** (`blast/blastModule.ts`, `settings.blast.collapse`): parts that land hard
   raise dust (the biggest few per step); anyone under a part landing at 5 m/s or more, or under a
   big section, is killed. Children only run, the player is never hurt.
@@ -128,7 +140,8 @@ passes a bigger radius. Numbers in `BUILDING_SETTINGS.damage` (`settings.buildin
   parts) takes about 180 ms, in the worker. The step in which the rocket hits it takes about 37 ms
   (colliders and meshes); with the parts made on the spot it would be about 220 ms. A
   three-storey block of 286 parts coming down: no step above 11 ms. The whole office coming down
-  (1,388 parts, 400 panes): no step above 28 ms. How many rockets at a ground-floor front bring
+  (1,388 parts, 400 panes): no step above 28 ms (before the heap checks; a three-storey block
+  coming down now peaks at 39 ms). How many rockets at a ground-floor front bring
   that side down (town, seed 7): a 2-storey house 3, an 8-storey apartment block 6; one rocket
   never does.
 - **Not built:** sections that tip over on a hinge, rubble you can climb (lying parts have no

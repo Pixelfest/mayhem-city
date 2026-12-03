@@ -73,6 +73,8 @@ export interface MayhemTestApi {
   buildings(): ReturnType<Game['buildings']['list']>;
   /** A building that was hit: its parts, how many stand, whether it came down, and per storey whether it gave way and how much of its walls is left. Null while whole. */
   wreck(id: string): ReturnType<Game['buildings']['wreckOf']>;
+  /** Every tree: where it stands, and whether it was felled, burns, burnt out (only its wood left) and still has a trunk you bump into. */
+  trees(): { x: number; z: number; felled: boolean; burning: boolean; burnt: boolean; trunk: boolean }[];
   /** Buildings the worker had broken up before they were hit, and those broken up on the spot. Depends on timing: kept out of the snapshot. */
   fractureStats(): { ready: number; late: number };
   /** The middle of one glass pane of a building and the way it faces (to aim at it). */
@@ -227,6 +229,10 @@ export function createTestApi(game: Game): MayhemTestApi {
     buildings: () => game.buildings.list(),
     wreck: (id) => game.buildings.wreckOf(id),
     fractureStats: () => game.buildings.fractureStats(),
+    trees: () =>
+      game.foliage.plants
+        .filter((p) => p.species === 'tree')
+        .map((p) => ({ x: p.x, z: p.z, felled: !!p.gone, burning: p.burning !== undefined, burnt: !!p.burnt, trunk: p.trunkCollider !== undefined })),
     pane: (building, index) => game.buildings.pane(building, index),
     lots: () => game.buildings.lots.map((l) => ({ lot: l.lot, zone: l.zone, use: l.use, rest: l.rest, building: l.building?.id ?? null, plants: l.plants.length })),
     render: () => game.render(),

@@ -96,6 +96,16 @@ interface Cell {
 }
 
 const EPS = 1e-6;
+/** How far (m) a part's broken side on the edge of its plate is drawn into the part. */
+const EDGE_IN = 0.02;
+
+/** Whether the segment a–b lies on an edge of the polygon. */
+function onEdge(polygon: Point[], a: Point, b: Point): boolean {
+  return polygon.some((p, i) => {
+    const q = polygon[(i + 1) % polygon.length];
+    return toSegment(a, p, q) < 1e-3 && toSegment(b, p, q) < 1e-3;
+  });
+}
 
 /** The part of a convex polygon (3D) where `n · p + d ≤ 0`. */
 export function clipBelow(polygon: THREE.Vector3[], n: THREE.Vector3, d: number): THREE.Vector3[] {
@@ -416,7 +426,12 @@ export function fracture(plan: BuildingPlan, settings: BuildingSettings, ground:
       const out = front[i].clone().add(front[j]).multiplyScalar(0.5).sub(mid);
       // Not the bottom of a wall that stands on the ground.
       const [a, b] = [cell.polygon[i], cell.polygon[j]];
-      if (!(wall && a[1] < 1e-3 && b[1] < 1e-3)) face(cell, [front[i], front[j], back[j], back[i]], concrete, out);
+      if (!(wall && a[1] < 1e-3 && b[1] < 1e-3)) {
+        // On the plate's edge it may lie in another surface (a wall's end in the facade round the
+        // corner): a little into the part, so the two do not flicker.
+        const edge = onEdge(pl.polygon, a, b) ? out.clone().normalize().multiplyScalar(-EDGE_IN) : new THREE.Vector3();
+        face(cell, [front[i], front[j], back[j], back[i]].map((v) => v.clone().add(edge)), concrete, out);
+      }
       const n = new THREE.Vector3().subVectors(front[j], front[i]).cross(pl.n).normalize();
       if (n.dot(out) < 0) n.negate();
       planes.push(n.x, n.y, n.z, -n.dot(front[i]));
@@ -448,16 +463,23 @@ export function fracture(plan: BuildingPlan, settings: BuildingSettings, ground:
   });
 
   const touching = touchingParts(parts);
-  // A roof face only touches the tops of the walls along a line: let it rest on the top storey's
-  // walls and attic floor its box reaches.
+  // A roof face rests on the tops of the walls (and the attic floor) along a line, where its
+  // underside is a little above them: it rests on those that at least two of its corners, or theirs,
+  // come close to.
   const top = plan.storeys - 1;
+  const close = (a: Part, b: Part) => {
+    let n = 0;
+    for (let k = 0; k < a.hull.length; k += 3) if (near(b, a.hull[k], a.hull[k + 1], a.hull[k + 2], s.roofRest)) n++;
+    return n;
+  };
   parts.forEach((a, i) => {
     if (!a.cover) return;
     parts.forEach((b, j) => {
       if (b.cover || b.storey !== top) return;
       const [p, q] = [a.box, b.box];
-      const m = 0.4;
+      const m = s.roofRest;
       if (p[0] > q[3] + m || q[0] > p[3] + m || p[1] > q[4] + m || q[1] > p[4] + m || p[2] > q[5] + m || q[2] > p[5] + m) return;
+      if (close(a, b) + close(b, a) < 2) return;
       if (!touching[i].includes(j)) touching[i].push(j);
       if (!touching[j].includes(i)) touching[j].push(i);
     });

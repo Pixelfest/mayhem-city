@@ -179,6 +179,34 @@ test('a building gives way: first the side that lost its ground floor, then all 
   expect(errors).toEqual([]);
 });
 
+test('a blast fells the tree next to it and sets crowns further out on fire; they burn down to their wood', async ({ page }) => {
+  const errors = await boot(page);
+  const tree = await page.evaluate(() => window.mc!.trees().sort((a, b) => Math.hypot(a.x - 24, a.z - 20) - Math.hypot(b.x - 24, b.z - 20))[0]);
+  await page.evaluate(([x, z]) => window.mc!.teleport(x + 14, z + 10, 300), [tree.x, tree.z]);
+  await page.evaluate(([x, z]) => window.mc!.blast(x + 0.8, 1, z, [0, 1, 0]), [tree.x, tree.z]);
+  await wait(page, 0.2);
+  let trees = await page.evaluate(() => window.mc!.trees());
+  expect(trees.find((t) => t.x === tree.x && t.z === tree.z)).toMatchObject({ felled: true, trunk: false });
+  const s = await snap(page);
+  expect(s.foliage.felled).toBeGreaterThanOrEqual(1);
+  // Its pieces fly and its leaves come down.
+  expect(s.buildings.damage.flying).toBeGreaterThan(5);
+  expect(s.blast.particles).toBeGreaterThan(200);
+  await page.screenshot({ path: 'test-results/tree-felled.png' });
+  const burning = trees.filter((t) => t.burning);
+  expect(burning.length).toBe(s.foliage.burning);
+  await wait(page, 11);
+  trees = await page.evaluate(() => window.mc!.trees());
+  const after = await snap(page);
+  expect(after.foliage).toMatchObject({ burning: 0 });
+  expect(after.foliage.burnt).toBeGreaterThanOrEqual(burning.length);
+  // Burnt out, a tree keeps its trunk; the felled one's pieces lie still.
+  for (const t of trees.filter((t) => t.burnt)) expect(t).toMatchObject({ felled: false, trunk: true });
+  expect(after.buildings.damage.flying).toBe(0);
+  await page.screenshot({ path: 'test-results/tree-burnt.png' });
+  expect(errors).toEqual([]);
+});
+
 test('a wall shields from the blast, but not from the fright', async ({ page }) => {
   const errors = await boot(page);
   const wall = await front(page);

@@ -24,8 +24,9 @@ An RPG-7, first person only; **2** takes it, **1** the pistol, the wheel the oth
 
 At once: parts blown off any building within reach (radius 1.6 m, so also a wall right next to a
 hit on the ground; [damage to buildings](buildings.md#damage-to-buildings)), with 30 bits of rubble
-in their colours; a scorch on the ground; bushes within 3 m blown away; leaves off trees
-within 5 m; the fireball, sparks, a ring of dust, a flash and the camera shake.
+in their colours; a scorch on the ground; bushes within 3 m blown away; trees within 3 m felled,
+crowns within 8 m set on fire, leaves off trees within 10 m ([plants](foliage.md#explosions));
+the fireball, sparks, a ring of dust, a flash and the camera shake.
 
 **The fireball** (`blast/fireball.ts`, `fireball` in the settings): 44 unlit balls of 80 faces
 burst out of the surface that was hit (folded to its open side, leaning up), about a third slower,
@@ -86,7 +87,7 @@ for the graphics card:
 
 ## Not built
 
-Sound, felling trees.
+Sound, fire spreading from plant to plant or to buildings.
 
 ## Tests
 

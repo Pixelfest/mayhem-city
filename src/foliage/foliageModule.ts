@@ -9,6 +9,7 @@ import { ROAD_SETTINGS } from '../world/roads/settings';
 import { zoneSettings } from '../world/zones';
 import { parkPlants, streetTrees, type Clearance, type PlantSpot } from './placement';
 import { FOLIAGE_SETTINGS, type FoliageSettings } from './settings';
+import { fellPieces, type TreePiece } from './fell';
 import { buildShapes, SPECIES, type Shape, type Species } from './species';
 
 /** What a module added before foliage can ask for: plants, and spots street trees must keep clear of. */
@@ -28,8 +29,13 @@ export interface Plant {
   scale: number;
   matrix: THREE.Matrix4;
   color: THREE.Color;
-  /** Blown away by an explosion. */
+  /** Blown away by an explosion, felled, or burnt away (a bush). */
   gone?: boolean;
+  /** Seconds its crown has been burning; once `burn.time` it is burnt: only the charred wood stays. */
+  burning?: number;
+  burnt?: boolean;
+  /** Its trunk's collider. */
+  trunkCollider?: number;
   /** Centre and radius of a sphere around it, for the view test. */
   centre: THREE.Vector3;
   radius: number;
@@ -57,7 +63,12 @@ export class FoliageModule implements GameModule {
   readonly plants: Plant[] = [];
   settings!: FoliageSettings;
   private shapes = {} as Record<Species, Shape[]>;
-  private meshes = new Map<string, { near: THREE.InstancedMesh; far: THREE.InstancedMesh }>();
+  private meshes = new Map<string, { near: THREE.InstancedMesh; far: THREE.InstancedMesh; bare: THREE.InstancedMesh | null; crown: THREE.InstancedMesh }>();
+  /** Plants whose crown burns now. */
+  private readonly burning: Plant[] = [];
+  private fellRng!: Rng;
+  private felled = 0;
+  private burnt = 0;
   private readonly material = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.92 });
   private world!: World;
   private body: RAPIER.RigidBody | null = null;
@@ -78,6 +89,7 @@ export class FoliageModule implements GameModule {
     this.settings = mergeSettings(FOLIAGE_SETTINGS, world.city.settings?.foliage, 'settings.foliage');
     const rng = world.rng.fork('foliage');
     for (const s of SPECIES) this.shapes[s] = buildShapes(s, this.settings[s].variants, rng.fork(s), this.settings);
+    this.fellRng = rng.fork('fell');
     this.group.name = 'foliage';
     world.scene.add(this.group);
 
@@ -133,7 +145,8 @@ export class FoliageModule implements GameModule {
       this.body ??= this.world.physics.createRigidBody(RAPIER.RigidBodyDesc.fixed());
       const h = (shape.trunk.height * scale) / 2;
       const desc = RAPIER.ColliderDesc.cylinder(h, shape.trunk.radius * scale).setTranslation(spot.x, y + h, spot.z);
-      this.trunks.add(this.world.physics.createCollider(desc, this.body).handle);
+      plant.trunkCollider = this.world.physics.createCollider(desc, this.body).handle;
+      this.trunks.add(plant.trunkCollider);
     }
     return plant;
   }
@@ -152,11 +165,12 @@ export class FoliageModule implements GameModule {
       this.pitMesh.receiveShadow = true;
       this.group.add(this.pitMesh);
     }
-    for (const { near, far } of this.meshes.values()) {
-      this.group.remove(near, far);
-      near.dispose();
-      far.dispose();
-    }
+    for (const pair of this.meshes.values())
+      for (const m of [pair.near, pair.far, pair.bare, pair.crown]) {
+        if (!m) continue;
+        this.group.remove(m);
+        m.dispose();
+      }
     this.meshes.clear();
     for (const species of SPECIES)
       this.shapes[species].forEach((shape, v) => {
@@ -172,7 +186,12 @@ export class FoliageModule implements GameModule {
           this.group.add(m);
           return m;
         };
-        this.meshes.set(`${species}-${v}`, { near: make(shape.near, `${species}-${v}-near`), far: make(shape.far, `${species}-${v}-far`) });
+        this.meshes.set(`${species}-${v}`, {
+          near: make(shape.near, `${species}-${v}-near`),
+          far: make(shape.far, `${species}-${v}-far`),
+          bare: shape.bare ? make(shape.bare, `${species}-${v}-bare`) : null,
+          crown: make(shape.crown, `${species}-${v}-burning`),
+        });
       });
     this.lastEye.set(Infinity, 0, 0);
   }
@@ -180,11 +199,16 @@ export class FoliageModule implements GameModule {
   /** Puts every plant in its near or far mesh, or leaves it out when it is out of view. Once per drawn frame. */
   sync(view: FoliageView, viewMatrix: THREE.Matrix4): void {
     this.build();
-    // Nothing to do when the camera has not moved.
-    if (view.eye.distanceToSquared(this.lastEye) < 0.01 && viewMatrix.equals(this.lastView)) return;
+    // Nothing to do when the camera has not moved (and nothing burns).
+    if (!this.burning.length && view.eye.distanceToSquared(this.lastEye) < 0.01 && viewMatrix.equals(this.lastView)) return;
     this.lastEye.copy(view.eye);
     this.lastView.copy(viewMatrix);
-    for (const m of this.meshes.values()) m.near.count = m.far.count = 0;
+    for (const m of this.meshes.values()) {
+      m.near.count = m.far.count = m.crown.count = 0;
+      if (m.bare) m.bare.count = 0;
+    }
+    const char = new THREE.Color();
+    const crownMatrix = new THREE.Matrix4();
     const sphere = new THREE.Sphere();
     const far2 = view.distance * view.distance;
     this.counts = { near: 0, far: 0, hidden: 0 };
@@ -195,16 +219,36 @@ export class FoliageModule implements GameModule {
         this.counts.hidden++;
         continue;
       }
-      const near = p.centre.distanceToSquared(view.eye) < far2;
       const pair = this.meshes.get(`${p.species}-${p.variant}`)!;
+      if (p.burning !== undefined || p.burnt) {
+        // Charred wood, and the crown while it burns: darker and smaller as it goes.
+        const b = this.settings.burn;
+        if (pair.bare) {
+          pair.bare.setMatrixAt(pair.bare.count, p.matrix);
+          pair.bare.setColorAt(pair.bare.count++, char.copy(p.color).multiplyScalar(b.char));
+        }
+        if (p.burning !== undefined) {
+          const t = p.burning / b.time;
+          const shape = this.shapes[p.species][p.variant];
+          const c = shape.crownCentre;
+          const k = Math.max(0.02, 1 - t);
+          crownMatrix.makeTranslation(c.x, c.y, c.z).multiply(new THREE.Matrix4().makeScale(k, k, k)).multiply(new THREE.Matrix4().makeTranslation(-c.x, -c.y, -c.z)).premultiply(p.matrix);
+          pair.crown.setMatrixAt(pair.crown.count, crownMatrix);
+          pair.crown.setColorAt(pair.crown.count++, char.copy(p.color).multiplyScalar(1 - (1 - b.char) * Math.min(1, t / b.charring)));
+        }
+        this.counts.near++;
+        continue;
+      }
+      const near = p.centre.distanceToSquared(view.eye) < far2;
       const mesh = near ? pair.near : pair.far;
       mesh.setMatrixAt(mesh.count, p.matrix);
       mesh.setColorAt(mesh.count, p.color);
       mesh.count++;
       this.counts[near ? 'near' : 'far']++;
     }
-    for (const { near, far } of this.meshes.values())
-      for (const m of [near, far]) {
+    for (const pair of this.meshes.values())
+      for (const m of [pair.near, pair.far, pair.bare, pair.crown]) {
+        if (!m) continue;
         // An empty InstancedMesh still costs a draw call.
         m.visible = m.count > 0;
         m.instanceMatrix.needsUpdate = true;
@@ -213,17 +257,62 @@ export class FoliageModule implements GameModule {
   }
 
   /**
-   * An explosion at `at`: bushes within `bushes` m are blown away for good. Returns them, and the
-   * trees within `leaves` m (they stay, and lose some leaves).
+   * An explosion at `at` (each reach in m): bushes within `bushes` are blown away; trees within
+   * `fell` are felled (the caller breaks them up with `fell`); trees and bushes within `burn` catch
+   * fire; trees within `leaves` lose some leaves.
    */
-  blast(at: THREE.Vector3, bushes: number, leaves: number): { blown: Plant[]; shaken: Plant[] } {
+  blast(at: THREE.Vector3, r: { bushes: number; fell: number; burn: number; leaves: number }): { blown: Plant[]; felled: Plant[]; lit: Plant[]; shaken: Plant[] } {
     const near = (p: Plant, reach: number) => !p.gone && Math.hypot(p.x - at.x, p.z - at.z) <= reach && at.y - p.y < p.radius * 2 + reach;
-    const blown = this.plants.filter((p) => p.species === 'bush' && near(p, bushes));
-    const shaken = this.plants.filter((p) => p.species === 'tree' && near(p, leaves));
+    const blown = this.plants.filter((p) => p.species === 'bush' && near(p, r.bushes));
     for (const p of blown) p.gone = true;
+    const felled = this.plants.filter((p) => p.species === 'tree' && near(p, r.fell));
+    for (const p of felled) p.gone = true;
+    const lit = this.plants.filter((p) => near(p, r.burn) && p.burning === undefined && !p.burnt);
+    for (const p of lit) {
+      p.burning = 0;
+      this.burning.push(p);
+    }
+    const shaken = this.plants.filter((p) => p.species === 'tree' && near(p, r.leaves) && !lit.includes(p));
     // Draw anew, though the camera has not moved.
-    if (blown.length) this.lastEye.set(Infinity, 0, 0);
-    return { blown, shaken };
+    if (blown.length || felled.length || lit.length) this.lastEye.set(Infinity, 0, 0);
+    return { blown, felled, lit, shaken };
+  }
+
+  /** A felled tree in pieces (fell.ts); its trunk is no longer in the way. */
+  fell(p: Plant): TreePiece[] {
+    this.felled++;
+    if (p.trunkCollider !== undefined) {
+      this.world.physics.removeCollider(this.world.physics.getCollider(p.trunkCollider), false);
+      this.trunks.delete(p.trunkCollider);
+      p.trunkCollider = undefined;
+    }
+    const i = this.burning.indexOf(p);
+    if (i >= 0) this.burning.splice(i, 1);
+    return fellPieces(this.shapes[p.species][p.variant], p.matrix, p.color, this.fellRng, this.settings.fell, this.settings.leaves);
+  }
+
+  /** Crowns that burn now: where their middle is, how big, and how far along (0…1). */
+  fires(): { at: THREE.Vector3; radius: number; share: number }[] {
+    return this.burning.map((p) => {
+      const shape = this.shapes[p.species][p.variant];
+      const share = p.burning! / this.settings.burn.time;
+      return { at: shape.crownCentre.clone().applyMatrix4(p.matrix), radius: shape.radius * p.scale * 0.7 * (1 - share), share };
+    });
+  }
+
+  update(dt: number): void {
+    for (let i = this.burning.length - 1; i >= 0; i--) {
+      const p = this.burning[i];
+      p.burning! += dt;
+      if (p.burning! < this.settings.burn.time) continue;
+      // Burnt: a tree keeps its charred wood, a bush is gone.
+      p.burning = undefined;
+      p.burnt = true;
+      if (p.species === 'bush') p.gone = true;
+      this.burning.splice(i, 1);
+      this.burnt++;
+      this.lastEye.set(Infinity, 0, 0);
+    }
   }
 
   /** A bullet that hits a trunk hit a `tree` (for the pistol). */
@@ -237,16 +326,17 @@ export class FoliageModule implements GameModule {
       bushes: this.planted.bush,
       /** Plants refused because a species reached its maximum. */
       skipped: this.skipped,
+      /** Trees felled, crowns burning now and burnt out. */
+      felled: this.felled,
+      burning: this.burning.length,
+      burnt: this.burnt,
       drawn: { ...this.counts },
     };
   }
 
   dispose(world: World): void {
     world.scene.remove(this.group);
-    for (const { near, far } of this.meshes.values()) {
-      near.dispose();
-      far.dispose();
-    }
+    for (const pair of this.meshes.values()) for (const m of [pair.near, pair.far, pair.bare, pair.crown]) m?.dispose();
     this.material.dispose();
   }
 }

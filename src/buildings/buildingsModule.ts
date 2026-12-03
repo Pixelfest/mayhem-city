@@ -7,7 +7,7 @@ import type { GameModule } from '../core/module';
 import type { Rng } from '../core/rng';
 import { mergeSettings } from '../core/settings';
 import type { World } from '../core/world';
-import { Debris, pieceOf, type Block, type Floor } from './debris';
+import { Debris, pieceFromTriangles, pieceOf, type Block, type Floor } from './debris';
 import { near } from './fracture';
 import { Fracturer } from './fracturer';
 import { GlassDebris } from './glass';
@@ -151,6 +151,8 @@ export class BuildingsModule implements GameModule {
       (x, y, z) => this.floorAt(x, y, z),
       (at, size, speed) => this.onImpact?.(at, size, speed),
       (block, floor) => this.landed(block, floor),
+      (from, to) => this.solidBetween(from, to),
+      (at) => this.outOf(at),
     );
     this.debris.setLimit(this.maxWreck);
   }
@@ -391,6 +393,17 @@ export class BuildingsModule implements GameModule {
     return { centre: d.point.clone(), normal: d.normal.clone(), radius: d.radius, removed };
   }
 
+  /**
+   * Something that is not a building comes apart and falls like its parts: triangles in the world
+   * (a piece of a tree). `long`: it lies down along its length (a trunk), else as it is.
+   */
+  throwPiece(position: Float32Array, color: Float32Array, long: boolean, velocity: THREE.Vector3, spin: THREE.Vector3): void {
+    const piece = pieceFromTriangles(position, color, long);
+    piece.velocity.copy(velocity);
+    piece.spin.copy(spin);
+    this.debris?.throw(piece);
+  }
+
   /** A building is hit for the first time: from now on it is its parts. */
   private convert(built: Built): Wreck {
     const world = this.world;
@@ -453,7 +466,7 @@ export class BuildingsModule implements GameModule {
       this.partOf.delete(handle);
       wreck.colliders[i] = -1;
     }
-    this.debris!.wake(wreck, i);
+    this.debris!.wake(wreck, i, wreck.f.parts[i].box);
     this.clearPart(wreck, i, velocity);
     const piece = pieceOf(wreck.f.parts[i]);
     piece.velocity.copy(velocity);
@@ -472,7 +485,7 @@ export class BuildingsModule implements GameModule {
       this.partOf.delete(handle);
       wreck.colliders[i] = -1;
     }
-    this.debris!.wake(wreck, i);
+    this.debris!.wake(wreck, i, wreck.f.parts[i].box);
     this.clearPart(wreck, i, null);
     return pieceOf(wreck.f.parts[i]);
   }
@@ -552,6 +565,28 @@ export class BuildingsModule implements GameModule {
     if (!built || k === null) return false;
     this.crumble(built, k);
     return true;
+  }
+
+  /** Something fixed between two points (a wall, a part, a trunk; not people): where, and its normal. */
+  private solidBetween(from: THREE.Vector3, to: THREE.Vector3): { point: THREE.Vector3; normal: THREE.Vector3 } | null {
+    const way = to.clone().sub(from);
+    const length = way.length();
+    if (length < 1e-4) return null;
+    way.divideScalar(length);
+    const hit = this.world.physics.castRayAndGetNormal(new RAPIER.Ray(from, way), length, true, undefined, undefined, undefined, undefined, (c) => c.parent()?.isFixed() === true && !c.isSensor());
+    if (!hit) return null;
+    return { point: from.clone().addScaledVector(way, hit.timeOfImpact), normal: new THREE.Vector3(hit.normal.x, hit.normal.y, hit.normal.z) };
+  }
+
+  /** How far to move a point that is inside a building (whole, or a standing part) to get it out, sideways. */
+  private outOf(at: THREE.Vector3): THREE.Vector3 {
+    const p = this.world.physics.projectPoint(at, false, undefined, undefined, undefined, undefined, (c) => this.byCollider.has(c.handle));
+    if (!p || !p.isInside) return new THREE.Vector3();
+    const out = new THREE.Vector3(p.point.x - at.x, 0, p.point.z - at.z);
+    const d = out.length();
+    // Mostly above or below it (lying on a floor): leave it.
+    if (d < 1e-4 || Math.abs(p.point.y - at.y) > d) return new THREE.Vector3();
+    return out.multiplyScalar((d + this.settings.damage.clearance) / d);
   }
 
   /** The highest thing under (x, z) no higher than y: the ground, or a standing part of a building. */

@@ -210,8 +210,9 @@ export const BUILDING_SETTINGS = {
     /** Thickness of outer walls and of floors. */
     wall: 0.3,
     slab: 0.3,
-    /** Thickness of a pitched roof (it has wood under it, seen from inside). */
+    /** Thickness of a pitched roof (it has wood under it, seen from inside), and how far (m) its underside may be from the walls it rests on. */
     roofThickness: 0.2,
+    roofRest: 0.35,
     /** Glass shards of a pane that goes with its part, as a share of a shot pane's. */
     paneShards: 0.25,
     /** At most this many such panes shatter per step; the others go without shards. */
@@ -230,7 +231,7 @@ export const BUILDING_SETTINGS = {
     span: 4,
     /**
      * One side of a storey whose walls are down to this share (cracked parts count `crackedHolds`) gives way,
-     * with the floor above it up to `sideReach` in; two sides, or all walls down to it: the storey.
+     * with the floor above it to the middle of the building (at least `sideReach` in); two sides, or all walls down to it: the storey.
      * Sides shorter than `sideLeast` m² of wall per storey do not count on their own.
      */
     storeyFails: 0.45,
@@ -255,12 +256,22 @@ export const BUILDING_SETTINGS = {
     rest: 2.5,
     bounce: 0.3,
     /** A part that comes to rest lies on its broad face, tilted at most this much (rad). */
-    tilt: 0.3,
+    tilt: 0.15,
+    /** How far (m) a part is kept from a wall it flies into or comes to rest against. */
+    clearance: 0.05,
     /** Most parts in the air at once; any more land straight away. */
     maxFlying: 700,
-    /** Size (m) of the cells of the heap that parts pile up on, and how much (m) one part raises it. */
+    /** Size (m) of the cells of the heap that parts pile up on, and how far (m) the next may sink into the top of what lies there (they are not flat). */
     pileCell: 1,
-    layer: 0.22,
+    layer: 0.1,
+    /**
+     * Rubble does not stack up in towers: a part that would lie on a heap steeper than this (m up
+     * per m across) slides down it first, at most `slideMost` cells.
+     */
+    repose: 0.6,
+    slideMost: 8,
+    /** A lying part with more than this (m) of air under it (what it lay on went) falls again. */
+    gapMost: 0.3,
   },
 };
 

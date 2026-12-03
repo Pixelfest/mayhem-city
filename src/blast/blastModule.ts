@@ -5,7 +5,7 @@ import { round } from '../core/math';
 import type { GameModule } from '../core/module';
 import type { Rng } from '../core/rng';
 import type { World } from '../core/world';
-import type { FoliageModule } from '../foliage/foliageModule';
+import type { FoliageModule, Plant } from '../foliage/foliageModule';
 import { blastEffect, canBeWounded } from '../people/damage';
 import type { GoreModule } from '../people/gore';
 import type { PeopleModule, Person } from '../people/people';
@@ -201,7 +201,8 @@ export class BlastModule implements GameModule {
     if (blown) this.wreck(blown);
     if (low && normal.y > 0.7) this.scorchGround(point.x, ground, point.z);
 
-    const { blown: bushes, shaken } = this.foliage.blast(point, s.plants.bushes, s.plants.leaves);
+    const { blown: bushes, shaken, felled } = this.foliage.blast(point, s.plants);
+    for (const tree of felled) this.fell(tree, point);
     for (const p of [...bushes, ...shaken]) {
       const count = p.species === 'bush' ? s.plants.leavesPerTree / 2 : s.plants.leavesPerTree;
       for (let i = 0; i < count; i++) {
@@ -210,6 +211,64 @@ export class BlastModule implements GameModule {
         const velocity = at.clone().sub(point).setY(0).normalize().multiplyScalar(this.rng.range(...s.plants.leafSpeed));
         velocity.y = this.rng.range(-0.5, 2);
         this.soft.emit({ at, velocity, gravity: -2, drag: 1, life: this.rng.range(...s.plants.leafLife), size: this.rng.range(...s.plants.leafSize), color: this.rng.pick(s.plants.leafBits), grow: 0.05 });
+      }
+    }
+  }
+
+  /** A tree close to the blast breaks up: its pieces are thrown and fall, and its leaves come down. */
+  private fell(tree: Plant, from: THREE.Vector3): void {
+    const s = this.settings.plants;
+    const ground = this.groundUnder(new THREE.Vector3(tree.x, tree.y + 1, tree.z));
+    for (const piece of this.foliage.fell(tree)) {
+      const box = new THREE.Box3().setFromArray(piece.position);
+      const middle = box.getCenter(new THREE.Vector3());
+      const away = middle.clone().sub(from).setY(0);
+      if (away.lengthSq() < 1e-6) away.set(1, 0, 0);
+      // The higher, the harder it is thrown: the crown goes, the foot of the trunk tips over.
+      const share = Math.min(1, (middle.y - tree.y) / Math.max(1, tree.radius * 2));
+      const velocity = away.normalize().multiplyScalar(this.rng.range(...s.throw) * (0.3 + 0.7 * share));
+      velocity.y = this.rng.range(...s.lift) * share;
+      this.buildings.throwPiece(piece.position, piece.color, piece.trunk, velocity, this.scattered(piece.trunk ? 1.5 : 4));
+    }
+    // Loose leaves, drifting down from all over the crown, lying a while.
+    for (let i = 0; i < s.fallingLeaves; i++) {
+      const at = tree.centre.clone().add(this.scattered(tree.radius * 0.8));
+      at.y = Math.max(at.y, tree.y + 1);
+      const away = at.clone().sub(from).setY(0).normalize().multiplyScalar(this.rng.range(...s.leafSpeed));
+      this.soft.emit({
+        at,
+        velocity: away.setY(this.rng.range(0, 2)),
+        gravity: -s.leafFall * 2,
+        drag: 2,
+        life: this.rng.range(...s.leafLie),
+        delay: this.rng.range(0, 0.6),
+        size: this.rng.range(...s.leafSize) * 1.3,
+        grow: 0.03,
+        start: 1,
+        squash: 0.25,
+        floor: ground + 0.03,
+        color: this.rng.pick(s.leafBits),
+      });
+    }
+  }
+
+  /** Crowns on fire: flames, smoke and glowing leaves, fewer as they burn down. */
+  private burn(dt: number): void {
+    const f = this.settings.plants.fire;
+    for (const fire of this.foliage.fires()) {
+      const left = 1 - fire.share;
+      const owed = (n: number) => {
+        const x = n * left * dt;
+        return Math.floor(x) + (this.rng.next() < x - Math.floor(x) ? 1 : 0);
+      };
+      const inside = () => fire.at.clone().add(this.scattered(Math.max(0.3, fire.radius)));
+      for (let i = owed(f.flames); i > 0; i--)
+        this.glow.emit({ at: inside(), velocity: new THREE.Vector3(this.rng.range(-0.3, 0.3), this.rng.range(...f.flameRise), this.rng.range(-0.3, 0.3)), drag: 1, life: this.rng.range(...f.flameLife), size: this.rng.range(...f.flameSize) * (0.4 + 0.6 * left), grow: 0.3, color: this.rng.pick(f.colors) });
+      for (let i = owed(f.smoke); i > 0; i--)
+        this.soft.emit({ at: inside().add(new THREE.Vector3(0, fire.radius * 0.5, 0)), velocity: new THREE.Vector3(this.rng.range(-0.4, 0.4), this.rng.range(1.5, 3), this.rng.range(-0.4, 0.4)), gravity: 0.5, drag: 0.4, life: this.rng.range(...f.smokeLife), size: this.rng.range(...f.smokeSize), start: 0.3, grow: 0.5, color: this.rng.pick(f.smokeColors) });
+      for (let i = owed(f.embers); i > 0; i--) {
+        const at = inside();
+        this.glow.emit({ at, velocity: new THREE.Vector3(this.rng.range(-1, 1), this.rng.range(-0.5, 0.5), this.rng.range(-1, 1)), gravity: -1.5, drag: 1.5, life: this.rng.range(1.5, 3), size: this.rng.range(0.06, 0.12), start: 1, grow: 0.05, squash: 0.3, floor: this.groundUnder(at) + 0.03, color: f.emberColor });
       }
     }
   }
@@ -476,6 +535,7 @@ export class BlastModule implements GameModule {
 
     this.hurtWithRubble();
     this.crush();
+    this.burn(dt);
     this.remains.update(dt);
     this.rubble.update(dt);
     this.glow.update(dt);

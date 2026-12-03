@@ -21,6 +21,11 @@ export interface Shape {
   radius: number;
   /** The trunk, for its collider; null for plants you walk through. */
   trunk: { radius: number; height: number } | null;
+  /** What a fire leaves: trunk and branches (null for a bush: nothing). */
+  bare: THREE.BufferGeometry | null;
+  /** The leaves alone (what burns), and their middle, at scale 1. */
+  crown: THREE.BufferGeometry;
+  crownCentre: THREE.Vector3;
 }
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -73,13 +78,17 @@ function tree(rng: Rng, s: FoliageSettings): Shape {
   const centre = fork.clone().add(new THREE.Vector3(0, R * 0.9, 0));
   const bark = limb(new THREE.Vector3(), fork, rb, rb * 0.65, s.trunk);
   const near = [bark];
+  const wood = [bark];
+  const leaves: THREE.BufferGeometry[] = [];
   const n = rng.int(...t.branches);
   const a0 = rng.range(0, Math.PI * 2);
   const ends: THREE.Vector3[] = [];
   for (let i = 0; i < n; i++) {
     const a = a0 + (i / n) * Math.PI * 2 + rng.range(-0.4, 0.4);
     const end = fork.clone().add(new THREE.Vector3(Math.cos(a) * R * t.branchReach, R * rng.range(...t.branchRise), Math.sin(a) * R * t.branchReach));
-    near.push(limb(fork, end, rb * 0.6, rb * 0.3, s.trunk));
+    const branch = limb(fork, end, rb * 0.6, rb * 0.3, s.trunk);
+    near.push(branch);
+    wood.push(branch);
     ends.push(end);
   }
   const spots = [centre.clone().add(new THREE.Vector3(0, R * 0.35, 0)), ...ends];
@@ -94,7 +103,9 @@ function tree(rng: Rng, s: FoliageSettings): Shape {
     const r = R * rng.range(...t.clusterSize);
     // Lighter leaves higher up, so a crown has a light and a shadow side.
     const shade = s.leaves[Math.min(s.leaves.length - 1, Math.max(0, Math.floor(((p.y - fork.y + R * 0.5) / (R * 2)) * s.leaves.length)))];
-    near.push(cluster(rng, r, i < 3 ? 1 : 0, t.squash, t.jitter, shade).translate(p.x, p.y, p.z));
+    const c = cluster(rng, r, i < 3 ? 1 : 0, t.squash, t.jitter, shade).translate(p.x, p.y, p.z);
+    near.push(c);
+    leaves.push(c);
     top = Math.max(top, p.y + r * t.squash);
   });
   // Far away: the trunk up into the crown and one big cluster.
@@ -102,7 +113,7 @@ function tree(rng: Rng, s: FoliageSettings): Shape {
     limb(new THREE.Vector3(), centre, rb, rb * 0.5, s.trunk),
     cluster(rng, R * 1.05, 0, t.squash, t.jitter * 0.6, s.leaves[1]).translate(centre.x, centre.y + R * 0.1, centre.z),
   ]);
-  return { near: merge(near), far, height: top, radius: R * 1.3, trunk: { radius: rb, height: fork.y } };
+  return { near: merge(near), far, height: top, radius: R * 1.3, trunk: { radius: rb, height: fork.y }, bare: merge(wood), crown: merge(leaves), crownCentre: centre };
 }
 
 function bush(rng: Rng, s: FoliageSettings): Shape {
@@ -120,7 +131,8 @@ function bush(rng: Rng, s: FoliageSettings): Shape {
     top = Math.max(top, r * 0.6 + r * b.squash);
   }
   const far = cluster(rng, W * 0.9, 0, b.squash, b.jitter * 0.5, s.leaves[1]).translate(0, W * 0.45, 0);
-  return { near: merge(near), far, height: top, radius: W * 1.2, trunk: null };
+  const all = merge(near);
+  return { near: all, far, height: top, radius: W * 1.2, trunk: null, bare: null, crown: all, crownCentre: new THREE.Vector3(0, top / 2, 0) };
 }
 
 const BUILDERS: Record<Species, (rng: Rng, s: FoliageSettings) => Shape> = { tree, bush };

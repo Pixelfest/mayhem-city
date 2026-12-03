@@ -67,6 +67,15 @@ export const FOLIAGE_SETTINGS = {
   },
   /** Trees and bushes per 100 m² of park block. */
   park: { trees: 0.6, bushes: 1, minGap: 3.5 },
+
+  /**
+   * A crown on fire (an explosion close by) burns away in `time` s: it chars (to `char` of its
+   * colour within `charring` of the time) and shrinks to nothing. A tree keeps its trunk and
+   * branches, charred to `char`; a bush is gone.
+   */
+  burn: { time: 10, charring: 0.3, char: 0.22 },
+  /** A tree felled by a blast breaks into this many trunk pieces and crown pieces. */
+  fell: { trunk: 3, crown: 9 },
 };
 
 export type FoliageSettings = typeof FOLIAGE_SETTINGS;

@@ -16,6 +16,8 @@ export interface Puff {
   /** Width at its widest (m), reached after this share of its life. */
   size: number;
   grow?: number;
+  /** It stops here (m): a leaf lies on the ground. */
+  floor?: number;
   /** Share of `size` it is born with (default 0.3), and its height against its width (default 1). */
   start?: number;
   squash?: number;
@@ -80,7 +82,7 @@ export class Particles {
     // Each turned differently, without drawing on the random numbers.
     const turn = new THREE.Quaternion().setFromEuler(euler.set(this.turned * 2.4, this.turned * 3.7, this.turned * 1.9));
     this.turned++;
-    this.live.push({ gravity: 0, drag: 0, delay: 0, grow: 0.2, start: 0.3, squash: 1, ...puff, age: -(puff.delay ?? 0), turn });
+    this.live.push({ gravity: 0, drag: 0, delay: 0, grow: 0.2, start: 0.3, squash: 1, floor: -Infinity, ...puff, age: -(puff.delay ?? 0), turn });
   }
 
   update(dt: number): void {
@@ -92,6 +94,11 @@ export class Particles {
       p.velocity.y += p.gravity * dt;
       if (p.drag) p.velocity.multiplyScalar(Math.max(0, 1 - p.drag * dt));
       p.at.addScaledVector(p.velocity, dt);
+      if (p.at.y < p.floor) {
+        p.at.y = p.floor;
+        p.velocity.set(0, 0, 0);
+        p.gravity = 0;
+      }
       const t = p.age / p.life;
       // Swells (eased) to its widest, then shrinks to nothing.
       const swell = 1 - (1 - Math.min(1, t / p.grow)) ** 2;
