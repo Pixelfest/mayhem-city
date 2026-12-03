@@ -188,6 +188,13 @@ export class BuildingsModule implements GameModule {
     for (const c of this.chunks) c.detail.visible = c.centre.distanceTo(eye) - c.radius < distance;
   }
 
+  /** The first building along a ray (its walls or roof), and where the ray meets it. */
+  along(world: World, ray: THREE.Ray, length = 3000): { plan: BuildingPlan; point: THREE.Vector3 } | null {
+    const hit = world.physics.castRay(new RAPIER.Ray(ray.origin, ray.direction), length, true, undefined, undefined, undefined, undefined, (c) => this.byCollider.has(c.handle));
+    if (!hit) return null;
+    return { plan: this.byCollider.get(hit.collider.handle)!.plan, point: ray.at(hit.timeOfImpact, new THREE.Vector3()) };
+  }
+
   /** What a bullet hit, when the collider is a building's; breaks the pane it went through. */
   resolve(collider: number, point: THREE.Vector3, direction: THREE.Vector3): BuildingHit | null {
     const built = this.byCollider.get(collider);

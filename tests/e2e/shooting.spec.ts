@@ -54,6 +54,30 @@ test('a bullet leaves the muzzle and hits what the crosshair is on', async ({ pa
   expect(errors).toEqual([]);
 });
 
+test('a bullet flies at 9 mm speed: 40 m takes about a tenth of a second', async ({ page }) => {
+  const errors = await boot(page);
+  await page.evaluate(() => {
+    window.mc!.aim(0, 0);
+    const eye = window.mc!.snapshot().camera;
+    const t = window.mc!.target('target-40');
+    const facing = (Math.atan2(t.x - eye.x, -(t.z - eye.z)) * 180) / Math.PI;
+    const pitch = (Math.atan2(t.height * 0.91 - eye.y, Math.hypot(t.x - eye.x, t.z - eye.z)) * 180) / Math.PI;
+    window.mc!.aim(facing, pitch);
+    window.mc!.fire();
+    window.mc!.step(1);
+  });
+  const [start] = (await pistol(page)).bullets;
+  await page.evaluate(() => window.mc!.step(1));
+  const [next] = (await pistol(page)).bullets;
+  expect(Math.hypot(next.x - start.x, next.y - start.y, next.z - start.z)).toBeCloseTo(375 / 60, 1);
+  // 39.4 m from the muzzle: still flying after 0.1 s, there a step later.
+  await page.evaluate(() => window.mc!.step(5));
+  expect((await pistol(page)).hits).toHaveLength(0);
+  await page.evaluate(() => window.mc!.step(1));
+  expect((await pistol(page)).hits.at(-1)!.target).toBe('target-40');
+  expect(errors).toEqual([]);
+});
+
 test('15 shots empty the magazine and reload it; reload on request', async ({ page }) => {
   const errors = await boot(page);
   await page.evaluate(() => {

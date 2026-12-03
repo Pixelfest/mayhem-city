@@ -322,7 +322,8 @@ puffs and ground marks) are simulation; `weapon/pistolModel.ts` (gun and hands, 
   start velocity raised to make up for the drop. Something between eye and muzzle is hit at once.
   Every cast leaves out your own body. No spread, and recoil moves the gun, not your aim.
 - **Bullets** are not rigid bodies: position and velocity with gravity, ray cast along each step so
-  nothing is tunnelled through. 150 m/s (a real round does about 375) so they can be seen.
+  nothing is tunnelled through. 375 m/s, as the real round (about 6 m a step; realism over seeing them, the user's choice). No air
+  drag.
 - The shot happens in `afterPhysics` of the next step, from `pistol.pitch` (copied from the camera
   by `Game`) and the player's yaw. A bullet does not move in the step it is fired.
 - **The view model** is a second scene and camera drawn after clearing depth, so it never clips
@@ -396,6 +397,12 @@ moves while clicking still captures. Where the browser refuses (the built-in pan
 does, and some embedded views), dragging with a button held looks around instead, and the hint says
 the capture was refused. Browsers also refuse for about a second after Esc, so a very quick second
 click can need repeating.
+
+**From the top view:** a double-click goes to that spot in first person (`Game.enterAt`,
+`mc.enterAt`), looking the way the top view did. A double-click on a building (wall or roof) puts
+you outside its front door, facing the street (`entrance` in `buildings/plan.ts`).
+`player.freeSpot` keeps you out of people and things, and `teleport` puts your feet on the ground
+there, kerb height included.
 
 ## Sun and shadows
 

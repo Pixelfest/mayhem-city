@@ -15,8 +15,8 @@ import { Magazine } from './magazine';
  * view model puts its barrel exactly here, so bullets leave the gun you see.
  */
 export const MUZZLE = new THREE.Vector3(0.11, -0.1, -0.62);
-/** A real 9 mm round does about 375 m/s; slower here, so you can see it fly. */
-export const BULLET_SPEED = 150;
+/** A 9 mm round from this gun, in m/s: too fast to follow by eye. No air drag. */
+export const BULLET_SPEED = 375;
 /** How far the crosshair looks for something to aim at. */
 export const AIM_RANGE = 300;
 const BULLET_LIFE = 2.5;

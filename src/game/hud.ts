@@ -19,7 +19,7 @@ export interface HudState {
 
 const HELP = `
 <b>Always</b> V first person / top view · P pause · . one step (paused) · T slow motion · [ ] slower / faster · G grid · H hide help
-<b>Top view</b> WASD / arrows pan · drag pan · right-drag rotate &amp; tilt · wheel zoom · Q / E rotate · O orthographic · F find yourself
+<b>Top view</b> WASD / arrows pan · drag pan · double-click go there in first person · right-drag rotate &amp; tilt · wheel zoom · Q / E rotate · O orthographic · F find yourself
 <b>First person</b> click to capture the mouse (Esc releases it) · WASD walk · Shift run · Space jump · left click shoot · right click reload`;
 
 /** The overlay: status line, help, detail picker, crosshair and errors. English UI. */

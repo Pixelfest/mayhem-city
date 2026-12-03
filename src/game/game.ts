@@ -3,8 +3,10 @@ import type { PersonStyle } from '../core/city';
 import type { CitySource } from '../core/citySource';
 import { nextTimeScale } from '../core/clock';
 import { DETAIL, saveDetailLevel, type DetailLevel } from '../core/detail';
+import { yawToFacing } from '../core/math';
 import { World } from '../core/world';
 import { BuildingsModule } from '../buildings/buildingsModule';
+import { entrance, type BuildingPlan } from '../buildings/plan';
 import { FoliageModule } from '../foliage/foliageModule';
 import { MAG_SIZE } from '../weapon/magazine';
 import { PistolModule } from '../weapon/pistol';
@@ -123,6 +125,11 @@ export class Game {
     });
     document.addEventListener('pointerlockerror', () => (created.captureRefused = true));
     document.addEventListener('pointerlockchange', () => (created.captureRefused = false));
+    // Top view: a double-click takes you there.
+    o.canvas.addEventListener('dblclick', (e) => {
+      if (e.button !== 0 || rig.mode !== 'top') return;
+      created.enterFromScreen(e.clientX, e.clientY);
+    });
     window.addEventListener('resize', () => game?.resize());
     game.resize();
     await scenario.setup?.(game);
@@ -282,6 +289,44 @@ export class Game {
       this.rig.fpsPitch = 0;
     }
     this.rig.mode = mode;
+    this.render();
+  }
+
+  /** Go to what is under a spot on the page (client pixels) in the top view. */
+  private enterFromScreen(clientX: number, clientY: number): void {
+    const r = this.canvas.getBoundingClientRect();
+    const at = new THREE.Vector2(((clientX - r.left) / r.width) * 2 - 1, 1 - ((clientY - r.top) / r.height) * 2);
+    const caster = new THREE.Raycaster();
+    this.rig.camera.updateMatrixWorld();
+    caster.setFromCamera(at, this.rig.camera);
+    const { ray } = caster;
+    // The orthographic ray starts at the camera, which a tall building can stick out behind.
+    if (this.rig.camera === this.rig.orthographic) ray.origin.addScaledVector(ray.direction, -500);
+    const building = this.buildings.along(this.world, ray);
+    if (building) return this.enter(building.plan, building.point.x, building.point.z);
+    const ground = ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), new THREE.Vector3());
+    if (ground) this.enter(null, ground.x, ground.z);
+  }
+
+  /**
+   * Go to a spot and look around in first person. Where a building stands you arrive outside its
+   * front door, facing the street; anywhere else you look the way the top view did. Nothing
+   * happens outside the field.
+   */
+  enterAt(x: number, z: number): void {
+    const down = new THREE.Ray(new THREE.Vector3(x, 500, z), new THREE.Vector3(0, -1, 0));
+    this.enter(this.buildings.along(this.world, down)?.plan ?? null, x, z);
+  }
+
+  private enter(building: BuildingPlan | null, x: number, z: number): void {
+    const half = this.world.city.ground.size / 2 - 0.5;
+    if (Math.abs(x) > half || Math.abs(z) > half) return;
+    const to = building ? entrance(building.door) : { x, z, facing: yawToFacing(this.rig.yaw) };
+    const free = this.player.freeSpot(to.x, to.z);
+    this.player.teleport(free.x, free.z, to.facing);
+    // Mouse movement from before belongs to the top view.
+    this.input.consume();
+    this.setView('fps');
     this.render();
   }
 

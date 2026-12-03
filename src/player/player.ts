@@ -43,11 +43,13 @@ export class PlayerModule implements GameModule {
   private swing = 0;
   private lastX = 0;
   private lastZ = 0;
+  private world!: World;
 
   /** `style` is used when it is a man's style; you are a man. */
   constructor(private readonly style?: PersonStyle) {}
 
   init(world: World): void {
+    this.world = world;
     const spawn = world.city.player;
     const style = this.style && styleFits(this.style, 'male') ? this.style : DEFAULT_STYLE.male;
     this.look = randomLook(world.rng.fork('player'), 'male', style);
@@ -119,15 +121,46 @@ export class PlayerModule implements GameModule {
     this.lastZ = this.mesh.position.z;
   }
 
-  /** Put the player somewhere at once (tests, respawn). */
+  /** Put the player somewhere at once (double-click in the top view, tests). */
   teleport(x: number, z: number, facing?: number): void {
-    const p = { x, y: this.centerY + 0.02, z };
+    const p = { x, y: this.groundHeight(x, z) + this.centerY + 0.02, z };
     this.body.setTranslation(p, true);
     this.body.setNextKinematicTranslation(p);
     this.vy = 0;
     if (facing !== undefined) this.yaw = facingToYaw(facing);
     this.syncMesh();
     this.rememberPosition();
+  }
+
+  /**
+   * The spot itself, or the nearest one around it where you do not stand inside someone or
+   * something. Falls back to the spot when everything within 3 m is taken.
+   */
+  freeSpot(x: number, z: number): { x: number; z: number } {
+    const cap = personCapsule(this.look.height);
+    const shape = new RAPIER.Capsule(cap.halfHeight, cap.radius);
+    const upright = { x: 0, y: 0, z: 0, w: 1 };
+    for (let r = 0; r <= 3; r += 0.5) {
+      for (let i = 0; i < (r === 0 ? 1 : 12); i++) {
+        const a = (i / 12) * Math.PI * 2;
+        const at = { x: x + Math.cos(a) * r, z: z + Math.sin(a) * r };
+        // A little above the ground, so the ground itself does not count.
+        const centre = { x: at.x, y: this.groundHeight(at.x, at.z) + cap.centerY + 0.1, z: at.z };
+        if (!this.world.physics.intersectionWithShape(centre, upright, shape, undefined, undefined, this.collider)) return at;
+      }
+    }
+    return { x, z };
+  }
+
+  /**
+   * How high the ground is there (sidewalks and lots lie above the road). People are capsules and
+   * are looked through. Rays only see bodies after the first step; until then this is 0.
+   */
+  private groundHeight(x: number, z: number): number {
+    const from = 1;
+    const ray = new RAPIER.Ray({ x, y: from, z }, { x: 0, y: -1, z: 0 });
+    const hit = this.world.physics.castRay(ray, from + 1, true, undefined, undefined, undefined, this.body, (c) => c.shapeType() !== RAPIER.ShapeType.Capsule);
+    return hit ? from - hit.timeOfImpact : 0;
   }
 
   /** Your physics body, so your own bullets can leave it out. */

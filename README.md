@@ -38,8 +38,11 @@ same town with 4000 people on its sidewalks, a speed check), `building-types`
 | | |
 |---|---|
 | Always | **V** first person / top view · **P** pause · **.** one step while paused · **T** slow motion · **[ ]** slower / faster · **G** grid · **H** help |
-| Top view | WASD / arrows or drag: pan · right-drag: rotate and tilt · wheel: zoom · Q / E: rotate · O: orthographic · F: find yourself |
+| Top view | WASD / arrows or drag: pan · double-click: go there in first person (on a building: to its front door, facing the street) · right-drag: rotate and tilt · wheel: zoom · Q / E: rotate · O: orthographic · F: find yourself |
 | First person | click to capture the mouse, Esc to release it · WASD walk · Shift run · Space jump · left click shoot · right click reload |
+
+**Bullets** fly at a real 9 mm speed (375 m/s) and drop with gravity; use slow motion (**T**) to
+see them.
 
 **Damage:** a head shot kills, two shots in the body kill, and a hit arm, hand, leg or foot is
 blown off. Without a leg part someone falls and crawls away; with an arm part gone or one body

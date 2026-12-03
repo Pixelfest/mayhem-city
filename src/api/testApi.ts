@@ -33,6 +33,8 @@ export interface MayhemTestApi {
   setInput(input: Partial<PlayerIntent> & { facing?: number }): void;
   clearInput(): void;
   teleport(x: number, z: number, facing?: number): void;
+  /** What a double-click on this ground spot in the top view does: go there in first person. */
+  enterAt(x: number, z: number): void;
   /** Look at this heading (degrees, 0 = north) and angle up (+) or down, in degrees. */
   aim(facing: number, pitch?: number): void;
   /** Pull the trigger once; the shot happens in the next simulation step. */
@@ -133,6 +135,7 @@ export function createTestApi(game: Game): MayhemTestApi {
       game.player.teleport(x, z, facing);
       game.render();
     },
+    enterAt: (x, z) => game.enterAt(x, z),
     aim(facing, pitch = 0) {
       game.player.yaw = (-facing * Math.PI) / 180;
       game.rig.fpsPitch = (pitch * Math.PI) / 180;

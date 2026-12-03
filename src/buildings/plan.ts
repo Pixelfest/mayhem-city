@@ -99,6 +99,15 @@ export interface LotPlan {
 
 const clamp = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x));
 
+/** How far in front of a front door you stand when you go to a building's entrance. */
+export const ENTRANCE_DISTANCE = 0.8;
+
+/** Where you stand at an entrance: just outside the door, your back to it, facing the street. */
+export function entrance({ x, z, facing }: { x: number; z: number; facing: number }): { x: number; z: number; facing: number } {
+  const a = (facing * Math.PI) / 180;
+  return { x: x + Math.sin(a) * ENTRANCE_DISTANCE, z: z - Math.cos(a) * ENTRANCE_DISTANCE, facing };
+}
+
 function pickWeighted<K extends string>(weights: Record<K, number>, rng: Rng): K | null {
   const entries = (Object.entries(weights) as [K, number][]).filter(([, w]) => w > 0);
   const total = entries.reduce((s, [, w]) => s + w, 0);

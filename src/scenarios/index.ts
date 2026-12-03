@@ -115,7 +115,7 @@ export const SCENARIOS: Scenario[] = [
     id: 'town-voronoi',
     title: 'Old town streets',
     description:
-      'A generated old town: streets with sidewalks, centre lines and zebra crossings, about 100 lots, a square and three parks. You start on a street beside the square. Add &seed=2 (or any number) for another town.',
+      'A generated old town: streets with sidewalks, centre lines and zebra crossings, about 100 lots, a square and three parks. You start on a street beside the square. In the top view, double-click to stand there. Add &seed=2 (or any number) for another town.',
     city: 'town-voronoi',
     setup: (game) => {
       game.ground.grid.visible = false;
@@ -131,7 +131,7 @@ export const SCENARIOS: Scenario[] = [
     id: 'town-buildings',
     title: 'Town with buildings',
     description:
-      'A generated town of about 200 lots with buildings: offices and apartment blocks in the core, apartment blocks further out, houses and small apartment buildings at the edge, with gardens, small parks, car parks and street trees. You start on a street beside the square; press V to walk. Add &seed=2 for another town, &lots=120 for another size.',
+      'A generated town of about 200 lots with buildings: offices and apartment blocks in the core, apartment blocks further out, houses and small apartment buildings at the edge, with gardens, small parks, car parks and street trees. You start on a street beside the square; press V to walk. In the top view, double-click a building to stand at its front door, or anywhere else to stand there. Add &seed=2 for another town, &lots=120 for another size.',
     city: 'town-buildings',
     setup: (game) => {
       game.ground.grid.visible = false;
