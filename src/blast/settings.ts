@@ -66,23 +66,25 @@ export const BLAST_SETTINGS = {
     soilLift: [2, 6] as [number, number],
   },
 
-  /** The hole in a wall or roof. */
-  hole: {
-    /** Radius (m), what a repeat hit multiplies it by, and the most it gets. */
-    radius: 1.25,
-    grow: 1.3,
-    max: 2.4,
-    /** Corners of the ragged outline, and how far (share of the radius) they fall short. */
-    corners: 11,
-    ragged: 0.35,
-    /** How deep the dark behind it goes, and how far (m) in front of the wall things break off. */
-    depth: 0.7,
-    reach: 1.6,
-    /** Width of the scorched rim, as a share of the radius. */
-    rim: 0.4,
-    /** A blast on the ground this close (m) to a wall breaks the wall too. */
-    nearWall: 1.5,
-    colors: { hollow: P.burnt.hollow, side: P.burnt.side, scorch: P.burnt.scorch, rim: P.burnt.rim },
+  /**
+   * What a blast does to a building (buildings/wreck.ts): parts within `radius` (m, give or take a
+   * quarter) go, thrown at up to `power` m/s; further out they crack.
+   */
+  hole: { radius: 1.6, power: 9 },
+
+  /** Parts of buildings landing: dust where they land hard, and who is under them. */
+  collapse: {
+    /** Dust for at most this many landings per step, of those faster (m/s) or bigger (m) than this. */
+    dustPerStep: 3,
+    dustFrom: 4,
+    dustSize: 2.5,
+    dustPuffs: 3,
+    dustSize2: [0.8, 1.6] as [number, number],
+    dustLife: [2.5, 4.5] as [number, number],
+    dustColor: P.smoke.dust,
+    /** A part landing at least this fast (m/s), or a section this big (m), crushes who is under it. */
+    crushSpeed: 5,
+    crushSize: 4,
   },
 
   /** The scorch mark on the ground: radius (m). */
@@ -104,32 +106,100 @@ export const BLAST_SETTINGS = {
   /** A piece landing faster than this (m/s) bounces once. */
   bounceFrom: 3,
 
+  /** The fireball (blast/fireball.ts): balls of fire that cool to soot and become smoke. */
   fireball: {
-    /** Seconds it lasts, and its width (m). */
-    time: 0.7,
-    width: 5,
-    puffs: 22,
-    colors: [P.fire.white, P.fire.yellow, P.fire.orange, P.fire.orange, P.fire.red],
-    sparks: 40,
-    sparkSpeed: [8, 20] as [number, number],
-    sparkSize: [0.07, 0.15] as [number, number],
-    sparkLife: [0.4, 1] as [number, number],
+    balls: 44,
+    /** Seconds between one ball and the next appearing. */
+    stagger: 0.004,
+    /** Share of balls in the middle: slower, bigger, longer and hotter. */
+    innerShare: 0.35,
+    /** Speed out of the blast (m/s), for the middle and the rest. */
+    innerSpeed: [4.5, 12] as [number, number],
+    outerSpeed: [13, 28] as [number, number],
+    /** How hard they brake (share of their speed lost per second, exponential). */
+    brake: 4.5,
+    /** Upward pull (m/s²), growing as they age. */
+    lift: [16, 32] as [number, number],
+    /** Width (m) at the start and at the widest, for the middle and the rest. */
+    startSize: [0.45, 0.75] as [number, number],
+    innerSize: [2.4, 3.6] as [number, number],
+    outerSize: [1.5, 2.7] as [number, number],
+    /** Seconds a ball burns. */
+    life: [1.1, 2.4] as [number, number],
+    /** How much the heat flickers (share of white-hot). */
+    flicker: 0.04,
+    /** Hot to cold. */
+    heat: P.heat as readonly number[],
+    /** The black smoke a burnt-out ball becomes. */
+    burnout: {
+      /** Its widest, as a multiple of the ball. */
+      grow: [2, 3] as [number, number],
+      /** Upward speed (m/s) at first; it keeps rising with `buoyancy` (m/s²) against `drag` (per second). */
+      rise: [2, 4] as [number, number],
+      buoyancy: 1.2,
+      drag: 0.35,
+      life: [9, 15] as [number, number],
+      colors: [P.smoke.black, P.smoke.black, P.smoke.dark],
+    },
+    /** Burning bits thrown out on arcs, with smoke behind them. */
+    embers: {
+      count: 8,
+      /** Speed sideways and upwards (m/s), and extra out of what was hit. */
+      speed: [4, 10] as [number, number],
+      lift: [6, 14] as [number, number],
+      out: 4,
+      /** Share of the speed lost per second, and the most seconds one flies. */
+      drag: 0.3,
+      time: 3,
+      /** The flame on them: size (m), seconds, colours. */
+      flame: [0.2, 0.4] as [number, number],
+      flameLife: [0.12, 0.25] as [number, number],
+      colors: [P.fire.yellow, P.fire.orange, P.fire.orange, P.fire.red],
+      /** A puff of smoke every so many seconds: its size (m), seconds, rise (m/s) and colour. */
+      smokeEvery: 0.025,
+      smokeSize: [0.25, 0.45] as [number, number],
+      smokeLife: [1, 2] as [number, number],
+      smokeRise: 0.8,
+      smokeColor: P.smoke.mid,
+      /** Sparks where one lands. */
+      landSparks: 6,
+    },
+    /** The column of smoke the spot sends up after the flash. */
+    column: {
+      /** Seconds after the flash it starts, and seconds it lasts. */
+      after: 0.25,
+      time: 1.2,
+      /** Puffs per second at first and at the end. */
+      rate: 30,
+      rateEnd: 6,
+      /** How far (m) from the middle a puff starts, its widest (m), seconds. */
+      spread: 1.6,
+      size: [4, 7] as [number, number],
+      life: [12, 20] as [number, number],
+      rise: [6, 10] as [number, number],
+      buoyancy: 1.2,
+      drag: 0.35,
+      colors: [P.smoke.black, P.smoke.dark, P.smoke.dark, P.smoke.mid],
+    },
   },
-  smoke: {
-    puffs: 26,
-    /** Metres above the blast at which a puff has shrunk to nothing. */
-    height: [10, 20] as [number, number],
-    /** Seconds a puff lives, and its size (m). */
-    life: [3, 6] as [number, number],
-    size: [0.8, 2] as [number, number],
-    /** Seconds after the flash at which puffs appear. */
-    delay: [0.1, 0.7] as [number, number],
-    colors: [P.smoke.dark, P.smoke.dark, P.smoke.mid],
+  /** Sparks: how many, speed (m/s), size (m), seconds, colour. */
+  sparks: {
+    count: 40,
+    speed: [8, 20] as [number, number],
+    size: [0.07, 0.15] as [number, number],
+    life: [0.4, 1] as [number, number],
+    color: P.fire.yellow,
   },
-  /** The ring of dust the shockwave raises. */
-  dust: { puffs: 36, radius: 5, size: [0.3, 0.7] as [number, number], color: P.smoke.dust },
-  /** The flash: strength, reach (m) and seconds. */
-  flash: { intensity: 400, distance: 30, time: 0.25, color: P.fire.yellow },
+  /**
+   * The ring of dust that rolls out over the ground (when the blast is within `height` m of it):
+   * puffs, how far (m) they roll, their widest (m), how flat (height to width), seconds.
+   */
+  dust: { puffs: 30, height: 3, radius: 7, size: [1.6, 2.8] as [number, number], squash: 0.55, life: [2, 3.2] as [number, number], color: P.smoke.dust },
+  /**
+   * The flash: strength, reach (m), and how it fades: a bright spike gone in `spike` s, and a glow
+   * of the fireball (`glow`, share of the strength) fading over `time` s. It rises with the fire.
+   */
+  flash: { intensity: 400, distance: 35, spike: 0.18, glow: 0.4, time: 1.6, rise: 3, color: P.fire.yellow },
   /** The camera shake: strength (radians) at the blast, gone beyond `range` m, lasting `time` s. */
   shake: { angle: 0.05, range: 45, time: 0.7 },
 };

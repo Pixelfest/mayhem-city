@@ -24,6 +24,7 @@ import { DEFAULT_SCENARIO } from './scenarios';
  *   &lots=200         how many lots a generated town asks for (20 to 400; the scenario picker's
  *                     "New city" form sets this and the seed)
  *   &people=4         walkers per lot in a town (1 to 10; 0 for none)
+ *   &parts=2          how finely buildings break when hit (0.25 to 4; 1 is normal, 2 twice the parts)
  */
 const params = new URLSearchParams(location.search);
 const seedParam = params.get('seed');
@@ -34,6 +35,8 @@ const personStyle = params.get('personStyle');
 const lod = params.get('lod');
 const lots = Number(params.get('lots'));
 const people = params.get('people');
+const partsParam = Number(params.get('parts'));
+const parts = params.get('parts') !== null && partsParam >= 0.25 && partsParam <= 4 ? partsParam : undefined;
 const perLot = people !== null && (people === '0' || isPerLot(Number(people))) ? Number(people) : undefined;
 
 Game.create({
@@ -50,6 +53,7 @@ Game.create({
   peopleDetailDistance: lod !== null && Number.isFinite(Number(lod)) ? Number(lod) : undefined,
   lots: Number.isInteger(lots) && lots >= TOWN_LOTS.min && lots <= TOWN_LOTS.max ? lots : undefined,
   perLot,
+  parts,
 })
   .then((game) => {
     window.mc = createTestApi(game);

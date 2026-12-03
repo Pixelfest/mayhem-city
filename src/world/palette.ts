@@ -14,8 +14,12 @@ export const PALETTE = {
   weapon: { olive: 0x4d5636, wood: 0x7a4a28, black: 0x1d1f22 },
   /** Fire from the white-hot middle outwards, and what it leaves behind. */
   fire: { white: 0xfff2b0, yellow: 0xffc23a, orange: 0xf2711c, red: 0xc2340f },
-  smoke: { dark: 0x2e2c2a, mid: 0x55514c, trail: 0xd8d5cd, dust: 0xa8977c },
+  /** A ball of fire cooling down, white-hot first, then soot (blast/fireball.ts). */
+  heat: [0xfffbe6, 0xffe27a, 0xffad33, 0xff6a14, 0xd83a10, 0x7a2210, 0x2e1c16, 0x1c1a19],
+  smoke: { black: 0x1f1d1c, dark: 0x2e2c2a, mid: 0x55514c, trail: 0xd8d5cd, dust: 0xa8977c },
   /** The inside of a blown-up body, and a burnt surface. */
   flesh: { red: 0x9c1010, dark: 0x5e0606 },
+  /** Inside a building, seen through a hole: plaster walls and ceilings, floors, broken concrete. */
+  interior: { plaster: 0xd8d3c8, floor: 0x9a8670, concrete: 0x8e8b84 },
   burnt: { scorch: 0x24211e, rim: 0x3a342e, hollow: 0x0d0e10, side: 0x1b1917 },
 } as const;

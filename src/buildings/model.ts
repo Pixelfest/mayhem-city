@@ -150,6 +150,8 @@ export interface BuildingParts {
   panes: Pane[];
   /** The corners of a pitched roof, for its collider; null for a flat one. */
   roof: THREE.Vector3[] | null;
+  /** A pitched roof's faces and gable ends (corners in order, and which way is out), so they can be broken up. */
+  roofFaces: { points: THREE.Vector3[]; out: THREE.Vector3; gable: boolean }[];
 }
 
 /** Colliders: each convex part of the footprint, from the ground to this height. */
@@ -273,7 +275,7 @@ function flat(m: Mesher, outline: Point[], hole: Point[] | null, y: number, colo
   for (const [i, j, k] of THREE.ShapeUtils.triangulateShape(shape, holes)) m.face([all[i], all[j], all[k]].map(([x, z]) => v3(x, y, z)), color, UP);
 }
 
-function pitchedRoof(plan: BuildingPlan, m: Mesher, ground: number, s: BuildingSettings): THREE.Vector3[] {
+function pitchedRoof(plan: BuildingPlan, m: Mesher, ground: number, s: BuildingSettings, faces: BuildingParts['roofFaces']): THREE.Vector3[] {
   const r = plan.rect!;
   const f = plan.frame;
   const over = s.roof.overhang;
@@ -298,6 +300,7 @@ function pitchedRoof(plan: BuildingPlan, m: Mesher, ground: number, s: BuildingS
   const quad = (q: THREE.Vector3[]) => {
     corners.push(...q);
     m.face(q, color, outward(q));
+    faces.push({ points: q, out: outward(q), gable: false });
   };
   quad([P(L0 - over, D0 - over, drop), P(L1 + over, D0 - over, drop), P(lc + ridge, mid, h + drop), P(lc - ridge, mid, h + drop)]);
   quad([P(L0 - over, D1 + over, drop), P(L1 + over, D1 + over, drop), P(lc + ridge, mid, h + drop), P(lc - ridge, mid, h + drop)]);
@@ -310,6 +313,7 @@ function pitchedRoof(plan: BuildingPlan, m: Mesher, ground: number, s: BuildingS
     for (const L of [L0, L1]) {
       const q = [P(L, D0, 0), P(L, D1, 0), P(L, mid, gh)];
       m.face(q, plan.colors.wall, outward(q));
+      faces.push({ points: q, out: outward(q), gable: true });
     }
   }
   // A chimney through the roof.
@@ -387,7 +391,7 @@ const positiveRing = (p: Point[]) => (signedArea(p) >= 0 ? p : p.slice().reverse
 
 /** All the triangles and panes of one building, standing on ground height `ground`. */
 export function buildBuilding(plan: BuildingPlan, s: BuildingSettings, ground: number): BuildingParts {
-  const parts: BuildingParts = { base: new Mesher(), detail: new Mesher(), panes: [], roof: null };
+  const parts: BuildingParts = { base: new Mesher(), detail: new Mesher(), panes: [], roof: null, roofFaces: [] };
   const rng = new Rng(plan.seed);
   const { outline, hole, sides } = plan.footprint;
   const curtainWall = s.types[plan.type].facade === 'curtain';
@@ -406,7 +410,7 @@ export function buildBuilding(plan: BuildingPlan, s: BuildingSettings, ground: n
   if (plan.roof === 'flat') flatRoof(plan, parts.base, ground, s, rng.fork('roof'));
   else {
     flat(parts.base, outline, null, ground + plan.height, plan.colors.trim);
-    parts.roof = pitchedRoof(plan, parts.base, ground, s);
+    parts.roof = pitchedRoof(plan, parts.base, ground, s, parts.roofFaces);
   }
   return parts;
 }

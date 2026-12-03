@@ -71,6 +71,10 @@ export interface MayhemTestApi {
   town(): Game['roads']['town'];
   /** Every building: id, lot, type, zone, shape, storeys, height, roof, door, outline, panes, broken. */
   buildings(): ReturnType<Game['buildings']['list']>;
+  /** A building that was hit: its parts, how many stand, whether it came down, and per storey whether it gave way and how much of its walls is left. Null while whole. */
+  wreck(id: string): ReturnType<Game['buildings']['wreckOf']>;
+  /** Buildings the worker had broken up before they were hit, and those broken up on the spot. Depends on timing: kept out of the snapshot. */
+  fractureStats(): { ready: number; late: number };
   /** The middle of one glass pane of a building and the way it faces (to aim at it). */
   pane(building: string, index: number): { x: number; y: number; z: number; facing: number };
   /** What stands on every lot: use, zone, what fills the rest, how many plants. */
@@ -221,6 +225,8 @@ export function createTestApi(game: Game): MayhemTestApi {
     drawing: () => ({ ...game.people.batches.counts(), drawCalls: game.renderer.gl.info.render.calls, triangles: game.renderer.gl.info.render.triangles }),
     town: () => game.roads.town,
     buildings: () => game.buildings.list(),
+    wreck: (id) => game.buildings.wreckOf(id),
+    fractureStats: () => game.buildings.fractureStats(),
     pane: (building, index) => game.buildings.pane(building, index),
     lots: () => game.buildings.lots.map((l) => ({ lot: l.lot, zone: l.zone, use: l.use, rest: l.rest, building: l.building?.id ?? null, plants: l.plants.length })),
     render: () => game.render(),

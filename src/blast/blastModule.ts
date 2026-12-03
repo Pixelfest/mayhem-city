@@ -12,6 +12,7 @@ import type { PeopleModule, Person } from '../people/people';
 import { peopleSettings, type PeopleSettings } from '../people/settings';
 import type { PlayerModule } from '../player/player';
 import type { PistolModule } from '../weapon/pistol';
+import { Fireball } from './fireball';
 import { Particles } from './particles';
 import { Scatter } from './scatter';
 import { blastSettings, type BlastSettings } from './settings';
@@ -21,6 +22,7 @@ const MAX_REMAINS = 30000;
 const MAX_RUBBLE = 5000;
 const MAX_GLOW = 3000;
 const MAX_SOFT = 9000;
+const MAX_BALLS = 600;
 const MAX_SCORCH = 250;
 /** People this much further than the widest radius are looked at too: they move meanwhile. */
 const SPARE = 1;
@@ -62,6 +64,7 @@ export class BlastModule implements GameModule {
   private world!: World;
   private glow!: Particles;
   private soft!: Particles;
+  private fireball!: Fireball;
   private remains!: Scatter;
   private rubble!: Scatter;
   private scorch!: THREE.InstancedMesh;
@@ -69,11 +72,14 @@ export class BlastModule implements GameModule {
   private maxScorches = 60;
   private light!: THREE.PointLight;
   private flash = Infinity;
+  private flashFrom = new THREE.Vector3();
   private waves: Wave[] = [];
   private shakes: Shake[] = [];
   /** Who rubble now in the air may fly into. */
   private bystanders: { people: Person[]; from: THREE.Vector3 } = { people: [], from: new THREE.Vector3() };
   private explosions = 0;
+  /** People crushed by parts of buildings. */
+  private crushed = 0;
   private obliterated = 0;
 
   constructor(
@@ -95,6 +101,7 @@ export class BlastModule implements GameModule {
     const soft = new THREE.MeshStandardMaterial({ color: 0xffffff, flatShading: true, roughness: 1 });
     this.glow = new Particles(this.group, 'blast-fire', glow, MAX_GLOW);
     this.soft = new Particles(this.group, 'blast-smoke', soft, MAX_SOFT);
+    this.fireball = new Fireball(this.group, this.settings.fireball, world.rng.fork('fireball'), { fire: (p) => this.glow.emit(p), smoke: (p) => this.soft.emit(p) }, MAX_BALLS);
 
     // A chunk of a person: one face the colour they showed, the other three red and dark red.
     const corners = [
@@ -140,6 +147,8 @@ export class BlastModule implements GameModule {
     this.light = new THREE.PointLight(color, 0, distance);
     this.group.add(this.scorch, this.light);
     world.scene.add(this.group);
+    this.buildings.onImpact = (at, size, speed) => this.landings.push({ at: at.clone(), size, speed });
+    this.buildings.onPartGone = (at, radius) => this.pistol.clearMarks(at, radius);
   }
 
   applyDetail(detail: DetailSettings): void {
@@ -147,6 +156,7 @@ export class BlastModule implements GameModule {
     this.rubble.setLimit(detail.maxDebris);
     this.glow.setLimit(Math.min(MAX_GLOW, Math.ceil(detail.maxParticles / 4)));
     this.soft.setLimit(Math.min(MAX_SOFT, Math.ceil((detail.maxParticles * 3) / 4)));
+    this.fireball.setLimit(Math.min(MAX_BALLS, Math.ceil(detail.maxParticles / 10)));
     this.maxScorches = Math.min(MAX_SCORCH, detail.maxMarks);
     this.scorches = Math.min(this.scorches, this.maxScorches);
     this.scorch.count = Math.min(this.scorch.count, this.maxScorches);
@@ -183,11 +193,11 @@ export class BlastModule implements GameModule {
   /** What stands around: the wall that was hit (or one close by), the ground, the plants. */
   private damageSurroundings(point: THREE.Vector3, normal: THREE.Vector3, collider: number | null): void {
     const s = this.settings;
-    let hit = collider !== null && this.buildings.owns(collider) ? { collider, point, normal } : null;
+    void collider;
     const ground = this.groundUnder(point);
     const low = point.y - ground < 0.3;
-    if (!hit && low) hit = this.buildings.wallNear(this.world, point, s.hole.nearWall);
-    const blown = hit && this.buildings.blow(hit.collider, hit.point, hit.normal, s.hole, this.rng);
+    // Buildings in reach lose parts (buildings/wreck.ts): a wall hit, or one close to a hit on the ground.
+    const blown = this.buildings.damage({ point, normal, radius: s.hole.radius, power: s.hole.power });
     if (blown) this.wreck(blown);
     if (low && normal.y > 0.7) this.scorchGround(point.x, ground, point.z);
 
@@ -208,24 +218,89 @@ export class BlastModule implements GameModule {
     return this.people.casualties.groundAt(at.x, at.y, at.z);
   }
 
-  /** A hole was blown: its pieces come out, and old bullet marks go. */
-  private wreck({ spot, removed, wall }: Blown): void {
+  /** Parts were blown off: small rubble comes out with them, and old bullet marks go. */
+  private wreck({ centre, normal, radius, removed }: Blown): void {
     const s = this.settings.rubble;
-    this.pistol.clearMarks(spot.centre, spot.radius * 1.3);
+    this.pistol.clearMarks(centre, radius * 1.3);
     const total = removed.reduce((sum, r) => sum + r.area, 0);
-    const color = new THREE.Color(wall);
     for (let i = 0; i < s.perHole; i++) {
-      // From all over the hole, in the colours of what was there, by how much there was of each.
+      // From the parts that went, in their colours, by their size.
       let pick = this.rng.range(0, total);
-      const from = removed.find((r) => (pick -= r.area) <= 0);
-      const a = this.rng.range(0, Math.PI * 2);
-      const d = Math.sqrt(this.rng.next()) * spot.radius * 0.9;
-      const at = spot.centre.clone().addScaledVector(spot.u, Math.cos(a) * d).addScaledVector(spot.v, Math.sin(a) * d).addScaledVector(spot.normal, 0.2);
-      const velocity = spot.normal.clone().multiplyScalar(this.rng.range(...s.speed));
+      const from = removed.find((r) => (pick -= r.area) <= 0) ?? removed[0];
+      const at = from.point.clone().add(this.scattered(0.4)).addScaledVector(normal, 0.2);
+      const velocity = normal.clone().multiplyScalar(this.rng.range(...s.speed));
       velocity.add(this.scattered(1.5));
       velocity.y += this.rng.range(...s.lift);
       const size = this.rng.range(...s.size);
-      this.throwPiece(this.rubble, at, velocity, new THREE.Vector3(size, size * this.rng.range(0.4, 0.8), size * this.rng.range(0.6, 1)), (from?.color ?? color).clone());
+      this.throwPiece(this.rubble, at, velocity, new THREE.Vector3(size, size * this.rng.range(0.4, 0.8), size * this.rng.range(0.6, 1)), from.color.clone());
+    }
+  }
+
+  /**
+   * Building parts landed this step: dust where they hit hard, and who is under them is crushed
+   * (children only run; the player is never hurt). Looked at once per step, for all of them.
+   */
+  private landings: { at: THREE.Vector3; size: number; speed: number }[] = [];
+
+  private crush(): void {
+    const s = this.settings.collapse;
+    if (!this.landings.length) return;
+    const list = this.landings;
+    this.landings = [];
+    // Dust: the biggest few.
+    list.sort((a, b) => b.size * (b.speed + 1) - a.size * (a.speed + 1));
+    for (const l of list.slice(0, s.dustPerStep)) {
+      if (l.speed < s.dustFrom && l.size < s.dustSize) continue;
+      const ground = this.groundUnder(l.at);
+      for (let i = 0; i < s.dustPuffs; i++) {
+        const a = this.rng.range(0, Math.PI * 2);
+        const speed = this.rng.range(1, 3) * Math.min(3, 1 + l.size / 3);
+        this.soft.emit({
+          at: new THREE.Vector3(l.at.x, Math.min(l.at.y, ground + 1), l.at.z),
+          velocity: new THREE.Vector3(Math.cos(a) * speed, this.rng.range(0.3, 1.2), Math.sin(a) * speed),
+          drag: 0.8,
+          gravity: 0.2,
+          life: this.rng.range(...s.dustLife),
+          size: this.rng.range(...s.dustSize2) * Math.min(1.8, 0.6 + l.size / 3),
+          start: 0.2,
+          grow: 0.5,
+          color: s.dustColor,
+        });
+      }
+    }
+    // Crushed: anyone close under a part that lands fast enough.
+    const hard = list.filter((l) => l.speed >= s.crushSpeed || l.size > s.crushSize);
+    if (!hard.length) return;
+    const cell = 4;
+    const grid = new Map<string, typeof hard>();
+    for (const l of hard) {
+      const key = `${Math.floor(l.at.x / cell)},${Math.floor(l.at.z / cell)}`;
+      (grid.get(key) ?? grid.set(key, []).get(key)!).push(l);
+    }
+    for (const person of this.people.people) {
+      if (person.away || person.gone) continue;
+      const { position } = person.mesh;
+      const cx = Math.floor(position.x / cell);
+      const cz = Math.floor(position.z / cell);
+      let hit: (typeof hard)[number] | null = null;
+      for (let x = cx - 1; x <= cx + 1 && !hit; x++)
+        for (let z = cz - 1; z <= cz + 1 && !hit; z++)
+          for (const l of grid.get(`${x},${z}`) ?? []) {
+            const reach = Math.max(0.6, l.size * 0.6);
+            if (Math.hypot(l.at.x - position.x, l.at.z - position.z) < reach && l.at.y < position.y + person.look.height + reach) {
+              hit = l;
+              break;
+            }
+          }
+      if (!hit) continue;
+      const action = this.people.casualties.all.get(person)?.action;
+      if (action === 'dead' || action === 'die') continue;
+      if (!canBeWounded(person.kind)) {
+        this.people.casualties.panic(person, hit.at, this.rng.range(-Math.PI, Math.PI), this.settings.people);
+        continue;
+      }
+      this.crushed++;
+      this.people.strike(person, 'head', new THREE.Vector3(position.x, position.y + person.look.height, position.z), new THREE.Vector3(0, -1, 0), hit.at, this.settings.people.blood.rubble);
     }
   }
 
@@ -344,64 +419,39 @@ export class BlastModule implements GameModule {
     }
   }
 
-  /** Fire, sparks, smoke, the ring of dust, the flash and the shake. */
+  /** The fireball and its smoke, sparks, the ring of dust, the flash and the shake. */
   private effects(point: THREE.Vector3, normal: THREE.Vector3): void {
     const s = this.settings;
-    const { fireball: f, smoke, dust } = s;
-    const centre = point.clone().addScaledVector(normal, f.width * 0.2);
-    for (let i = 0; i < f.puffs; i++) {
-      // White-hot in the middle, redder further out.
-      const t = i / f.puffs;
-      const way = this.scattered(1).normalize();
-      if (way.dot(normal) < 0) way.reflect(normal);
-      const at = centre.clone().addScaledVector(way, t * f.width * 0.3);
-      this.glow.emit({
-        at,
-        velocity: way.clone().multiplyScalar(this.rng.range(1, 4) * t + 0.5).add(new THREE.Vector3(0, this.rng.range(0.5, 2), 0)),
-        drag: 3,
-        life: f.time * this.rng.range(0.6, 1),
-        size: f.width * (0.55 - 0.3 * t) * this.rng.range(0.8, 1.2),
-        color: f.colors[Math.min(f.colors.length - 1, Math.floor(t * f.colors.length))],
-        grow: 0.25,
-      });
-    }
-    for (let i = 0; i < f.sparks; i++) {
-      const way = this.scattered(1).normalize();
-      if (way.dot(normal) < 0) way.reflect(normal);
-      this.glow.emit({ at: centre.clone(), velocity: way.multiplyScalar(this.rng.range(...f.sparkSpeed)), gravity: -9.81, drag: 1, life: this.rng.range(...f.sparkLife), size: this.rng.range(...f.sparkSize), color: f.colors[1], grow: 0.05 });
-    }
-    for (let i = 0; i < smoke.puffs; i++) {
-      const life = this.rng.range(...smoke.life);
-      const delay = this.rng.range(...smoke.delay);
-      const rise = this.rng.range(...smoke.height);
-      const at = centre.clone().add(this.scattered(1.4));
-      at.y = Math.max(point.y + 0.2, at.y);
-      this.soft.emit({
-        at,
-        // Slows as it rises, and arrives where it ends at the end of its life.
-        velocity: new THREE.Vector3(this.rng.range(-0.5, 0.5), Math.max(0, rise - (at.y - point.y)) / life, this.rng.range(-0.5, 0.5)),
-        life,
-        delay,
-        size: this.rng.range(...smoke.size),
-        color: this.rng.pick(smoke.colors),
-        grow: 0.15,
-      });
-    }
+    const { sparks, dust } = s;
+    // A little out of what was hit.
+    const centre = point.clone().addScaledVector(normal, 0.3);
     const ground = this.groundUnder(point);
-    if (point.y - ground < 3)
+    this.fireball.burst(centre, normal, ground);
+    for (let i = 0; i < sparks.count; i++) {
+      const way = this.scattered(1).normalize();
+      if (way.dot(normal) < 0) way.reflect(normal);
+      this.glow.emit({ at: centre.clone(), velocity: way.multiplyScalar(this.rng.range(...sparks.speed)), gravity: -9.81, drag: 1, life: this.rng.range(...sparks.life), size: this.rng.range(...sparks.size), color: sparks.color, grow: 0.05 });
+    }
+    if (point.y - ground < dust.height)
       for (let i = 0; i < dust.puffs; i++) {
-        const a = ((i + this.rng.range(0, 1)) / dust.puffs) * Math.PI * 2;
-        const life = (dust.radius / s.wave) * 3;
+        const a = ((i + this.rng.range(-0.3, 0.3)) / dust.puffs) * Math.PI * 2;
+        const life = this.rng.range(...dust.life);
+        // Rolls out fast and brakes, so it comes to rest about `radius` out.
+        const speed = this.rng.range(0.8, 1.3) * s.wave;
         this.soft.emit({
-          at: new THREE.Vector3(point.x, ground + 0.15, point.z),
-          velocity: new THREE.Vector3(Math.cos(a), 0.03, Math.sin(a)).multiplyScalar(s.wave),
-          drag: s.wave / dust.radius,
-          life: life * this.rng.range(0.8, 1.6),
+          at: new THREE.Vector3(point.x + Math.cos(a) * 0.5, ground + 0.3, point.z + Math.sin(a) * 0.5),
+          velocity: new THREE.Vector3(Math.cos(a) * speed, 0.4, Math.sin(a) * speed),
+          drag: speed / dust.radius,
+          life,
           size: this.rng.range(...dust.size),
+          start: 0.15,
+          grow: 0.5,
+          squash: dust.squash,
           color: dust.color,
         });
       }
-    this.light.position.copy(centre).addScaledVector(normal, 0.5);
+    this.flashFrom.copy(centre).addScaledVector(normal, 0.5);
+    this.light.position.copy(this.flashFrom);
     this.flash = 0;
     this.light.intensity = s.flash.intensity;
     const strength = 1 - this.player.position.distanceTo(point) / s.shake.range;
@@ -425,14 +475,20 @@ export class BlastModule implements GameModule {
     this.waves = this.waves.filter((w) => w.people.length || w.panes.length);
 
     this.hurtWithRubble();
+    this.crush();
     this.remains.update(dt);
     this.rubble.update(dt);
     this.glow.update(dt);
     this.soft.update(dt);
+    this.fireball.update(dt);
 
     if (this.flash < s.flash.time) {
+      // A bright spike, then the glow of the fire, fading as it rises.
+      const f = s.flash;
       this.flash += dt;
-      this.light.intensity = s.flash.intensity * Math.max(0, 1 - this.flash / s.flash.time) ** 2;
+      const glow = f.glow * Math.max(0, 1 - this.flash / f.time);
+      this.light.intensity = this.flash < f.time ? f.intensity * ((1 - f.glow) * Math.exp(-this.flash / f.spike) + glow) : 0;
+      this.light.position.copy(this.flashFrom).y += f.rise * Math.min(1, this.flash / f.time);
     }
     for (const shake of this.shakes) shake.age += dt;
     this.shakes = this.shakes.filter((x) => x.age < s.shake.time);
@@ -480,11 +536,12 @@ export class BlastModule implements GameModule {
       explosions: this.explosions,
       /** People blown to pieces. */
       obliterated: this.obliterated,
+      crushed: this.crushed,
       chunks: this.remains.count,
       rubble: this.rubble.count,
       /** Pieces still in the air. */
       flying: this.remains.flying.size + this.rubble.flying.size,
-      particles: this.glow.count + this.soft.count,
+      particles: this.glow.count + this.soft.count + this.fireball.count,
       scorches: this.scorch.count,
       waves: this.waves.length,
       shaking: this.shakes.length > 0,
@@ -496,6 +553,7 @@ export class BlastModule implements GameModule {
     world.scene.remove(this.group);
     this.glow.dispose();
     this.soft.dispose();
+    this.fireball.dispose();
     this.remains.dispose();
     this.rubble.dispose();
     this.scorch.geometry.dispose();

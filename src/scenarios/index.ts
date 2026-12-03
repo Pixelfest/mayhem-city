@@ -47,7 +47,7 @@ export const SCENARIOS: Scenario[] = [
     id: 'rocket-range',
     title: 'Rocket range',
     description:
-      'First person with people around a marked spot 16 m ahead (ids at-0, at-2, at-4, at-7, at-9, at-13: metres from the spot; children child-2, child-7), buildings across the road behind them, and one person round the front corner of the middle building (id behind-corner). Press 2 for the rocket launcher, left click fires, 1 goes back to the pistol. Press T for slow motion.',
+      'First person with people around a marked spot 16 m ahead (ids at-0, at-2, at-4, at-7, at-9, at-13: metres from the spot; children child-2, child-7), buildings across the road behind them, and one person round the front corner of the middle building (id behind-corner). Press 2 for the rocket launcher, left click fires, 1 goes back to the pistol. Buildings break into parts where hit: two rockets at the ground floor of the block across the road bring its front down, one more at its side brings it all down. Press T for slow motion.',
     city: 'rocket-range',
     view: 'fps',
     setup: (game) => {

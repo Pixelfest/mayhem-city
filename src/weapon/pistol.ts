@@ -242,7 +242,7 @@ export class PistolModule implements GameModule {
     if (person) return this.people.shoot(person, direction, from);
     if (target === 'wall' && !resolved) return;
     // Glass breaks (the building module does that); it keeps no mark.
-    if (resolved?.part === 'glass' || resolved?.part === 'hole') return;
+    if (resolved?.part === 'glass') return;
     this.puff(point, normal, this.dustMaterial);
     this.mark(point, normal);
   }

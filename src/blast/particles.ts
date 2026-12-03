@@ -16,6 +16,9 @@ export interface Puff {
   /** Width at its widest (m), reached after this share of its life. */
   size: number;
   grow?: number;
+  /** Share of `size` it is born with (default 0.3), and its height against its width (default 1). */
+  start?: number;
+  squash?: number;
   color: number;
 }
 
@@ -77,7 +80,7 @@ export class Particles {
     // Each turned differently, without drawing on the random numbers.
     const turn = new THREE.Quaternion().setFromEuler(euler.set(this.turned * 2.4, this.turned * 3.7, this.turned * 1.9));
     this.turned++;
-    this.live.push({ gravity: 0, drag: 0, delay: 0, grow: 0.2, ...puff, age: -(puff.delay ?? 0), turn });
+    this.live.push({ gravity: 0, drag: 0, delay: 0, grow: 0.2, start: 0.3, squash: 1, ...puff, age: -(puff.delay ?? 0), turn });
   }
 
   update(dt: number): void {
@@ -90,8 +93,10 @@ export class Particles {
       if (p.drag) p.velocity.multiplyScalar(Math.max(0, 1 - p.drag * dt));
       p.at.addScaledVector(p.velocity, dt);
       const t = p.age / p.life;
-      const size = p.size * (t < p.grow ? 0.3 + (0.7 * t) / p.grow : (1 - t) / (1 - p.grow));
-      this.mesh.setMatrixAt(n, matrix.compose(p.at, p.turn, scale.setScalar(size)));
+      // Swells (eased) to its widest, then shrinks to nothing.
+      const swell = 1 - (1 - Math.min(1, t / p.grow)) ** 2;
+      const size = p.size * (t < p.grow ? p.start + (1 - p.start) * swell : (1 - t) / (1 - p.grow));
+      this.mesh.setMatrixAt(n, matrix.compose(p.at, p.turn, scale.set(size, size * p.squash, size)));
       this.mesh.setColorAt(n, colour.set(p.color));
       n++;
     }

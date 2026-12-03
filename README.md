@@ -18,6 +18,8 @@ URL options: `?scenario=empty&seed=7&detail=low&view=fps&projection=ortho&paused
 **People:** towns with buildings have people walking about: along the sidewalks, across zebra
 crossings (now and then mid-block), standing still, in at front doors and out of others; children
 only with an adult. `&people=4` is the number per lot (1 to 10, default 4, `0` for none).
+`&parts=2` breaks buildings into twice as many (smaller) parts when they are hit (0.25 to 4,
+default 1; see [Damage to buildings](docs/buildings.md#damage-to-buildings)).
 
 **A new city:** the scenario picker's "New city" form takes a seed, a number of lots (20–400) and
 the number of people per lot, and opens a generated town with buildings, in first person ("Walk around") or from above. It
@@ -25,7 +27,7 @@ opens `?scenario=town-buildings&seed=<seed>&lots=<lots>&people=<n>&view=fps`, wh
 
 **Scenario picker:** `http://localhost:5173/scenarios.html` (also the "Scenarios" link in the
 game). Scenarios: `empty`, `shooting-range`, `rocket-range` (people at set distances from a marked spot,
-and buildings to blow holes in), `wounds`, `deaths`, `man-styles`, `woman-styles`, `neutral-styles`, `boy-styles`,
+and buildings to break up and bring down), `wounds`, `deaths`, `man-styles`, `woman-styles`, `neutral-styles`, `boy-styles`,
 `girl-styles`, `child-styles`, `hair-and-hats`, `town-voronoi` (a generated old town with streets
 and about 100 lots, no buildings; `&seed=2` gives another), `town-buildings` (a town of about 200
 lots with buildings, gardens, car parks, street trees and people; `&seed=`, `&lots=`, `&people=`),

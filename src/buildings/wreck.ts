@@ -1,0 +1,259 @@
+/**
+ * A building that has been hit: it is drawn as its parts (fracture.ts), one mesh per storey, and
+ * keeps which parts still stand and which are cracked. The rules for what gives way (all numbers in
+ * `settings.damage`):
+ *
+ * - **Sides:** where one side of a storey has lost its walls down to `storeyFails` (cracked parts
+ *   count `crackedHolds`), that side gives way: what is left of its walls there, and the floor above it up to
+ *   `sideReach` m in, crumble. What it held up then falls by the support rule: part of the building
+ *   comes down.
+ * - **Storeys:** a storey with two sides gone, or with all its walls down to `storeyFails`, gives
+ *   way altogether: its walls and its ceiling crumble. The ground floor leaves a jagged stump.
+ * - **The whole building:** with less than `standingLeast` of its parts standing, the ground floor
+ *   gives way, and everything above comes down.
+ * - **Support:** a part stands when it hangs together with the ground through standing parts, and
+ *   its cheapest way down (sideways metres only) is at most `span` longer than when the building was
+ *   whole. What fails falls as connected sections.
+ * - **Crushing:** a section that drops `crushDrop` m onto a storey and weighs at least `crushShare`
+ *   of it crushes that storey too and falls on: a building pancakes down.
+ *
+ * Colliders and the pieces that fly are the module's (buildingsModule.ts, debris.ts).
+ */
+import * as THREE from 'three';
+import { WALL, supportCost, type DamageSettings, type Fractured } from './fracture';
+import type { BuildingPlan } from './plan';
+
+export class Wreck {
+  readonly standing: boolean[];
+  readonly cracked: Uint8Array;
+  /** Collider handle per part, -1 when it has none (any more). */
+  readonly colliders: Float64Array;
+  /** Per storey: gave way; and per storey and side. */
+  readonly failed: boolean[];
+  readonly sideFailed: boolean[][];
+  /** Seconds to the next look at what still stands; Infinity when all is quiet. */
+  next = Infinity;
+  /** All of it came down. */
+  down = false;
+  /** Where it was last hit: sections lean towards it. */
+  last: THREE.Vector3 | null = null;
+  private readonly meshes: THREE.Mesh[] = [];
+  private readonly dirty = new Set<number>();
+  private readonly grid = new Map<string, number[]>();
+  private readonly storeyArea: number[];
+  private readonly storeys: number;
+
+  constructor(
+    readonly plan: BuildingPlan,
+    readonly f: Fractured,
+    private readonly group: THREE.Group,
+    material: THREE.Material,
+    private readonly s: DamageSettings,
+  ) {
+    const n = f.parts.length;
+    this.standing = new Array(n).fill(true);
+    this.cracked = new Uint8Array(n);
+    this.colliders = new Float64Array(n).fill(-1);
+    this.storeys = f.levels.length - 1;
+    this.failed = new Array(this.storeys).fill(false);
+    this.sideFailed = f.sideArea.map((sides) => sides.map(() => false));
+    this.storeyArea = new Array(this.storeys).fill(0);
+    f.parts.forEach((p, i) => {
+      this.storeyArea[p.storey] += p.area;
+      const b = p.box;
+      for (let x = Math.floor(b[0]); x <= Math.floor(b[3]); x++)
+        for (let z = Math.floor(b[2]); z <= Math.floor(b[5]); z++) {
+          const key = `${x},${z}`;
+          const list = this.grid.get(key);
+          if (list) list.push(i);
+          else this.grid.set(key, [i]);
+        }
+    });
+    for (let k = 0; k < this.storeys; k++) {
+      const mesh = new THREE.Mesh(new THREE.BufferGeometry(), material);
+      mesh.name = `wreck-${plan.id}-${k}`;
+      mesh.castShadow = mesh.receiveShadow = true;
+      this.meshes.push(mesh);
+      group.add(mesh);
+      this.dirty.add(k);
+    }
+    this.redraw();
+  }
+
+  get standingCount(): number {
+    return this.standing.reduce((s, x) => s + (x ? 1 : 0), 0);
+  }
+
+  /** It no longer stands (the module takes its collider and sends it flying). */
+  take(i: number): void {
+    this.standing[i] = false;
+    this.dirty.add(this.f.parts[i].storey);
+    this.next = Math.min(this.next, this.s.wave);
+  }
+
+  crack(i: number): void {
+    if (this.cracked[i]) return;
+    this.cracked[i] = 1;
+    this.next = Math.min(this.next, this.s.wave);
+  }
+
+  /** Redraw the storeys that changed. */
+  redraw(): void {
+    for (const k of this.dirty) {
+      let n = 0;
+      this.f.parts.forEach((p, i) => {
+        if (this.standing[i] && p.storey === k) n += p.position.length;
+      });
+      const position = new Float32Array(n);
+      const color = new Float32Array(n);
+      let at = 0;
+      this.f.parts.forEach((p, i) => {
+        if (!this.standing[i] || p.storey !== k) return;
+        position.set(p.position, at);
+        color.set(p.color, at);
+        at += p.position.length;
+      });
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(position, 3));
+      geo.setAttribute('color', new THREE.BufferAttribute(color, 3));
+      geo.computeBoundingSphere();
+      this.meshes[k].geometry.dispose();
+      this.meshes[k].geometry = geo;
+    }
+    this.dirty.clear();
+  }
+
+  /** The top of the highest standing part under (x, z) that is no higher than y. */
+  topBelow(x: number, z: number, y: number): { y: number; part: number } | null {
+    const list = this.grid.get(`${Math.floor(x)},${Math.floor(z)}`);
+    if (!list) return null;
+    let best: { y: number; part: number } | null = null;
+    for (const i of list) {
+      if (!this.standing[i]) continue;
+      const b = this.f.parts[i].box;
+      if (x < b[0] - 0.05 || x > b[3] + 0.05 || z < b[2] - 0.05 || z > b[5] + 0.05 || b[4] > y) continue;
+      if (!best || b[4] > best.y) best = { y: b[4], part: i };
+    }
+    return best;
+  }
+
+  /** What is left of a storey's outer walls, 0…1; cracked parts count `crackedHolds`. */
+  wallShare(k: number): number {
+    let left = 0;
+    this.f.parts.forEach((p, i) => {
+      if (p.kind === WALL && p.storey === k && this.standing[i]) left += this.cracked[i] ? p.area * this.s.crackedHolds : p.area;
+    });
+    return this.f.wallArea[k] > 0 ? left / this.f.wallArea[k] : 1;
+  }
+
+  /** What is left of one side of a storey's walls, 0…1; cracked parts count `crackedHolds`. */
+  sideShare(k: number, side: number): number {
+    let left = 0;
+    this.f.parts.forEach((p, i) => {
+      if (p.kind === WALL && p.storey === k && p.side === side && this.standing[i]) left += this.cracked[i] ? p.area * this.s.crackedHolds : p.area;
+    });
+    const whole = this.f.sideArea[k][side];
+    return whole > 0 ? left / whole : 1;
+  }
+
+  /**
+   * What gives way now, if anything (lowest storey first): a whole storey (`side` null) or one side
+   * of it. It is marked as failed.
+   */
+  failing(): { storey: number; side: number | null } | null {
+    const total = this.standingCount / this.standing.length;
+    if (!this.failed[0] && total < this.s.standingLeast) return { storey: this.fail(0), side: null };
+    for (let k = 0; k < this.storeys; k++) {
+      if (this.failed[k]) continue;
+      if (this.wallShare(k) < this.s.storeyFails || this.sideFailed[k].filter(Boolean).length >= 2) return { storey: this.fail(k), side: null };
+      for (let side = 0; side < this.sideFailed[k].length; side++) {
+        // Short sides (a corner cut off) do not count on their own.
+        if (this.sideFailed[k][side] || this.f.sideArea[k][side] < this.s.sideLeast) continue;
+        if (this.sideShare(k, side) < this.s.storeyFails) {
+          this.sideFailed[k][side] = true;
+          return { storey: k, side };
+        }
+      }
+    }
+    return null;
+  }
+
+  private fail(k: number): number {
+    this.failed[k] = true;
+    if (k === 0) this.down = true;
+    return k;
+  }
+
+  /**
+   * The standing parts of a storey that crumble when it gives way. The ground floor keeps a jagged
+   * stump: walls whose top is below a height that differs from part to part (no random numbers:
+   * from where each part is).
+   */
+  crumbling(k: number, side: number | null = null): number[] {
+    const out: number[] = [];
+    const { parts, ground, levels, sides } = this.f;
+    const along = side === null ? null : sides[side];
+    parts.forEach((p, i) => {
+      if (!this.standing[i] || p.storey !== k) return;
+      if (along) {
+        // One side: its walls, and the floor near it.
+        if (p.kind === WALL ? p.side !== side : toLine(p.centre[0], p.centre[2], along) > this.s.sideReach) return;
+      }
+      if (k === 0 && p.kind === WALL) {
+        const wobble = 0.5 + 0.5 * Math.sin(p.centre[0] * 1.7 + p.centre[2] * 2.3);
+        if (p.box[4] - ground < this.s.stump * levels[1] * wobble) return;
+      }
+      out.push(i);
+    });
+    return out;
+  }
+
+  /** Standing parts that are no longer held up, as connected sections. */
+  unsupported(): number[][] {
+    const { parts, touching, baseline } = this.f;
+    const cost = supportCost(parts, touching, this.standing);
+    const loose = new Set<number>();
+    parts.forEach((_, i) => {
+      if (this.standing[i] && !(cost[i] <= baseline[i] + this.s.span)) loose.add(i);
+    });
+    const groups: number[][] = [];
+    for (const start of loose) {
+      const group = [start];
+      loose.delete(start);
+      for (let k = 0; k < group.length; k++)
+        for (const j of touching[group[k]])
+          if (loose.has(j)) {
+            loose.delete(j);
+            group.push(j);
+          }
+      groups.push(group);
+    }
+    return groups;
+  }
+
+  /**
+   * A falling section landed on this part, having dropped `drop` m: does it crush the storey? Then
+   * that storey gives way (returned), else null.
+   */
+  crushed(part: number, drop: number, area: number): number | null {
+    const k = this.f.parts[part].storey;
+    if (this.failed[k] || drop < this.s.crushDrop || area < this.s.crushShare * this.storeyArea[k]) return null;
+    return this.fail(k);
+  }
+
+  dispose(): void {
+    for (const m of this.meshes) {
+      this.group.remove(m);
+      m.geometry.dispose();
+    }
+  }
+}
+
+/** How far (x, z) is from a side, measured on the ground. */
+function toLine(x: number, z: number, [a, b]: [[number, number], [number, number]]): number {
+  const dx = b[0] - a[0];
+  const dz = b[1] - a[1];
+  const l = dx * dx + dz * dz || 1;
+  const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / l));
+  return Math.hypot(x - a[0] - dx * t, z - a[1] - dz * t);
+}

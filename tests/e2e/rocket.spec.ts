@@ -73,7 +73,7 @@ test('what a blast does to people goes by the distance; children only run', asyn
   expect(errors).toEqual([]);
 });
 
-test('a rocket leaves the tube, explodes where you aim, and the next is loaded in 3 s', async ({ page }) => {
+test('a rocket leaves the tube, explodes where you aim, and the next is loaded in 2.2 s', async ({ page }) => {
   const errors = await boot(page);
   await page.keyboard.press('Digit2');
   expect((await snap(page)).weapon).toBe('launcher');
@@ -105,7 +105,7 @@ test('a rocket leaves the tube, explodes where you aim, and the next is loaded i
   expect(errors).toEqual([]);
 });
 
-test('a rocket tears a hole in a wall and shatters the windows around it; a second widens it', async ({ page }) => {
+test('a rocket breaks a building up and blows parts out of its wall; the next goes in through the hole', async ({ page }) => {
   const errors = await boot(page);
   const wall = await front(page);
   await page.evaluate(() => window.mc!.weapon('launcher'));
@@ -117,27 +117,73 @@ test('a rocket tears a hole in a wall and shatters the windows around it; a seco
   await wait(page, 0.6);
   const first = await snap(page);
   expect(first.blast.explosions).toBe(1);
-  expect(first.buildings.holes).toBe(1);
-  expect(first.buildings.broken).toBeGreaterThan(1);
+  const d = first.buildings.damage;
+  expect(d).toMatchObject({ hits: 1, wrecks: 1, down: 0 });
+  // Some parts gone, most still there.
+  expect(d.parts - d.standing).toBeGreaterThan(2);
+  expect(d.standing).toBeGreaterThan(d.parts * 0.9);
   expect(first.blast.rubble).toBeGreaterThanOrEqual(30);
+  // Its windows still shatter, those in the hole with the wall, the others by the shockwave.
+  expect(first.buildings.broken).toBeGreaterThan(1);
   await wait(page, 8);
+  expect((await snap(page)).buildings.damage.flying).toBe(0);
   await page.screenshot({ path: 'test-results/rocket-wall.png' });
   await page.evaluate(() => window.mc!.fire());
   await wait(page, 8);
-  const second = (await snap(page)).buildings;
-  expect(second.holes).toBe(2);
-  expect(second.widestHole).toBeGreaterThan(first.buildings.widestHole);
+  const second = (await snap(page)).buildings.damage;
+  expect(second.hits).toBe(2);
+  expect(second.standing).toBeLessThan(d.standing);
   await page.screenshot({ path: 'test-results/rocket-wall-twice.png' });
-  await page.evaluate(() => window.mc!.fire());
-  await wait(page, 8);
-  expect((await snap(page)).buildings.widestHole).toBeGreaterThan(second.widestHole);
+  expect(errors).toEqual([]);
+});
+
+test('a building gives way: first the side that lost its ground floor, then all of it', async ({ page }) => {
+  const errors = await boot(page);
+  const b = await page.evaluate(() => {
+    const b = window.mc!.buildings().find((x) => x.type === 'small-apartments')!;
+    const xs = b.outline.map(([x]) => x);
+    const zs = b.outline.map(([, z]) => z);
+    return { id: b.id, west: Math.min(...xs), east: Math.max(...xs), south: Math.max(...zs), middle: (Math.min(...zs) + Math.max(...zs)) / 2 };
+  });
+  const wreck = () => page.evaluate((id) => window.mc!.wreck(id)!, b.id);
+  await page.evaluate(([x, z]) => window.mc!.teleport(x, z, 0), [b.east + 10, b.south + 18]);
+  // One rocket at the ground floor: a hole, nothing comes down.
+  await page.evaluate(([x, z]) => window.mc!.blast(x, 1.5, z, [0, 0, 1]), [(b.west + b.east) / 2, b.south]);
+  await wait(page, 3);
+  const one = await wreck();
+  expect(one.standing).toBeGreaterThan(one.parts * 0.9);
+  // More along the same front: that side of the ground floor gives way, and what it held up falls.
+  let rockets = 1;
+  for (const share of [0.2, 0.8, 0.35, 0.65]) {
+    await page.evaluate(([x, z]) => window.mc!.blast(x, 1.5, z, [0, 0, 1]), [b.west + (b.east - b.west) * share, b.south]);
+    rockets++;
+    await wait(page, 6);
+    if ((await wreck()).standing < one.standing * 0.85) break;
+  }
+  expect(rockets).toBeGreaterThanOrEqual(2);
+  const front = await wreck();
+  expect(front.down).toBe(false);
+  expect(front.standing).toBeLessThan(one.standing * 0.85);
+  expect(front.standing).toBeGreaterThan(front.parts * 0.4);
+  await page.screenshot({ path: 'test-results/collapse-front.png' });
+  // Then a side: the ground floor goes, and the building comes down, leaving a stump.
+  await page.evaluate(([x, z]) => window.mc!.blast(x, 1.5, z, [1, 0, 0]), [b.east, b.middle]);
+  await wait(page, 10);
+  const down = await wreck();
+  expect(down.down).toBe(true);
+  expect(down.standing).toBeLessThan(down.parts * 0.1);
+  const s = (await snap(page)).buildings.damage;
+  expect(s).toMatchObject({ down: 1, flying: 0 });
+  expect(s.lying).toBeGreaterThan(down.parts * 0.8);
+  await page.screenshot({ path: 'test-results/collapse-down.png' });
   expect(errors).toEqual([]);
 });
 
 test('a wall shields from the blast, but not from the fright', async ({ page }) => {
   const errors = await boot(page);
   const wall = await front(page);
-  await page.evaluate(([x, z]) => window.mc!.blast(x, 0, z), [wall.west - 0.5, wall.z - 1.5]);
+  // Far enough from the wall not to break it (that would open the way), close enough to hurt.
+  await page.evaluate(([x, z]) => window.mc!.blast(x, 0, z), [wall.west - 2.2, wall.z - 1.5]);
   await wait(page, 1);
   expect(await person(page, 'behind-corner')).toMatchObject({ action: 'flee', condition: 'fine', lost: [] });
   expect(errors).toEqual([]);

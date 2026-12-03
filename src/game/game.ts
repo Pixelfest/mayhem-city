@@ -46,6 +46,8 @@ export interface GameOptions {
   lots?: number;
   /** Overrides how many walkers there are per lot (`settings.people.perLot`; 0 for none). */
   perLot?: number;
+  /** Overrides how finely buildings break (`settings.buildings.damage.detail`: 1 normal, 2 twice the parts). */
+  parts?: number;
 }
 
 /** Ties the world to the page: rendering, cameras, input, HUD and the frame loop. */
@@ -95,6 +97,10 @@ export class Game {
     if (o.lots !== undefined && city.town) city.town = { ...city.town, lots: o.lots };
     if (scenario.prepare) city = scenario.prepare(city, o.seed ?? city.seed);
     if (o.perLot !== undefined) city = { ...city, settings: { ...city.settings, people: { ...(city.settings?.people as object), perLot: o.perLot } } };
+    if (o.parts !== undefined) {
+      const buildings = (city.settings?.buildings ?? {}) as { damage?: object };
+      city = { ...city, settings: { ...city.settings, buildings: { ...buildings, damage: { ...buildings.damage, detail: o.parts } } } };
+    }
     const world = await World.create(city, o.seed ?? city.seed);
     const ground = await world.add(new GroundModule());
     const roads = await world.add(new RoadsModule());
@@ -116,7 +122,7 @@ export class Game {
     // After everything it blows up.
     const blast = await world.add(new BlastModule(people, player, buildings, foliage, gore, pistol));
     blast.applyDetail(DETAIL[o.detail]);
-    const launcher = await world.add(new LauncherModule(player, people, blast));
+    const launcher = await world.add(new LauncherModule(player, people, blast, buildings));
     pistol.applyDetail(DETAIL[o.detail]);
     people.applyDetail(DETAIL[o.detail]);
     gore.applyDetail(DETAIL[o.detail]);
@@ -266,6 +272,7 @@ export class Game {
 
   selectWeapon(weapon: Weapon): void {
     this.weapon = weapon;
+    this.launcher.held = weapon === 'launcher';
     this.render();
   }
 

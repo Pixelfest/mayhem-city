@@ -6,7 +6,11 @@ An RPG-7, first person only; **2** takes it, **1** the pistol, the wheel the oth
 `weapon/launcher.ts` is the simulation (one rocket in the tube, the rockets in the air),
 `weapon/launcherModel.ts` and `game/viewModel.ts` only draw. Numbers: `weapon/settings.ts`.
 
-- It loads itself after each shot (3 s); rockets are unlimited. A pull while loading is lost.
+- It loads itself after each shot (2.2 s); rockets are unlimited. A pull while loading is lost.
+- Loading (`poseLauncher` in `game/viewModel.ts`, phases in `LOAD`): the right hand turns the
+  launcher about its grip, muzzle left and a little down, so the left hand can reach the mouth;
+  the left hand drops out of sight, comes up with a rocket lined up in front of the mouth, pushes it
+  in and goes back to its grip; then the launcher turns back. Every move is eased.
 - A rocket leaves at 115 m/s and speeds up to 295 m/s, flies straight (no drop) to what the
   crosshair is on, and explodes on the first thing in its way: a person, a wall, a roof, the ground,
   the edge of the field. One that meets nothing is gone after 3 s. Children are not hit: it goes by
@@ -18,9 +22,21 @@ An RPG-7, first person only; **2** takes it, **1** the pistol, the wheel the oth
 
 `blast/blastModule.ts`, numbers in `blast/settings.ts` (`settings.blast` in a city file).
 
-At once: the hole in the building that was hit, or in a wall within 1.5 m of a hit on the ground
-([holes](buildings.md)); a scorch on the ground; bushes within 3 m blown away; leaves off trees
-within 5 m; fire, sparks, smoke rising 10–20 m, a ring of dust, a flash and the camera shake.
+At once: parts blown off any building within reach (radius 1.6 m, so also a wall right next to a
+hit on the ground; [damage to buildings](buildings.md#damage-to-buildings)), with 30 bits of rubble
+in their colours; a scorch on the ground; bushes within 3 m blown away; leaves off trees
+within 5 m; the fireball, sparks, a ring of dust, a flash and the camera shake.
+
+**The fireball** (`blast/fireball.ts`, `fireball` in the settings): 44 unlit balls of 80 faces
+burst out of the surface that was hit (folded to its open side, leaning up), about a third slower,
+bigger and hotter in the middle. They brake hard, swell, then climb and roll up, and each cools
+along `PALETTE.heat` from white-hot through yellow, orange and red to soot, with a flicker. A
+burnt-out ball goes on as a puff of black smoke two to three times its size that keeps rising
+(buoyancy against drag) for 9–15 s. Eight burning bits fly out on arcs with a flame and a grey
+trail of smoke, and spark where they land. From the spot a column of smoke rises for 1.2 s, thick
+at first. The ring of dust is flat puffs that roll out about 7 m and settle. The flash is a bright
+spike (0.18 s) plus the fire's glow fading over 1.6 s as it rises. Ported from the userscript
+rocket launcher, in metres; its smoke was see-through, here nothing is, so a puff shrinks away.
 
 Then a shockwave travels out at 25 m/s (slow on purpose, so you see it ripple) and reaches:
 
@@ -52,8 +68,9 @@ already lying there are affected the same way. The player is never hurt.
 - Limits per detail level (low / medium / high / ultra): `maxRemains` 2,000 / 8,000 / 16,000 /
   30,000 chunks, `maxLimbs` 80 / 300 / 600 / 1,200, `maxDebris` 300 / 800 / 2,000 / 5,000 rubble,
   `maxMarks` scorches.
-- Fire and smoke are `blast/particles.ts`: nothing is transparent, a puff swells and shrinks away.
-  Capped by `maxParticles`. The flash is one light that is always in the scene (adding one later
+- Fire and smoke are `blast/particles.ts`: nothing is transparent, a puff swells and shrinks away
+  (it can start at a share of its size, and be flattened). Capped by `maxParticles`: a quarter
+  for fire, three quarters for smoke, a tenth for fireball balls. The flash is one light that is always in the scene (adding one later
   would rebuild every shader).
 
 ## Speed
@@ -69,7 +86,7 @@ for the graphics card:
 
 ## Not built
 
-Sound, holes you can pass through, collapsing buildings, felling trees.
+Sound, felling trees.
 
 ## Tests
 

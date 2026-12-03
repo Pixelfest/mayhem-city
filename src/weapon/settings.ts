@@ -7,13 +7,15 @@ import { PALETTE as P } from '../world/palette';
 
 export const LAUNCHER_SETTINGS = {
   /** Seconds to load the next rocket. */
-  reload: 3,
+  reload: 2.2,
   /** The rocket leaves at this speed (m/s), and its motor takes it to `top`. */
   speed: 115,
   top: 295,
   acceleration: 700,
   /** How far the crosshair looks for something to aim at (m). */
   aimRange: 1000,
+  /** While held, how often (s) it looks at what you aim at, to break a building up ahead of a hit. */
+  aimCheck: 0.25,
   /** Seconds after which a rocket that hit nothing is gone. */
   life: 3,
   /** The smoke trail: a puff every so many metres, its size (m), seconds and rise (m/s). */

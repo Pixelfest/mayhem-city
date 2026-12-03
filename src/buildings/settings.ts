@@ -191,6 +191,77 @@ export const BUILDING_SETTINGS = {
   core: P.glass.frame,
   /** Side of the square chunks building shells are merged into (m). */
   chunk: 100,
+
+  /**
+   * Damage and collapse (buildings/fracture.ts, support.ts, wreck.ts). A building hit for the first
+   * time is broken up into irregular parts: its walls and floors are cut by a Voronoi pattern, and
+   * the parts together are the building. Numbers in m unless said otherwise.
+   */
+  damage: {
+    /** How wide a part is; `detail` makes more (×detail) and smaller parts. */
+    partSize: 1.7,
+    detail: 1,
+    /** Floor parts are this much wider than wall parts. */
+    slabFactor: 1.5,
+    /** A building is never cut into more than this many parts (× detail): big ones get bigger parts. */
+    maxParts: 1400,
+    /** How far a seed may stray from its grid point, as a share of the part size. */
+    jitter: 0.45,
+    /** Thickness of outer walls and of floors. */
+    wall: 0.3,
+    slab: 0.3,
+    /** Thickness of a pitched roof (it has wood under it, seen from inside). */
+    roofThickness: 0.2,
+    /** Glass shards of a pane that goes with its part, as a share of a shot pane's. */
+    paneShards: 0.25,
+    /** At most this many such panes shatter per step; the others go without shards. */
+    panesPerStep: 6,
+    /** Parts out to this many times a hit's radius crack; a cracked part holds up this share of what it did. */
+    crack: 1.8,
+    crackedHolds: 0.75,
+    /** How high a pitched roof may reach over the walls, for what a hit can reach. */
+    ridge: 8,
+    colors: { plaster: P.interior.plaster, floor: P.interior.floor, concrete: P.interior.concrete },
+    /**
+     * Support: a part stands when it hangs together with the ground through standing parts, and
+     * its cheapest way down (counting only sideways metres) is at most `span` longer than when the
+     * building was whole. A part that fails takes what it alone held up with it.
+     */
+    span: 4,
+    /**
+     * One side of a storey whose walls are down to this share (cracked parts count `crackedHolds`) gives way,
+     * with the floor above it up to `sideReach` in; two sides, or all walls down to it: the storey.
+     * Sides shorter than `sideLeast` m² of wall per storey do not count on their own.
+     */
+    storeyFails: 0.45,
+    sideReach: 4,
+    sideLeast: 12,
+    /** With less than this share of its parts standing, the whole building comes down. */
+    standingLeast: 0.3,
+    /** Seconds between one check of what still stands and the next, while things give way. */
+    wave: 0.15,
+    /** A falling section that drops this far onto a floor breaks the storey under it. */
+    crushDrop: 1.5,
+    /** ...when it weighs at least this share of that storey (by area of parts). */
+    crushShare: 0.35,
+    /** How hard a falling section leans away from what last held it (rad/s²), at most (rad). */
+    lean: 0.6,
+    leanMost: 0.5,
+    /** The ground floor walls that stay as a jagged stump when a building comes down (share of their height, at most). */
+    stump: 0.6,
+    /** Parts that crumble when a storey gives way: speed outwards and upwards (m/s). */
+    crumble: [0.5, 2.5] as [number, number],
+    /** Landing: below this speed (m/s) a part lies still; above it bounces once, keeping this share. */
+    rest: 2.5,
+    bounce: 0.3,
+    /** A part that comes to rest lies on its broad face, tilted at most this much (rad). */
+    tilt: 0.3,
+    /** Most parts in the air at once; any more land straight away. */
+    maxFlying: 700,
+    /** Size (m) of the cells of the heap that parts pile up on, and how much (m) one part raises it. */
+    pileCell: 1,
+    layer: 0.22,
+  },
 };
 
 export type BuildingSettings = typeof BUILDING_SETTINGS;

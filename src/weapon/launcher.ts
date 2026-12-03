@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { BlastModule } from '../blast/blastModule';
+import type { BuildingsModule } from '../buildings/buildingsModule';
 import { round } from '../core/math';
 import type { GameModule } from '../core/module';
 import type { Rng } from '../core/rng';
@@ -70,6 +71,9 @@ export class LauncherModule implements GameModule {
   sinceShot = Infinity;
   /** Seconds left of loading; 0 when a rocket is in the tube. */
   reloadLeft = 0;
+  /** In your hands: the building you aim at is broken up ahead of time, off the page's thread. */
+  held = false;
+  private sinceAimCheck = 0;
   private triggerPulled = false;
   private readonly rockets: Rocket[] = [];
   private readonly group = new THREE.Group();
@@ -80,6 +84,7 @@ export class LauncherModule implements GameModule {
     private readonly player: PlayerModule,
     private readonly people: PeopleModule,
     private readonly blast: BlastModule,
+    private readonly buildings: BuildingsModule,
   ) {}
 
   init(world: World): void {
@@ -112,6 +117,14 @@ export class LauncherModule implements GameModule {
       this.group.remove(this.rockets[i].mesh);
       this.rockets.splice(i, 1);
     }
+    // What you aim at may be hit soon. (Only asks for work in the background: changes nothing here.)
+    this.sinceAimCheck += dt;
+    if (this.held && this.sinceAimCheck >= this.settings.aimCheck) {
+      this.sinceAimCheck = 0;
+      const look = new THREE.Quaternion().setFromEuler(new THREE.Euler(this.pitch, this.player.yaw, 0, 'YXZ'));
+      const aim = castShot(world, this.player, this.people, this.player.eyePosition(new THREE.Vector3()), new THREE.Vector3(0, 0, -1).applyQuaternion(look), this.settings.aimRange);
+      if (aim?.collider != null) this.buildings.expect(aim.collider);
+    }
     // A pull while loading is lost.
     const pulled = this.triggerPulled;
     this.triggerPulled = false;
@@ -133,6 +146,8 @@ export class LauncherModule implements GameModule {
     const blocked = castShot(world, this.player, this.people, eye, reach.clone().normalize(), reach.length());
     if (blocked) return this.explode(blocked, forward);
     const aim = castShot(world, this.player, this.people, eye, forward, this.settings.aimRange);
+    // Break the building up while the rocket flies (in a worker).
+    if (aim?.collider != null) this.buildings.expect(aim.collider);
     const target = aim ? aim.point : forward.clone().multiplyScalar(this.settings.aimRange).add(eye);
     const direction = target.clone().sub(mouth);
     if (aim && direction.dot(forward) <= 0.05) return this.explode(aim, forward);
