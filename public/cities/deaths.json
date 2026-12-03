@@ -1,0 +1,15 @@
+{
+  "format": "mayhem-city",
+  "version": 1,
+  "name": "Five ways to die",
+  "seed": 5,
+  "ground": { "size": 200 },
+  "player": { "x": 0, "z": 0, "facing": 0 },
+  "people": [
+    { "id": "plank", "kind": "male", "x": -4, "z": -7, "facing": 180 },
+    { "id": "knees", "kind": "female", "x": -2, "z": -7, "facing": 180 },
+    { "id": "spin", "kind": "male", "x": 0, "z": -7, "facing": 180 },
+    { "id": "stagger", "kind": "neutral", "x": 2, "z": -7, "facing": 180 },
+    { "id": "crumple", "kind": "male", "x": 4, "z": -7, "facing": 180 }
+  ]
+}

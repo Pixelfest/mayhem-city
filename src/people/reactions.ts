@@ -1,6 +1,7 @@
 import type * as THREE from 'three';
 import { ARM_ZONES, type Health, type Side } from './damage';
 import { personDims, type PersonLook } from './look';
+import type { PeopleSettings } from './settings';
 import { rigOf, type PersonRig } from './walk';
 
 /**
@@ -17,13 +18,18 @@ export type Posture = Partial<Record<JointName, [number, number, number]>> & {
   /** Where the body's origin (between the feet) goes, from where the person is. */
   y: number;
   z: number;
+  x?: number;
+  /** Turned about the upright axis, and leant to a side (+ towards -x). */
+  yaw?: number;
+  roll?: number;
 };
 
 const FLAT = Math.PI / 2;
 
 export function capture(model: THREE.Object3D): Posture {
   const rig = rigOf(model)!;
-  const pose: Posture = { tip: rig.body.rotation.x, y: rig.body.position.y, z: rig.body.position.z };
+  const { position, rotation } = rig.body;
+  const pose: Posture = { tip: rotation.x, yaw: rotation.y, roll: rotation.z, x: position.x, y: position.y, z: position.z };
   for (const name of JOINTS) {
     const j = rig[name];
     if (j) pose[name] = [j.rotation.x, j.rotation.y, j.rotation.z];
@@ -35,9 +41,8 @@ export function capture(model: THREE.Object3D): Posture {
 export function blend(model: THREE.Object3D, from: Posture, to: Posture, t: number): void {
   const rig: PersonRig = rigOf(model)!;
   const mix = (a: number, b: number) => a + (b - a) * t;
-  rig.body.rotation.x = mix(from.tip, to.tip);
-  rig.body.position.y = mix(from.y, to.y);
-  rig.body.position.z = mix(from.z, to.z);
+  rig.body.rotation.set(mix(from.tip, to.tip), mix(from.yaw ?? 0, to.yaw ?? 0), mix(from.roll ?? 0, to.roll ?? 0));
+  rig.body.position.set(mix(from.x ?? 0, to.x ?? 0), mix(from.y, to.y), mix(from.z, to.z));
   for (const name of JOINTS) {
     const j = rig[name];
     if (!j) continue;
@@ -105,6 +110,22 @@ export function crawling(look: PersonLook, phase: number): Posture {
     pose[`knee${side}`] = [-0.45 * Math.max(0, dir * s), 0, 0];
   }
   return pose;
+}
+
+/**
+ * A bullet's shove on top of whatever pose is set: the body jerks along `(x, z)` (the bullet's way
+ * as the person faces) and hops a little. `k` goes up and back to 0. Set the pose again each time.
+ */
+export function jolt(model: THREE.Object3D, k: number, x: number, z: number, impact: PeopleSettings['impact']): void {
+  const rig: PersonRig = rigOf(model)!;
+  // The classic model has no spine: its whole body takes the shove.
+  const chest = rig.spine ?? rig.body;
+  const share = rig.spine ? 1 : impact.joltWhole;
+  chest.rotation.x += k * z * share;
+  chest.rotation.z -= k * x * share;
+  rig.body.position.y += Math.abs(k) * impact.joltHop;
+  rig.shoulderL.rotation.x += k * impact.joltArms[0];
+  rig.shoulderR.rotation.x += k * impact.joltArms[1];
 }
 
 /** Lying still, on the back or face down. */

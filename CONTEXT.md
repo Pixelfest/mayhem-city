@@ -55,7 +55,7 @@ Read the page in the last column before changing what its row names.
 | `src/foliage/` | The plant library: `settings.ts`, `species.ts` (tree and bush shapes), `placement.ts` (parks, street trees, no three.js), `foliageModule.ts` (planting, instanced drawing, trunk colliders). | [Foliage](docs/foliage.md) |
 | `src/people/`, `src/player/` | Modules: other people, you. `people/batches.ts` draws the crowd. | [People](docs/people.md), [Looking around](docs/game.md#looking-around) |
 | `src/people/pedestrians/`, `src/people/settings.ts` | The town's walkers and their settings. | [Walkers](docs/walkers.md) |
-| `src/weapon/`, `people/damage.ts`, `anatomy.ts`, `casualties.ts`, `reactions.ts`, `gore.ts` | The handgun (magazine, the module with trigger, aim and bullets, the gun's model) and what bullets do to people. `game/viewModel.ts` draws the gun in your hands. | [Handgun and damage](docs/combat.md) |
+| `src/weapon/`, `people/damage.ts`, `anatomy.ts`, `casualties.ts`, `reactions.ts`, `deaths.ts`, `gore.ts` | The handgun (magazine, the module with trigger, aim and bullets, the gun's model) and what bullets do to people. `game/viewModel.ts` draws the gun in your hands. | [Handgun and damage](docs/combat.md) |
 | `src/game/` | The page side: `game.ts` (ties it together), `loop.ts` (the only real-time code), `cameraRig.ts`, `renderer.ts`, `shadows.ts`, `input.ts`, `hud.ts`. | [Looking around, sun and shadows](docs/game.md) |
 | `src/scenarios/` | Test scenarios (city file, optional `prepare` of the city and `setup` of the game), opened with `?scenario=` or from the picker page. | [Test targets](docs/people.md#test-targets) |
 | `scenarios.html`, `src/menu.ts` | The scenario picker: built from the `SCENARIOS` list, so a new scenario shows up by itself. | |

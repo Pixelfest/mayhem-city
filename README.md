@@ -24,7 +24,7 @@ the number of people per lot, and opens a generated town with buildings, in firs
 opens `?scenario=town-buildings&seed=<seed>&lots=<lots>&people=<n>&view=fps`, which you can also type.
 
 **Scenario picker:** `http://localhost:5173/scenarios.html` (also the "Scenarios" link in the
-game). Scenarios: `empty`, `shooting-range`, `wounds`, `man-styles`, `woman-styles`, `neutral-styles`, `boy-styles`,
+game). Scenarios: `empty`, `shooting-range`, `wounds`, `deaths`, `man-styles`, `woman-styles`, `neutral-styles`, `boy-styles`,
 `girl-styles`, `child-styles`, `hair-and-hats`, `town-voronoi` (a generated old town with streets
 and about 100 lots, no buildings; `&seed=2` gives another), `town-buildings` (a town of about 200
 lots with buildings, gardens, car parks, street trees and people; `&seed=`, `&lots=`, `&people=`),

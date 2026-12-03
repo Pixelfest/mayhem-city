@@ -105,6 +105,8 @@ export class Game {
       (collider) => foliage.resolve(collider),
     );
     pistol.applyDetail(DETAIL[o.detail]);
+    people.applyDetail(DETAIL[o.detail]);
+    gore.applyDetail(DETAIL[o.detail]);
     buildings.applyDetail(DETAIL[o.detail]);
 
     const renderer = new Renderer(o.canvas, world.scene, DETAIL[o.detail]);
@@ -341,6 +343,8 @@ export class Game {
     saveDetailLevel(level);
     this.renderer.applyDetail(DETAIL[level]);
     this.pistol.applyDetail(DETAIL[level]);
+    this.people.applyDetail(DETAIL[level]);
+    this.world.get<GoreModule>('gore').applyDetail(DETAIL[level]);
     this.buildings.applyDetail(DETAIL[level]);
     this.rig.setViewDistance(DETAIL[level].viewDistance);
     this.resize();

@@ -41,6 +41,7 @@ test('head kills; two in the body kill; the dead lie still', async ({ page }) =>
   const errors = await boot(page);
   await shoot(page, 'man', 'head');
   expect(await person(page, 'man')).toMatchObject({ condition: 'dead' });
+  expect(['plank', 'crumple']).toContain((await person(page, 'man')).death);
 
   await shoot(page, 'woman', 'torso', 'L', 0.1);
   expect(await person(page, 'woman')).toMatchObject({ condition: 'panic', torsoHits: 1, action: 'flinch' });
@@ -51,6 +52,7 @@ test('head kills; two in the body kill; the dead lie still', async ({ page }) =>
   expect(running.z).toBeLessThan(-9); // away from you
   await shoot(page, 'woman', 'torso', 'L', 1.5);
   expect(await person(page, 'woman')).toMatchObject({ condition: 'dead', action: 'dead' });
+  expect((await person(page, 'woman')).death).not.toBeNull();
 
   const dead = [await person(page, 'man'), await person(page, 'woman')];
   await wait(page, 3);
@@ -88,6 +90,8 @@ test('a hand blows off and they run; a leg part blows off and they crawl; two pa
   await shoot(page, 'man-2', 'upperArm', 'R', 1.5);
   expect(await person(page, 'man-2')).toMatchObject({ condition: 'dead', action: 'dead' });
   expect((await person(page, 'man-2')).lost).toHaveLength(2);
+  // Down already: no death of the five, they only go limp.
+  expect((await person(page, 'man-2')).death).toBeNull();
 
   await shoot(page, 'woman-2', 'thigh', 'L', 0.35);
   await page.screenshot({ path: 'test-results/wounds-fall.png' });

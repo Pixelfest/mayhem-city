@@ -2,12 +2,14 @@ import RAPIER, { type RigidBody } from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import { DEFAULT_STYLE, styleFits, type BodyKind, type HairStyle, type PersonSpec, type PersonStyle, type Pose } from '../core/city';
 import { facingToYaw, round, yawToFacing } from '../core/math';
+import type { DetailSettings } from '../core/detail';
 import type { GameModule } from '../core/module';
 import { Rng } from '../core/rng';
 import type { World } from '../core/world';
 import { castModel, type ModelHit } from './anatomy';
 import { PeopleBatches } from './batches';
 import { Casualties, type Action } from './casualties';
+import type { DeathKind } from './deaths';
 import { canBeWounded, condition, type Condition, type Loss } from './damage';
 import { WALK_CADENCE, applyWalk, buildPerson, randomLook, rigOf, type PersonLook } from './personModel';
 
@@ -52,6 +54,10 @@ export interface PersonSnapshot {
   condition: Condition;
   /** What they are doing; null until something happens to them. */
   action: Action | null;
+  /** How they are dying, or died; null when alive, or down already when it happened. */
+  death: DeathKind | null;
+  /** Wound marks on them. */
+  wounds: number;
   torsoHits: number;
   /** Parts shot off, from there down. */
   lost: Loss[];
@@ -102,6 +108,7 @@ export class PeopleModule implements GameModule {
   init(world: World): void {
     world.scene.add(this.batches.group);
     this.casualties.init(world);
+    this.casualties.changed = (person) => this.batches.refit(person);
     this.casualties.isBody = (handle) => this.bodies.has(handle);
     for (const spec of world.city.people) this.spawn(world, spec);
   }
@@ -192,6 +199,11 @@ export class PeopleModule implements GameModule {
     if (parts !== countParts(hit.person.mesh)) this.batches.refit(hit.person);
   }
 
+  /** What the detail level allows. */
+  applyDetail(detail: DetailSettings): void {
+    this.casualties.limitWounds(detail.maxWounds);
+  }
+
   /** A bullet passed from `a` to `b`. */
   nearMiss(a: THREE.Vector3, b: THREE.Vector3, from: THREE.Vector3): void {
     this.casualties.scare(this.children, a, b, from);
@@ -238,6 +250,8 @@ export class PeopleModule implements GameModule {
     return {
       condition: c ? condition(c.health) : 'fine',
       action: c?.action ?? null,
+      death: c?.dying?.kind ?? null,
+      wounds: c?.wounds ?? 0,
       torsoHits: c?.health.torsoHits ?? 0,
       lost: c?.health.lost.map((l) => ({ zone: l.zone, side: l.side })) ?? [],
       indoors: p.away,

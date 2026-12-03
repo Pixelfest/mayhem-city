@@ -3,12 +3,14 @@ import * as THREE from 'three';
 import { DEG } from '../core/math';
 import type { Rng } from '../core/rng';
 import { GRAVITY, type World } from '../core/world';
-import { sever, type ModelHit } from './anatomy';
+import { addWound, exitOf, sever, type ModelHit } from './anatomy';
+import { death, deathTime, goLimp, poseDeath, type Death, type DeathCause, type DeathKind } from './deaths';
 import { canBeWounded, condition, healthy, severs, takeHit, type Health } from './damage';
 import type { GoreModule } from './gore';
 import type { Person } from './people';
-import { blend, capture, crawling, flinching, lyingDead, running, type Posture } from './reactions';
-import { applyWalk } from './walk';
+import { blend, capture, crawling, flinching, jolt, running, type Posture } from './reactions';
+import { peopleSettings, type PeopleSettings } from './settings';
+import { applyWalk, rigOf } from './walk';
 
 /**
  * Everyone who has been hit, or frightened: what they are doing, where they go, how they are
@@ -24,7 +26,6 @@ const RUN_CADENCE = 1.8;
 const CRAWL_CADENCE = 0.6;
 const FLINCH_TIME = 0.35;
 const FALL_TIME = 0.7;
-const DIE_TIME = 0.6;
 /** How long a wound keeps spurting, and a body keeps dripping, in seconds. */
 const BLEED_TIME = 7;
 /** Drips from a runner and the trail behind a crawler stop this long after the last wound. */
@@ -43,7 +44,15 @@ export interface Casualty {
   /** Which way to get away, as a yaw. */
   heading: number;
   phase: number;
-  onBack: boolean;
+  /** How they are dying, or died. */
+  dying: Death | null;
+  /** Which way the fall carries them (stagger), and how far it has so far. */
+  way: THREE.Vector2;
+  travelled: number;
+  /** The shove of the last bullet: seconds since, and its way as the person faces. */
+  shove: { age: number; x: number; z: number } | null;
+  /** Wound marks on them. */
+  wounds: number;
   /** Stumps, and how long ago each was made. */
   stumps: { mesh: THREE.Object3D; age: number }[];
   grounded: boolean;
@@ -57,6 +66,8 @@ export interface Casualty {
   trail: THREE.Vector2;
 }
 
+const UP = new THREE.Vector3(0, 1, 0);
+
 /** The yaw that faces along (x, z); a model faces -z. */
 const yawTowards = (x: number, z: number) => Math.atan2(-x, -z);
 
@@ -66,12 +77,20 @@ export class Casualties {
   private rng!: Rng;
   private world!: World;
   gore: GoreModule | null = null;
+  settings!: PeopleSettings;
+  /** Someone who is to die one particular way (scenarios and tests). */
+  readonly preset = new Map<Person, DeathKind>();
+  /** Told when parts are added to or taken off a model from here. */
+  changed: (person: Person) => void = () => {};
+  private readonly marks: { mesh: THREE.Mesh; owner: Casualty }[] = [];
+  private maxWounds = 200;
   /** Bodies that are not ground: people and the player. */
   isBody: (handle: number) => boolean = () => false;
 
   init(world: World): void {
     this.world = world;
     this.rng = world.rng.fork('casualties');
+    this.settings = peopleSettings(world.city);
     this.controller = world.physics.createCharacterController(0.02);
     this.controller.enableAutostep(0.35, 0.2, true);
     this.controller.enableSnapToGround(0.4);
@@ -81,6 +100,42 @@ export class Casualties {
   dispose(world: World): void {
     world.physics.removeCharacterController(this.controller);
     this.all.clear();
+    this.marks.length = 0;
+  }
+
+  /** How many wound marks may stay (from the detail level). */
+  limitWounds(max: number): void {
+    this.maxWounds = max;
+    this.trimWounds();
+  }
+
+  private trimWounds(): void {
+    while (this.marks.length > this.maxWounds) {
+      const { mesh, owner } = this.marks.shift()!;
+      owner.wounds--;
+      // It may have left with a severed limb; then there is nothing to take off the body.
+      let o: THREE.Object3D | null = mesh;
+      while (o && o !== owner.person.mesh) o = o.parent;
+      mesh.removeFromParent();
+      if (o) this.changed(owner.person);
+    }
+  }
+
+  /** Marks where the bullet went in and came out, as far as the part is still on them. */
+  private wound(c: Casualty, hit: ModelHit, direction: THREE.Vector3): void {
+    const { mesh, normal, point } = hit;
+    if (!mesh?.isMesh || !normal) return;
+    let o: THREE.Object3D | null = mesh;
+    while (o && o !== c.person.mesh) o = o.parent;
+    if (!o) return;
+    const { entryWound, exitWound } = this.settings.impact;
+    const out = exitOf(mesh, point, direction);
+    for (const mark of [addWound(mesh, point, normal, entryWound), out && addWound(mesh, out.point, out.normal, exitWound)]) {
+      if (!mark) continue;
+      this.marks.push({ mesh: mark, owner: c });
+      c.wounds++;
+    }
+    this.trimWounds();
   }
 
   /** The height of the ground (or kerb, or roof) under a point. */
@@ -103,23 +158,70 @@ export class Casualties {
       this.gore?.fling(cut.piece, cut.position, cut.quaternion, direction, ground);
     }
     this.gore?.spray(hit.point, direction, ground, hit.zone === 'head' ? 45 : cut ? 35 : 18);
+    const { impact } = this.settings;
+    this.gore?.burst(hit.point, direction, hit.zone === 'head' ? impact.burst.head : impact.burst.body, impact);
+    // What came off takes no mark: there is a stump instead.
+    if (!cut) this.wound(c, hit, direction);
     // A hit on a stump hurts, but takes nothing more off.
     if (!severs(hit.zone) || cut) takeHit(c.health, hit.zone, hit.side);
     person.revision++;
     c.sinceHit = 0;
 
+    // The bullet's way as they face: +z comes from the front, +x goes to their right.
+    const local = direction.clone().applyAxisAngle(UP, -person.mesh.rotation.y);
+    c.shove = { age: 0, x: local.x, z: local.z };
     c.heading = yawTowards(position.x - from.x, position.z - from.z) + this.rng.range(-0.5, 0.5);
     if (wasDead) return;
     const state = condition(c.health);
     const down = c.action === 'fall' || c.action === 'crawl';
     if (state === 'dead') {
-      // Knocked the way the bullet was going; someone already down stays on their front.
-      const facing = new THREE.Vector3(0, 0, -1).applyAxisAngle(new THREE.Vector3(0, 1, 0), person.mesh.rotation.y);
-      c.onBack = !down && facing.dot(direction) < 0;
-      this.begin(c, 'die');
+      const sideways = Math.abs(local.x) > Math.abs(local.z);
+      const cause: DeathCause = hit.zone === 'head' ? 'head' : sideways ? 'side' : hit.zone === 'torso' ? 'torso' : 'limb';
+      this.die(c, cause, local, down);
     } else if (state === 'crawl') {
       if (!down) this.begin(c, 'fall');
     } else this.begin(c, 'flinch');
+  }
+
+  /** Pick how they go and start on it. */
+  private die(c: Casualty, cause: DeathCause, local: THREE.Vector3, down: boolean): void {
+    const { person } = c;
+    const settings = this.settings.death;
+    this.begin(c, 'die');
+    if (down) {
+      c.dying = goLimp(person.look, settings.limp);
+      return;
+    }
+    const rig = rigOf(person.mesh)!;
+    // Hit from the front: over backwards, the way the bullet was going.
+    const back = local.z > 0;
+    const side = this.rng.chance(0.5) ? 1 : -1;
+    const preset = this.preset.get(person);
+    let kind = preset ?? (this.rng.pick(settings.choose[cause]) as DeathKind);
+    // Without knees there is no kneeling or folding up.
+    if (!rig.kneeL && (kind === 'knees' || kind === 'crumple')) kind = 'plank';
+    let dying = death(kind, person.look, rig, back, side, settings, this.rng);
+    // The way the fall goes, in the world.
+    const way = new THREE.Vector3(0, 0, back ? 1 : -1).applyAxisAngle(UP, person.mesh.rotation.y);
+    c.way.set(way.x, way.z);
+    if (!preset && kind !== 'crumple' && !this.hasRoom(person, dying)) dying = death(rig.kneeL ? 'crumple' : 'plank', person.look, rig, back, side, settings, this.rng);
+    c.dying = dying;
+  }
+
+  /** Is there space around them for this fall, with no wall in the way? */
+  private hasRoom(person: Person, dying: Death): boolean {
+    const { position, rotation } = person.mesh;
+    const reach = person.look.height * this.settings.death.room;
+    const travel = dying.keys[dying.keys.length - 1].travel;
+    // A spin lands to a side, the others along the way they face.
+    const along = dying.kind === 'spin' ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 0, 1);
+    along.applyAxisAngle(UP, rotation.y);
+    return [1, -1].every((sign) => {
+      const direction = { x: along.x * sign, y: 0, z: along.z * sign };
+      const length = reach + travel;
+      const ray = new RAPIER.Ray({ x: position.x, y: position.y + 0.5, z: position.z }, direction);
+      return !this.world.physics.castRay(ray, length, true, undefined, undefined, undefined, undefined, (col) => !this.isBody(col.parent()?.handle ?? -1));
+    });
   }
 
   /** A bullet went from `a` to `b`: children near it run. */
@@ -156,7 +258,11 @@ export class Casualties {
       from: capture(person.mesh),
       heading: yawTowards(p.x - from.x, p.z - from.z),
       phase: person.phase,
-      onBack: false,
+      dying: null,
+      way: new THREE.Vector2(),
+      travelled: 0,
+      shove: null,
+      wounds: 0,
       stumps: [],
       grounded: true,
       fallSpeed: 0,
@@ -191,7 +297,7 @@ export class Casualties {
       c.time += dt;
       if (c.action === 'flinch' && c.time >= FLINCH_TIME) this.begin(c, 'flee');
       else if (c.action === 'fall' && c.time >= FALL_TIME) this.begin(c, 'crawl');
-      else if (c.action === 'die' && c.time >= DIE_TIME) this.finishDying(c);
+      else if (c.action === 'die' && c.time >= deathTime(c.dying!)) this.finishDying(c);
       if (c.action === 'flee') this.run(c, dt);
       else if (c.action === 'crawl') this.crawl(c, dt);
     }
@@ -248,7 +354,7 @@ export class Casualties {
     c.action = 'dead';
     c.time = 0;
     const { mesh, look } = c.person;
-    blend(mesh, c.from, lyingDead(look, c.onBack), 1);
+    this.fallTo(c, poseDeath(mesh, c.from, c.dying!, deathTime(c.dying!)));
     c.person.revision++;
     mesh.updateMatrixWorld(true);
     const chest = (mesh.getObjectByName('torso') ?? mesh).getWorldPosition(new THREE.Vector3());
@@ -264,16 +370,47 @@ export class Casualties {
         const t = body.translation();
         mesh.position.set(t.x, t.y - look.height / 2 - 0.02, t.z);
       }
+      if (c.shove) c.shove.age += dt;
+      const shoved = c.shove !== null && c.shove.age < this.settings.impact.joltTime;
       if (action !== 'dead') {
         if (action === 'flinch') blend(mesh, c.from, flinching(), Math.min(1, time / 0.1));
         else if (action === 'flee') blend(mesh, c.from, running(c.phase, c.health), Math.min(1, time / 0.2));
         else if (action === 'fall') blend(mesh, c.from, crawling(look, c.phase), Math.min(1, time / FALL_TIME) ** 2);
         else if (action === 'crawl') blend(mesh, c.from, crawling(look, c.phase), 1);
-        else blend(mesh, c.from, lyingDead(look, c.onBack), Math.min(1, time / DIE_TIME) ** 2);
+        else this.fallTo(c, poseDeath(mesh, c.from, c.dying!, time));
+        this.shake(c);
         person.revision++;
-      } else c.time += dt;
+      } else {
+        c.time += dt;
+        // The dead are only posed again for a twitch, and once more to lie still after it.
+        if (c.shove) {
+          poseDeath(mesh, c.from, c.dying!, deathTime(c.dying!));
+          this.shake(c);
+          person.revision++;
+        }
+      }
+      if (c.shove && !shoved) c.shove = null;
       this.bleed(c, dt);
     }
+  }
+
+  /** Add the last bullet's shove to the pose just set. */
+  private shake(c: Casualty): void {
+    const { joltTime, joltStrength } = this.settings.impact;
+    if (!c.shove || c.shove.age >= joltTime) return;
+    const k = Math.sin((Math.PI * c.shove.age) / joltTime) * joltStrength;
+    jolt(c.person.mesh, k, c.shove.x, c.shove.z, this.settings.impact);
+  }
+
+  /** Carry them as far along the fall as it has got by now. */
+  private fallTo(c: Casualty, travel: number): void {
+    const { mesh } = c.person;
+    const moved = travel - c.travelled;
+    if (!moved) return;
+    c.travelled = travel;
+    mesh.position.x += c.way.x * moved;
+    mesh.position.z += c.way.y * moved;
+    mesh.position.y = this.groundAt(mesh.position.x, mesh.position.y, mesh.position.z);
   }
 
   private bleed(c: Casualty, dt: number): void {

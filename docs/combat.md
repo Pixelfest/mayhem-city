@@ -44,12 +44,38 @@ run, unharmed.
 - **Bullets hit the posed model's meshes**, not the physics capsule (`people.cast`); capsules are
   only for bumping into.
 - `people/casualties.ts` acts it out (flinch, flee, fall, crawl, die, dead) with the poses in
-  `reactions.ts`. Runners get a kinematic body and a character controller; the fallen have their
+  `reactions.ts` and `deaths.ts`. Runners get a kinematic body and a character controller; the fallen have their
   collider disabled. `people/gore.ts` does blood (drops, splats, pools) and flying parts, capped. Pools are kept apart from splats so they last;
   trails and drips stop 25 s after the last wound.
+## Dying
+
+- **Five deaths** (`people/deaths.ts`): `plank`, `knees`, `spin`, `stagger`, `crumple`. Each is a
+  row of key poses that only turns joints: no ragdolls or physics bodies, on purpose (the user's
+  rule: a big event must not sink the frame rate), and the dead are not posed again.
+- Whoever ends on a side (`spin`, `crumple`) lands first; then the top arm and leg drop over the
+  body (`flop`), so nothing stays held out in the air.
+- Which one: drawn from the casualties' seed out of `PEOPLE_SETTINGS.death.choose`, by what killed
+  (head, torso, from the side, a limb). Hit from the front they fall back, from behind forwards.
+  Someone already down only goes limp. Times, pace, stagger distance and looseness are settings;
+  the pose shapes are code, like the other poses.
+- With no room (a wall within reach of the fall) they crumple where they stand; this does not
+  check the crumple itself. `classic` has no knees, so `knees` and `crumple` become `plank`.
+- `casualties.preset` makes someone die one set way (scenario `deaths`).
+
+## What a bullet shows
+
+- A **red burst** at the wound (`gore.burst`, capped by `maxParticles`), a **jolt** of the body in
+  the bullet's direction (also on the dead: they twitch), and **wound marks** where it goes in and,
+  bigger, where it comes out (`anatomy.addWound`). Numbers: `PEOPLE_SETTINGS.impact`.
+- Wound marks are small parts hanging from the joint that carries the part, so they move and come
+  off with it. Rays go by them. At most `maxWounds` (detail level); the oldest go first. A limb
+  that is blown off gets a stump instead.
+
+## Drawing and tests
+
 - Drawing: a hit person has `wounded` set and is drawn in full at any distance; raise
   `revision` after re-posing, and call `batches.refit` after adding or removing meshes.
 - Not done: bystanders do not react (children aside), runners pass nobody a message, nobody bleeds
-  out, and gore budgets do not follow the detail level yet.
+  out, and the blood on the ground and flying parts do not follow the detail level yet.
 - Tests: `mc.shoot(id, zone, side)` then step; `mc.target(id)` gives `condition`, `action`,
-  `torsoHits`, `lost`; `snapshot().gore` counts. Scenario `wounds`.
+  `torsoHits`, `lost`, `death`, `wounds`; `snapshot().gore` counts. Scenarios `wounds`, `deaths`.

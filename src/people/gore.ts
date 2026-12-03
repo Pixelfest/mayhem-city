@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { DetailSettings } from '../core/detail';
 import type { GameModule } from '../core/module';
 import type { Rng } from '../core/rng';
 import { GRAVITY, type World } from '../core/world';
@@ -12,6 +13,7 @@ const MAX_SPLATS = 900;
 /** Kept apart from the splats, so a lot of dripping never wipes the pool under a body. */
 const MAX_POOLS = 150;
 const MAX_PIECES = 80;
+const MAX_CHUNKS = 600;
 const POOL_TIME = 4;
 const BLOOD = 0x8c0b0b;
 /** Splats lie this far above the ground, each a hair apart so they do not flicker. */
@@ -22,6 +24,24 @@ interface Drop {
   v: THREE.Vector3;
   ground: number;
   size: number;
+}
+
+/** A piece of the burst at a wound: it flies a moment and shrinks away. */
+interface Chunk {
+  p: THREE.Vector3;
+  v: THREE.Vector3;
+  size: number;
+  age: number;
+  life: number;
+}
+
+/** The numbers of a burst (`PEOPLE_SETTINGS.impact`). */
+export interface Burst {
+  burstSize: [number, number];
+  burstSpeed: [number, number];
+  burstTime: number;
+  burstLife: [number, number];
+  burstAlong: [number, number];
 }
 
 interface Piece {
@@ -51,6 +71,9 @@ export class GoreModule implements GameModule {
   private readonly drops: Drop[] = [];
   private readonly pieces: Piece[] = [];
   private pools: Pool[] = [];
+  private readonly chunks: Chunk[] = [];
+  private chunkMesh!: THREE.InstancedMesh;
+  private maxChunks = MAX_CHUNKS;
   private dropMesh!: THREE.InstancedMesh;
   private splatMesh!: THREE.InstancedMesh;
   private splats = 0;
@@ -67,7 +90,9 @@ export class GoreModule implements GameModule {
     this.splatMesh.receiveShadow = true;
     this.poolMesh = new THREE.InstancedMesh(circle, this.splatMesh.material, MAX_POOLS);
     this.poolMesh.receiveShadow = true;
-    for (const mesh of [this.dropMesh, this.splatMesh, this.poolMesh]) {
+    // Unlit, so a hit reads from far away.
+    this.chunkMesh = new THREE.InstancedMesh(this.dropMesh.geometry, new THREE.MeshBasicMaterial({ color: BLOOD }), MAX_CHUNKS);
+    for (const mesh of [this.dropMesh, this.splatMesh, this.poolMesh, this.chunkMesh]) {
       mesh.count = 0;
       mesh.frustumCulled = false;
       this.group.add(mesh);
@@ -86,6 +111,41 @@ export class GoreModule implements GameModule {
       v.z += this.rng.range(-0.9, 0.9);
       this.addDrop(at, v, ground, this.rng.range(0.012, 0.032));
     }
+  }
+
+  /** What the detail level allows. */
+  applyDetail(detail: DetailSettings): void {
+    this.maxChunks = Math.min(MAX_CHUNKS, detail.maxParticles);
+    this.chunks.splice(0, this.chunks.length - this.maxChunks);
+  }
+
+  /** The red puff where a bullet goes in. */
+  burst(at: THREE.Vector3, direction: THREE.Vector3, count: number, { burstSize, burstSpeed, burstTime, burstLife, burstAlong }: Burst): void {
+    for (let i = 0; i < count; i++) {
+      const v = new THREE.Vector3(this.rng.range(-1, 1), this.rng.range(-0.6, 1), this.rng.range(-1, 1)).normalize();
+      v.multiplyScalar(this.rng.range(burstSpeed[0], burstSpeed[1])).addScaledVector(direction, this.rng.range(burstAlong[0], burstAlong[1]));
+      if (this.chunks.length >= this.maxChunks) this.chunks.shift();
+      this.chunks.push({ p: at.clone(), v, size: this.rng.range(burstSize[0], burstSize[1]), age: 0, life: burstTime * this.rng.range(burstLife[0], burstLife[1]) });
+    }
+  }
+
+  private flyChunks(dt: number): void {
+    for (let i = this.chunks.length - 1; i >= 0; i--) {
+      const c = this.chunks[i];
+      c.age += dt;
+      if (c.age >= c.life) {
+        this.chunks.splice(i, 1);
+        continue;
+      }
+      c.v.y += GRAVITY * 0.4 * dt;
+      c.p.addScaledVector(c.v, dt);
+    }
+    this.chunks.forEach((c, i) => {
+      const size = c.size * (1 - c.age / c.life);
+      this.chunkMesh.setMatrixAt(i, matrix.makeScale(size, size, size).setPosition(c.p));
+    });
+    this.chunkMesh.count = this.chunks.length;
+    this.chunkMesh.instanceMatrix.needsUpdate = true;
   }
 
   /** A drop or two falling from a wound; `spurt` throws them upwards. */
@@ -138,6 +198,7 @@ export class GoreModule implements GameModule {
   }
 
   afterPhysics(dt: number): void {
+    this.flyChunks(dt);
     for (let i = this.drops.length - 1; i >= 0; i--) {
       const d = this.drops[i];
       d.v.y += GRAVITY * dt;
@@ -177,12 +238,14 @@ export class GoreModule implements GameModule {
   }
 
   snapshot() {
-    return { drops: this.drops.length, splats: this.splatMesh.count, pools: this.poolMesh.count, pieces: this.pieces.length };
+    return { drops: this.drops.length, splats: this.splatMesh.count, pools: this.poolMesh.count, pieces: this.pieces.length, chunks: this.chunks.length };
   }
 
   dispose(world: World): void {
     world.scene.remove(this.group);
     this.poolMesh.dispose();
+    (this.chunkMesh.material as THREE.Material).dispose();
+    this.chunkMesh.dispose();
     for (const mesh of [this.dropMesh, this.splatMesh]) {
       mesh.geometry.dispose();
       (mesh.material as THREE.Material).dispose();

@@ -3,6 +3,7 @@ import { BODY_KINDS, type CityData, type PersonSpec } from '../core/city';
 import { dist, lerp, offsetPolygon } from '../core/geometry2d';
 import { Rng } from '../core/rng';
 import type { Game } from '../game/game';
+import { DEATHS } from '../people/deaths';
 import { deriveTown, KERB_OFFSET } from '../world/roads/derive';
 import { generateTown } from '../world/roads/voronoi';
 import type { Projection, ViewMode } from '../game/cameraRig';
@@ -49,6 +50,21 @@ export const SCENARIOS: Scenario[] = [
       'First person with the handgun and a row of people 7 m ahead: man, woman, neutral adult, the classic man, another man and woman, and a child (ids man, woman, neutral, classic, man-2, woman-2, child). Head kills, two in the body kill, an arm or hand off: panic; a leg or foot off: crawl; two parts off: dead. The child cannot be wounded.',
     city: 'wounds',
     view: 'fps',
+  },
+  {
+    id: 'deaths',
+    title: 'Five ways to die',
+    description:
+      'First person with the handgun and five men 7 m ahead, each set to die their own way: plank (stiff, with a bounce), knees (drops to the knees, then on the face), spin (twirls onto the side), stagger (stumbles back, arms flailing) and crumple (folds into a heap). Ids as named. One shot in the head does it; shoot the body again to see it twitch. Press T for slow motion.',
+    city: 'deaths',
+    view: 'fps',
+    setup: (game) => {
+      for (const kind of DEATHS) {
+        const person = game.people.byId(kind);
+        game.people.casualties.preset.set(person, kind);
+        game.world.scene.add(label(kind, person.mesh.position.x, 2.35, person.mesh.position.z));
+      }
+    },
   },
   {
     id: 'man-styles',

@@ -36,6 +36,9 @@ export function zoneOf(mesh: THREE.Object3D): Where {
 export interface ModelHit extends Where {
   distance: number;
   point: THREE.Vector3;
+  /** The part the bullet went into, and which way its surface faces there (world). */
+  mesh?: THREE.Mesh;
+  normal?: THREE.Vector3;
 }
 
 const raycaster = new THREE.Raycaster();
@@ -44,13 +47,48 @@ const raycaster = new THREE.Raycaster();
 export function castModel(model: THREE.Object3D, from: THREE.Vector3, direction: THREE.Vector3, length: number): ModelHit | null {
   raycaster.set(from, direction);
   raycaster.far = length;
-  const found = raycaster.intersectObject(model, true);
+  // Wounds are marks on a part, not parts: a bullet goes by them.
+  const found = raycaster.intersectObject(model, true).filter((f) => f.object.name !== WOUND);
   if (!found.length) return null;
   const solid = found.find((f) => !CLOTH.has(f.object.name));
   const first = found[0];
   // A leg just behind a skirt is what was hit.
   const use = solid && solid.distance - first.distance < 0.4 ? solid : first;
-  return { ...zoneOf(use.object), distance: first.distance, point: first.point.clone() };
+  const mesh = first.object as THREE.Mesh;
+  const normal = first.face?.normal.clone().applyNormalMatrix(new THREE.Matrix3().getNormalMatrix(mesh.matrixWorld));
+  return { ...zoneOf(use.object), distance: first.distance, point: first.point.clone(), mesh, normal };
+}
+
+export const WOUND = 'wound';
+const FRONT = new THREE.Vector3(0, 0, 1);
+
+/** Where a bullet going `direction` through `mesh` at `point` comes out again, or null. */
+export function exitOf(mesh: THREE.Mesh, point: THREE.Vector3, direction: THREE.Vector3): { point: THREE.Vector3; normal: THREE.Vector3 } | null {
+  // Back along the bullet's way from well past the part: the first face met is the far one.
+  const past = 1.5;
+  raycaster.set(point.clone().addScaledVector(direction, past), direction.clone().negate());
+  raycaster.far = past - 0.01;
+  const hit = raycaster.intersectObject(mesh, false)[0];
+  if (!hit?.face) return null;
+  return { point: hit.point.clone(), normal: hit.face.normal.clone().applyNormalMatrix(new THREE.Matrix3().getNormalMatrix(mesh.matrixWorld)) };
+}
+
+/**
+ * A dark patch lying on the surface of a part, `size` metres across. It hangs from the joint that
+ * carries the part (the part itself is only a scaled shape), so it moves and comes off with it.
+ */
+export function addWound(mesh: THREE.Mesh, point: THREE.Vector3, normal: THREE.Vector3, size: number): THREE.Mesh | null {
+  let parent = mesh.parent;
+  while (parent && (parent as THREE.Mesh).isMesh) parent = parent.parent;
+  if (!parent) return null;
+  const turned = parent.getWorldQuaternion(new THREE.Quaternion()).invert();
+  const at = parent.worldToLocal(point.clone().addScaledVector(normal, 0.003));
+  const wound = part(WOUND, BOX, STUMP_COLOR, at.x, at.y, at.z, size, size, 0.008);
+  wound.quaternion.setFromUnitVectors(FRONT, normal.clone().applyQuaternion(turned).normalize());
+  wound.castShadow = false;
+  parent.add(wound);
+  wound.updateMatrixWorld(true);
+  return wound;
 }
 
 /** The joint or mesh that carries everything from this zone down; null when it is already gone. */

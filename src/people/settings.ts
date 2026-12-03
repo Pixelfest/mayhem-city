@@ -1,8 +1,10 @@
 /**
- * The town's walkers: how many there are, who walks together and how they behave. A city file may
+ * The town's walkers (how many there are, who walks together and how they behave), dying and what a
+ * bullet shows. A city file may
  * change any of it with `settings.people`. (People's proportions still live in look.ts.)
  */
 import { mergeSettings } from '../core/settings';
+import { DEATHS } from './deaths';
 
 export const PEOPLE_SETTINGS = {
   /** Walkers per lot of the town (all lots count): a whole number from 1 to 10, or 0 for none. */
@@ -70,6 +72,49 @@ export const PEOPLE_SETTINGS = {
   doorReach: 0.6,
   /** Walkers this close to you (m) have a body you can bump into. */
   bodyRange: 12,
+
+  /** Dying (see deaths.ts for what each looks like). */
+  death: {
+    /** Seconds each death takes. */
+    seconds: { plank: 0.8, knees: 1.25, spin: 1.0, stagger: 1.25, crumple: 0.9 },
+    /** Those times are stretched by a factor in this range, so no two fall quite alike. */
+    pace: [0.9, 1.15] as [number, number],
+    /** Seconds someone already down takes to go limp. */
+    limp: 0.6,
+    /** The deaths to draw from, by what killed: head, torso from front or back, from the side, a limb. */
+    choose: { head: ['plank', 'crumple'], torso: ['knees', 'stagger', 'crumple'], side: ['spin', 'crumple'], limb: ['crumple', 'knees', 'spin'] },
+    /** Metres someone stumbles before toppling, at least and at most. */
+    stagger: [0.7, 1.3] as [number, number],
+    /** How far (radians) arms and legs may end up from the pose. */
+    looseness: 0.25,
+    /** Room (share of their height) needed to fall into; with a wall nearer, they crumple on the spot. */
+    room: 0.55,
+  },
+
+  /** What you see when a bullet goes in. */
+  impact: {
+    /** Seconds the body jerks, and how far (radians). */
+    joltTime: 0.22,
+    joltStrength: 0.4,
+    /** With it: how far the body hops (m per radian of jolt) and each arm kicks (left, right). */
+    joltHop: 0.08,
+    joltArms: [1.2, 0.8] as [number, number],
+    /** Share of the jolt for a model without a spine, whose whole body takes it. */
+    joltWhole: 0.3,
+    /** Size (m) of the wound where the bullet goes in, and of the bigger one where it comes out. */
+    entryWound: 0.045,
+    exitWound: 0.085,
+    /** Pieces in the red burst at the wound: for the body and the head. */
+    burst: { body: 14, head: 30 },
+    /** Size (m), speed (m/s) and seconds of those pieces. */
+    burstSize: [0.025, 0.06] as [number, number],
+    burstSpeed: [0.8, 2.6] as [number, number],
+    burstTime: 0.3,
+    /** Each piece lasts that time stretched by a factor in this range. */
+    burstLife: [0.6, 1.3] as [number, number],
+    /** How much of its speed is carried along the bullet's way, from back out to onwards. */
+    burstAlong: [-0.5, 1.5] as [number, number],
+  },
 };
 
 export type PeopleSettings = typeof PEOPLE_SETTINGS;
@@ -81,5 +126,8 @@ export const isPerLot = (v: number): boolean => Number.isInteger(v) && v >= PER_
 export function peopleSettings(city: { settings?: Record<string, unknown> }): PeopleSettings {
   const s = mergeSettings(PEOPLE_SETTINGS, city.settings?.people, 'settings.people');
   if (s.perLot !== 0 && !isPerLot(s.perLot)) throw new Error(`Invalid city file:\n- settings.people.perLot: expected a whole number from ${PER_LOT.min} to ${PER_LOT.max}, or 0`);
+  for (const [cause, kinds] of Object.entries(s.death.choose))
+    if (!kinds.length || kinds.some((k) => !(DEATHS as readonly string[]).includes(k)))
+      throw new Error(`Invalid city file:\n- settings.people.death.choose.${cause}: expected deaths out of ${DEATHS.join(', ')}`);
   return s;
 }
