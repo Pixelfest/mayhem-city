@@ -35,5 +35,5 @@ module (ids `walker-0`…), so drawing, bullets and damage work as for anyone el
 - Tests: `mc.walkers()`, `snapshot().pedestrians`; scenario `town-people`.
 
 Measured with `npm run perf` in headless Chromium on this laptop (CPU time per simulation step):
-800 walkers 2.4 ms, 2000 5 ms, 4000 13 ms; updating the boxes of far walkers costs under 2 ms a
+800 walkers 2.4 to 2.9 ms, 2000 5 ms, 4000 13 to 16 ms (two runs); updating the boxes of far walkers costs about 2 ms a
 frame at 4000. So 4000 walkers are tight at 60 fps.
