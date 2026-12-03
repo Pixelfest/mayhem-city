@@ -1,0 +1,26 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+
+# Test output (Playwright screenshots and reports)
+test-results/
+playwright-report/
+blob-report/
+coverage/
+
+# Local settings and secrets
+.claude/settings.local.json
+.env
+.env.*
+!.env.example
+.private-terms
+
+# Editors and OS
+.vscode/*
+!.vscode/extensions.json
+.idea/
+*.log
+.DS_Store
+Thumbs.db

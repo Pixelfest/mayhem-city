@@ -1,13 +1,13 @@
 # Mayhem City
 
 A low-poly city sandbox where everything can be destroyed, built step by step. three.js for
-graphics, Rapier for physics, TypeScript, Vite. It will take over the features of the Savings
-City userscripts in this repository, built into the app itself.
+graphics, Rapier for physics, TypeScript, Vite. It will take over the features of the
+[Savings City – After Dark](https://github.com/Pixelfest/savings-city-after-dark) userscripts,
+built into the game itself.
 
 ## Run
 
 ```bash
-cd mayhem-city
 npm install
 npx playwright install chromium   # once, for the browser tests
 npm run dev                        # http://localhost:5173

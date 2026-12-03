@@ -1,7 +1,7 @@
 # Mayhem City – context for agents
 
-Read this before changing anything in `mayhem-city/`. The repository's privacy rules
-(`AGENTS.md`) apply here too: made-up data only, no real addresses or names.
+Read this before changing anything. The privacy rules in `AGENTS.md` apply to every change:
+made-up data only, no real addresses or names.
 
 ## Goals that shape every change
 
