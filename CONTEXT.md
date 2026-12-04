@@ -111,7 +111,9 @@ more steps per frame (at most 8). Tests start with `?paused=1` and call `mc.step
 
 Rapier (`@dimforge/rapier3d-compat`, WebAssembly). The player is a kinematic capsule moved by
 Rapier's character controller (walks, collides, steps up, jumps); other people are fixed
-capsules, except walkers (see [Walkers](docs/walkers.md)). The ground is a fixed slab with walls at the edges of the field.
+capsules, except walkers (see [Walkers](docs/walkers.md)). The ground is a fixed slab with walls at the edges of the field. What you see of it is one
+square of two triangles that follows the camera past its far plane, so the grass runs to the
+horizon; its shading and 1 m grid come from its shader, in world space (`world/ground.ts`).
 Pitfall: while grounded, never ask the character controller for a purely vertical downward move;
 Rapier lets it sink through the ground. Leave staying on the ground to snap-to-ground.
 For debugging, `window.mc.game` is the live `Game` (scene, physics, modules).

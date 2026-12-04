@@ -24,7 +24,7 @@ default 1; see [Damage to buildings](docs/buildings.md#damage-to-buildings)).
 `&style=house-vakwerk` builds every building of that style's type in that style, each a version of
 its own (the styles are in `src/buildings/styles.ts`; see [Styles](docs/buildings.md#styles)).
 
-**A new city:** the scenario picker's "New city" form takes a seed, a number of lots (20–400) and
+**A new city:** the scenario picker's "New city" form takes a seed, a number of lots (20–1200) and
 the number of people per lot, and opens a generated town with buildings, in first person ("Walk around") or from above. It
 opens `?scenario=town-buildings&seed=<seed>&lots=<lots>&people=<n>&view=fps`, which you can also type.
 

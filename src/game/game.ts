@@ -21,6 +21,7 @@ import { PeopleModule } from '../people/people';
 import { PlayerModule, idleIntent } from '../player/player';
 import { getScenario, type Scenario } from '../scenarios';
 import { GroundModule } from '../world/ground';
+import { townRadius } from '../world/roads/voronoi';
 import { RoadsModule } from '../world/roads/roadsModule';
 import { CameraRig, type Projection, type ViewMode } from './cameraRig';
 import { Hud } from './hud';
@@ -114,6 +115,8 @@ export class Game {
       city = { ...city, settings: { ...city.settings, buildings: { ...buildings, damage: { ...buildings.damage, detail: o.parts } } } };
     }
     if (o.buildingStyle !== undefined) city = withStyle(city, o.buildingStyle);
+    // A big town gets a field to match, with room round it.
+    if (city.town) city = { ...city, ground: { size: Math.max(city.ground.size, Math.ceil(townRadius(city.town.lots) * 2.2)) } };
     const world = await World.create(city, o.seed ?? city.seed);
     const ground = await world.add(new GroundModule());
     const roads = await world.add(new RoadsModule());

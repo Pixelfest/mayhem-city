@@ -50,7 +50,7 @@ export interface TownSpec {
 }
 
 /** How many lots a generated town may ask for. */
-export const TOWN_LOTS = { min: 20, max: 400 } as const;
+export const TOWN_LOTS = { min: 20, max: 1200 } as const;
 
 const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
