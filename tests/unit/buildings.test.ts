@@ -261,7 +261,7 @@ describe('building styles', () => {
       expect([...f.baseline].every(Number.isFinite), plan.style).toBe(true);
       if (plan.roof !== 'flat') expect(f.parts.some((p) => p.cover), plan.style).toBe(true);
     }
-  });
+  }, 20_000);
 
   it('keep a town of buildings under its triangle budget (frames without hidden faces, fewer windows)', () => {
     let triangles = 0;

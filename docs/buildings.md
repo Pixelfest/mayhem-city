@@ -131,7 +131,7 @@ town: it is only built when asked for (city file `style`, URL `&style=`, `withSt
 
 A building stays one merged shell until something damages it. All damage goes through one call,
 `BuildingsModule.damage({ point, normal, radius, power })`, so any weapon can use it at its own
-scale: a rocket is radius 1.6 m and power 9 m/s (`BLAST_SETTINGS.hole`), a bigger blast just
+scale: a rocket is radius 1.1 m and power 7 m/s (`BLAST_SETTINGS.hole`), a bigger blast just
 passes a bigger radius. Numbers in `BUILDING_SETTINGS.damage` (`settings.buildings.damage`).
 
 - **Breaking up** (`buildings/fracture.ts`, pure): every outer wall (one plate per facade side,
@@ -149,8 +149,8 @@ passes a bigger radius. Numbers in `BUILDING_SETTINGS.damage` (`settings.buildin
   goes when that part goes (shattering, at most `panesPerStep` a step: a whole storey of panes at
   once took 100 ms). Bullet marks and glass remnants on a part go with it. Then which
   parts touch, and each part's *baseline*: the fewest sideways metres its load travels to the
-  ground while the building is whole. A part is about `partSize` (1.7 m) wide, floors
-  `slabFactor` wider; `detail` (URL `&parts=`, 0.25 to 4) multiplies the number of parts; a
+  ground while the building is whole. A part is about `partSize` (1.3 m) wide, floors
+  `slabFactor` wider (it was 1.7 m; 1.3 m gives about 1.7 times as many, smaller parts); `detail` (URL `&parts=`, 0.25 to 4) multiplies the number of parts; a
   building never has more than `maxParts` × detail (big ones get bigger parts). Same plan and
   settings, same parts: the seed is the building's.
 - **Ahead of time** (`fracturer.ts`, `fractureWorker.ts`): a Web Worker breaks buildings up, one at
@@ -172,8 +172,8 @@ passes a bigger radius. Numbers in `BUILDING_SETTINGS.damage` (`settings.buildin
     cheapest way down is at most `span` (2 m; `floorSpan` 1 m for a floor, which rests on walls)
     longer than its baseline, and it is held by more than one standing part (or stands on the one
     under it, or on the ground). What fails falls as connected sections, leaning towards the last
-    hit; a section breaks up into flat chunks of up to `chunkParts` (5) parts of one wall or floor,
-    at most `chunkSize` (4 m) across, and so does a storey that crumbles: far fewer pieces to fly
+    hit; a section breaks up into flat chunks of up to `chunkParts` (3) parts of one wall or floor,
+    at most `chunkSize` (2.5 m) across, and so does a storey that crumbles: far fewer pieces to fly
     and lie.
   - *Sides:* one side of a storey whose walls are down to `storeyFails` (0.45)
     gives way, with the floor above it to the middle of the building (a floor spans from wall to

@@ -70,7 +70,7 @@ export const BLAST_SETTINGS = {
    * What a blast does to a building (buildings/wreck.ts): parts within `radius` (m, give or take a
    * quarter) go, thrown at up to `power` m/s; further out they crack.
    */
-  hole: { radius: 1.6, power: 9 },
+  hole: { radius: 1.1, power: 7 },
 
   /** Parts of buildings landing: dust where they land hard, and who is under them. */
   collapse: {
@@ -91,7 +91,7 @@ export const BLAST_SETTINGS = {
   scorch: { radius: 1.8, color: P.burnt.scorch },
 
   /** Glass shatters within this far (m); fewer shards than a shot pane, as many go at once. */
-  glass: { radius: 5, density: 0.25 },
+  glass: { radius: 12.5, density: 0.25 },
   /** Bushes within this far (m) are blown away; trees within `leaves` lose leaves. */
   /**
    * Plants, by how far (m) they are from the blast: bushes are blown away within `bushes`, trees

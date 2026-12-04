@@ -196,12 +196,12 @@ export const BUILDING_SETTINGS = {
    */
   damage: {
     /** How wide a part is; `detail` makes more (×detail) and smaller parts. */
-    partSize: 1.7,
+    partSize: 1.3,
     detail: 1,
     /** Floor parts are this much wider than wall parts. */
     slabFactor: 1.5,
     /** A building is never cut into more than this many parts (× detail): big ones get bigger parts. */
-    maxParts: 1400,
+    maxParts: 2000,
     /** How far a seed may stray from its grid point, as a share of the part size. */
     jitter: 0.45,
     /** Thickness of outer walls and of floors. */
@@ -269,8 +269,8 @@ export const BUILDING_SETTINGS = {
     lookClose: 1.5,
     lookSideways: 1,
     /** A section that breaks up, or a storey that crumbles, comes apart in flat chunks of at most this many parts of one wall or floor, at most `chunkSize` m across. */
-    chunkParts: 5,
-    chunkSize: 4,
+    chunkParts: 3,
+    chunkSize: 2.5,
     /** Most parts in the air at once; any more land straight away. */
     maxFlying: 700,
     /** Size (m) of the cells of the heap that parts pile up on, and how far (m) the next may sink into the top of what lies there (they are not flat). */

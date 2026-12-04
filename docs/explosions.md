@@ -22,7 +22,7 @@ An RPG-7, first person only; **3** takes it, **1** the pistol, **2** the AK-47, 
 
 `blast/blastModule.ts`, numbers in `blast/settings.ts` (`settings.blast` in a city file).
 
-At once: parts blown off any building within reach (radius 1.6 m, so also a wall right next to a
+At once: parts blown off any building within reach (radius 1.1 m, so also a wall right next to a
 hit on the ground; [damage to buildings](buildings.md#damage-to-buildings)), with 30 bits of rubble
 in their colours; a scorch on the ground; bushes within 3 m blown away; trees within 3 m felled,
 crowns within 8 m set on fire, leaves off trees within 10 m ([plants](foliage.md#explosions));
@@ -41,7 +41,7 @@ rocket launcher, in metres; its smoke was see-through, here nothing is, so a puf
 
 Then a shockwave travels out at 25 m/s (slow on purpose, so you see it ripple) and reaches:
 
-- **Windows** within 5 m: they shatter, with a quarter of a shot window's shards.
+- **Windows** within 12.5 m: they shatter, with a quarter of a shot window's shards.
 - **People**, by the rules in `people/damage.ts` (`blastEffect`):
 
 | Distance | Adults |
