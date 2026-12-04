@@ -22,7 +22,7 @@ import type { PeopleModule, Person } from '../people';
 import { peopleSettings, type PeopleSettings } from '../settings';
 import { WALK_CADENCE, applyPose, rigOf } from '../walk';
 import { planGroups, type GroupType } from './groups';
-import { buildNetwork, heightOn, isCrossing, type WalkNetwork, type Way, type WayKind } from './network';
+import { buildNetwork, crowdedSidewalks, heightOn, isCrossing, type WalkNetwork, type Way, type WayKind } from './network';
 
 /** A point of a leader's trail, `d` metres along it. */
 interface Crumb {
@@ -144,6 +144,7 @@ export class PedestriansModule implements GameModule {
   readonly id = 'pedestrians';
   settings!: PeopleSettings;
   network: WalkNetwork = { nodes: [], ways: [], doors: [] };
+  private doorFloor = 0;
   readonly groups: Group[] = [];
   /** Every walker by `index`. */
   private readonly all: Walker[] = [];
@@ -197,16 +198,17 @@ export class PedestriansModule implements GameModule {
       (this.trees[c] ??= []).push(x, z);
     }
 
-    // Everyone starts somewhere along the sidewalks, longer ways getting more of them.
-    const sidewalks = this.network.ways.map((w, i) => ({ w, i })).filter(({ w }) => w.kind === 'sidewalk');
-    const total = sidewalks.reduce((sum, { w }) => sum + w.length, 0);
+    // Everyone starts somewhere along the sidewalks, more of them along long ways near big buildings.
+    const sidewalks = crowdedSidewalks(this.network, s.crowd);
+    this.doorFloor = this.network.doors.reduce((sum, d) => sum + d.floor, 0);
+    const total = sidewalks.reduce((sum, { weight }) => sum + weight, 0);
     if (!total) return;
     const rng = world.rng.fork('pedestrians');
     let n = 0;
     planGroups(town.lots.length * s.perLot, s, rng.fork('groups')).forEach((plan, id) => {
       const own = rng.fork(id);
       let d = own.range(0, total);
-      const start = sidewalks.find(({ w }) => (d -= w.length) < 0) ?? sidewalks[0];
+      const start = sidewalks.find(({ weight }) => (d -= weight) < 0) ?? sidewalks[0];
       const forward = own.chance(0.5);
       const group: Group = {
         id,
@@ -615,11 +617,12 @@ export class PedestriansModule implements GameModule {
     person.revision++;
   }
 
-  /** All indoors long enough: out of a front door somewhere, the leader first. */
+  /** All indoors long enough: out of a front door somewhere (big buildings more often), the leader first. */
   private comeOut(g: Group): void {
     const { doors, nodes } = this.network;
     g.indoors = 0;
-    const door = doors[g.rng.int(0, doors.length - 1)];
+    let d = g.rng.range(0, this.doorFloor);
+    const door = doors.find((x) => (d -= x.floor) < 0) ?? doors[g.rng.int(0, doors.length - 1)];
     const node = nodes[door.node];
     g.way = node.ways[0];
     g.from = door.node;

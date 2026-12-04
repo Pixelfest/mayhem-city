@@ -6,6 +6,11 @@ module (ids `walker-0`…), so drawing, bullets and damage work as for anyone el
 - **Who gets them:** a generated town with buildings (`town.buildings` not false), or a city file
   with its own `roads` and a `settings.people`. `perLot` (1 to 10, default 4, 0 for none) times the
   number of all lots. `town-crowd` turns them off, so it keeps measuring its 4000.
+- **Where they are** (`crowdedSidewalks`, `crowd`): they start along the sidewalks, each drawing
+  people by its length times the floor space (footprint × storeys) of the buildings with a door
+  within `radius` (80 m), at least `least` (8%) of the busiest's per metre. Coming out, a door is
+  drawn by its building's floor space too. So the offices and flats of the centre are busy and the
+  suburbs quiet; a unit test checks the core has over three times the outskirts' walkers per metre.
 - **Groups** (`groups.ts`): 5% of all walkers are children, each family one adult (30%: two) with 1
   to 3 of them; 5% of the other adults walk in pairs; the rest alone.
 - **The walk network** (`network.ts`, no three.js): a walkway round every block and the town, 1.2 m

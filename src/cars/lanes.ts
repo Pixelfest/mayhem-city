@@ -91,7 +91,17 @@ export function pointAt(seg: Pick<Segment, 'pts' | 'cum' | 'length'>, s: number)
   const b = pts[i];
   const l = cum[i] - cum[i - 1] || 1;
   const k = (t - cum[i - 1]) / l;
-  return { p: [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k], d: unit(sub(b, a)) };
+  // The heading turns smoothly: at a corner it is halfway between the pieces either side, and
+  // in between it eases from one corner's heading to the next (a car turns, it does not jump).
+  const d = unit(sub(b, a));
+  let d0 = i > 1 ? unit(add(d, unit(sub(a, pts[i - 2])))) : null;
+  let d1 = i < pts.length - 1 ? unit(add(d, unit(sub(pts[i + 1], b)))) : null;
+  // At the ends of a curve the heading runs on as far past the piece's own as it turns at the
+  // other corner: the tangent, not the chord.
+  d0 ??= d1 ? unit(add(add(d, d), d1, -1)) : d;
+  d1 ??= unit(add(add(d, d), d0, -1));
+  const h = unit([d0[0] + (d1[0] - d0[0]) * k, d0[1] + (d1[1] - d0[1]) * k]);
+  return { p: [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k], d: h };
 }
 
 /** The heading at each end of a segment. */

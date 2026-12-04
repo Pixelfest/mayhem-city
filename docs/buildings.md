@@ -6,9 +6,11 @@ depends only on the seed, its own id and shape, and the town's radius, like the 
 - **Zones** (`world/zones.ts`): core, inner ring, outskirts, as shares of the town's radius; each
   lot's band edge moves a little (`blend`), so the zones mix where they meet.
 - **What a lot holds** is drawn from its zone's `mix`: `office`, `apartments`, `small-apartments`,
-  `house`, or a whole-lot `park` or `parking`. A type that does not fit its lot tries the next
-  smaller one the zone allows (`smaller`), then becomes a park. The city file can fix a lot:
-  `buildings: [{ lot | at: { x, z }, use, storeys? }]`.
+  `house`, or a whole-lot `park` or `parking`. The type then draws a style from its `styles`
+  weights ([Styles](#styles)); a style that does not fit the lot tries the type's others, then a type
+  that does not fit tries the next smaller one the zone allows (`smaller`), then the lot becomes a
+  park. The city file can fix a lot: `buildings: [{ lot | at: { x, z }, use, storeys?, style?,
+  seed?, facing? }]` (`seed` fixes the version, `facing` turns the front to the street on that side).
 - **Footprint:** in lot coordinates (`frameOf`: along the door's street, into the lot), inside the
   lot minus the type's front, side and back distances (`inset`, which cuts sharp corners off
   instead of letting them poke out). Shapes: `rect`, `L`, `U`, `court` (square corners, lined up
@@ -16,16 +18,18 @@ depends only on the seed, its own id and shape, and the town's radius, like the 
   `followLot` per type sets the share. Coverage per type and zone limits a plain block's size.
   Each outline side is `street`, `party` (right against the neighbour: no windows) or `plain`.
   `parts` are convex pieces for colliders.
-- **Storeys** count the ground floor; more near the middle. Shops (core, street side) raise the
-  ground floor. Pitched roofs (gable, hip) only go on plain rectangles.
+- **Storeys** count the ground floor; more near the middle, within the style's range. Shops (core,
+  street side) raise the ground floor. Pitched roofs (gable, hip, half-hipped) only go on plain
+  rectangles.
 - **The rest of the lot:** garden (houses: hedge, path, maybe a driveway that street trees keep
   clear of), park, car park (bays in rows) or paving, and their plants, which the foliage module
   plants (`plantsWanted`, `keepClear`).
-- **Parking spots** (`LotPlan.parking`): every bay of a car park (nose toward the row it backs
-  onto) and a house's driveway when it is long enough for a car (reversed in, nose to the street).
+- **Parking spots** (`LotPlan.parking`): every bay of a car park (2.9 by 6.3 m with a 6.5 m aisle,
+  so the biggest cars fit with room for their doors; nose toward the row it backs onto) and a house's driveway when it is long enough for a car (reversed in, nose to the street).
   The cars module parks town cars on them ([Cars](cars.md)).
 - **Drawing** (`model.ts`, `buildingsModule.ts`): each facade side is a `Facade` (`s` along, `y`
-  up, `o` out). Shells are merged per 100 m chunk into a `base` mesh (walls, bands, pillars,
+  up, `o` out), drawn as the look's facade (`punched`, `curtain` or `ribbon`, see [Styles](#styles)).
+  Shells are merged per 100 m chunk into a `base` mesh (walls, bands, pillars,
   balconies, awnings, roofs) and a `detail` mesh (window frames, sills, door frames) that only
   shows within `DETAIL.buildingDetailDistance`; glass panes are one `InstancedMesh` per chunk with a
   colour per pane (for lit windows at night later); `paneMatrix` turns the unit plane with a
@@ -51,8 +55,9 @@ depends only on the seed, its own id and shape, and the town's radius, like the 
 - **Damage and collapse:** see [Damage to buildings](#damage-to-buildings) below.
 - Tests: `mc.buildings()`, `mc.lots()`, `mc.pane(building, i)`, `mc.wreck(building)`,
   `mc.fractureStats()` (worker timing, kept out of the snapshot);
-  `snapshot().buildings` (`broken`, `shards`, `damage`). Scenarios `town-buildings`, `town-crowd`, `building-types`; plan tests in
-  `tests/unit/buildings.test.ts` run every lot of several towns.
+  `snapshot().buildings` (`broken`, `shards`, `damage`). Scenarios `town-buildings`, `town-crowd`,
+  `building-types`, `building-styles`; plan tests in `tests/unit/buildings.test.ts` run every lot of
+  several towns and every style of the showcase.
 
 Measured (medium, 1073×709, seed 7: 200 lots, about 185 buildings, 500 trees, 2,300 bushes) in
 headless Chromium on this laptop's integrated AMD Radeon (headless did not pick the RTX), with the
@@ -71,6 +76,56 @@ about 1 ms slower.)
 
 `town-crowd` is the town with 4000 people spread along its sidewalks (`Scenario.prepare` changes
 a city before the world is built).
+
+## Styles
+
+A type says where a building stands on its lot; its style (`buildings/styles.ts`, part of
+`BUILDING_SETTINGS` as `styles`, weights per type in `types.<type>.styles`) says what it looks like.
+A style is ranges and chances: storeys, floor heights, depth and width, shapes, roofs and pitch,
+which way the ridge runs, colours, and the facade. `lookOf` draws them once per building from its
+seed into `plan.look`, so every building is a version of its style: other proportions, window
+sizes, colours, roof and features. A weight of 0 lists a style for a type without drawing it in a
+town: it is only built when asked for (city file `style`, URL `&style=`, `withStyle`).
+
+- **Facades:** `punched` (windows on a grid of bays; `group` windows share one frame with mullions;
+  `stagger` keeps every other bay blank, swapping each storey; `plainWindows` is the share of window
+  columns on sides that face no street), `curtain` (glass between pillars or fins and floor bands;
+  a pane spans `span` bays) and `ribbon` (a band of glass along each storey between spandrels, cut
+  into panes no wider than `span`).
+- **Features** (sizes in `features`): bands at every floor, marl bands in brick (speklagen, by
+  colouring the wall in strips: no extra faces), corner pilasters, a cornice, half-timbering (posts,
+  rails, braces in blank bays), shutters, a bay window (erker) by the door, slab, strip and French
+  balconies, access galleries, a stair window over a portiek door, a door in the middle with the
+  windows in step around it. Roofs: flat with a parapet or a slab reaching out, gable, hip and
+  half-hipped (one shape: the hip starts at a height, the eaves for a hip, the ridge for a gable),
+  the ridge along the longer side, the street or into the lot, a chimney, dormers on the street
+  side, a window in a high gable. A pitched roof has its thickness (`damage.roofThickness`, the
+  same as its parts when it breaks): an underside in `roof.soffit` and an edge along the eaves and
+  verges, so it does not vanish when you look up at it. What stands out of a wall (corner
+  pilasters, timber, a cornice) stops under the eaves instead of poking through them. Galleries
+  and strip balconies are closed at both ends.
+- **In a town** each type draws its styles by weight (`types.<type>.styles`): the first look of
+  each type is rare now; small apartment buildings also come as portiek, post-war, warehouse and
+  modern blocks.
+- **The styles:** houses of Limburg and North Brabant (`house-langgevel`, the long Brabant farmhouse
+  under a half-hipped roof; `house-vakwerk`, South Limburg half-timbering; `house-mergel`, marl;
+  `house-maasland`, brick with marl bands; `house-thirties`; `house-cottage`, gable to the street;
+  `house-sixties`; `house-notable`, a herenhuis; `house-bungalow`; `house-new`), apartments
+  (`apartments-portiek`, `-gallery`, `-rebuild`, `-villa`, `-modern`, `-strips`, `-tower`, `-loft`,
+  `small-gable`, `small-thirties`), offices (`office-glass`, `-ribbon`, `-grid`, `-fins`, `-brick`,
+  `-tower`, `-piers`, `-pavilion`, `-checker`, `-frame`), and the first look of each type
+  (`apartments-classic`, `small-classic`, `house-classic`).
+- **Fewer triangles:** a window frame leaves out the faces that are always hidden (posts under the
+  top bar and on the sill; the posts' outer sides close the top bar's ends): 28 triangles for a
+  window instead of 40, and 6 for each further window of a group. With the styles' fewer windows
+  (grouped, staggered, blank back walls, curtain panes across two bays, ribbons), the buildings
+  of three towns (seeds 1, 7 and 42, 200 lots) went from 1.21M triangles and 40k panes to 0.69M
+  and 30k (unit test `keep a town of buildings under its triangle budget`). Offices have 42% fewer
+  panes; punched offices have frames where glass offices had none, so their triangles went from
+  53k to 97k, while apartments went from 0.80M to 0.35M.
+- **Scenario `building-styles`:** a grid of blocks, one building each, fronts to the south, a label
+  over each: ten houses, ten apartment buildings, ten offices. `&seed=` draws other versions;
+  `&style=<name>` builds the whole row of that style's types in it, ten versions side by side.
 
 ## Damage to buildings
 

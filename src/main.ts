@@ -27,6 +27,8 @@ import { DEFAULT_SCENARIO } from './scenarios';
  *   &cars=1           cars per lot in a town, every zone (0 to 4, fractions too; 0 for none)
  *   &parts=2          how finely buildings break when hit (0.25 to 4; 1 is normal, 2 twice the parts)
  *   &perf=1           show the timing overlay (the I key toggles it)
+ *   &style=house-vakwerk  every building of that style's type in that style, each its own version
+ *                     (styles in src/buildings/styles.ts)
  */
 const params = new URLSearchParams(location.search);
 const seedParam = params.get('seed');
@@ -60,6 +62,7 @@ Game.create({
   carsPerLot,
   parts,
   perf: params.get('perf') === '1',
+  buildingStyle: params.get('style') ?? undefined,
 })
   .then((game) => {
     window.mc = createTestApi(game);

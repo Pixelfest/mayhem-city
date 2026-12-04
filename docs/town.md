@@ -2,7 +2,8 @@
 
 - **The road graph is the stored truth** (`core/roads.ts`): `nodes { id, x, z }`,
   `edges { a, b, type }`, `lotArea` and `areas { x, z, use: park | square }`. A city file has it as
-  `roads`, or asks for a generated one with `town: { layout: "voronoi", lots: 100 }`. The editor
+  `roads`, or asks for a generated one with `town: { layout: "voronoi", lots: 100 }` (20 to 1200;
+  the field grows to 2.2 times the town's radius when the file's `ground.size` is smaller). The editor
   (not built yet) will change the graph and nothing else.
 - **Everything else is derived** (`world/roads/derive.ts`, no three.js): blocks are the faces of
   the graph, lots are cut out of blocks, every lot touches a street and has a front `door`

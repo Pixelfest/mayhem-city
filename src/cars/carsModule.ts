@@ -250,8 +250,8 @@ export class CarsModule implements GameModule {
       used.add(spot);
       // Not quite in the middle of the bay, not quite straight.
       const jitter = rng.fork(c.id);
-      const turn = jitter.range(-4, 4);
-      const side = jitter.range(-0.15, 0.15);
+      const turn = jitter.range(-s.parkJitter.turn, s.parkJitter.turn);
+      const side = jitter.range(-s.parkJitter.side, s.parkJitter.side);
       const a = (spot.facing * Math.PI) / 180;
       this.addParked(c.id, c.style, c.paint, c.colour, spot.x + Math.cos(a) * side, this.ground + 0.02, spot.z + Math.sin(a) * side, spot.facing + turn);
     }

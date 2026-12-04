@@ -123,7 +123,8 @@
         "z": -15
       },
       "use": "office",
-      "storeys": 10
+      "storeys": 10,
+      "style": "office-frame"
     },
     {
       "at": {
@@ -131,7 +132,8 @@
         "z": -15
       },
       "use": "apartments",
-      "storeys": 6
+      "storeys": 6,
+      "style": "apartments-strips"
     },
     {
       "at": {
@@ -139,7 +141,8 @@
         "z": -15
       },
       "use": "small-apartments",
-      "storeys": 3
+      "storeys": 3,
+      "style": "small-thirties"
     },
     {
       "at": {
@@ -147,7 +150,8 @@
         "z": -15
       },
       "use": "house",
-      "storeys": 2
+      "storeys": 2,
+      "style": "house-bungalow"
     },
     {
       "at": {

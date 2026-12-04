@@ -278,17 +278,19 @@ export const CAR_SETTINGS = {
    * park), else in the nearest free bay within `parkingReach` (m). Cars with no space are left out.
    */
   perLot: { core: 1, inner: 1, outskirts: 1 } as Record<string, number>,
-  drivingShare: 0.3,
+  drivingShare: 0.5,
   parkingReach: 150,
   /** Longest car that parks on a driveway (m); longer ones take a bay. */
   drivewayLength: 5,
+  /** A parked car stands up to this far off the middle of its spot (m) and this far turned (degrees), so rows do not look stamped out. */
+  parkJitter: { side: 0.08, turn: 1.2 },
   /** Driving cars start at least this far apart (m). */
   startGap: 15,
 
   /** How cars drive. Speeds in m/s, accelerations in m/s², distances in m, times in s. */
   traffic: {
-    /** 30 km/h. */
-    maxSpeed: 8.33,
+    /** 50 km/h. */
+    maxSpeed: 13.89,
     /** Fastest through a bend or a turn: sideways acceleration at most `turnGrip`, and never below `minTurnSpeed`. */
     turnGrip: 2,
     minTurnSpeed: 3.3,

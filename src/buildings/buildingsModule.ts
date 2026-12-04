@@ -691,6 +691,7 @@ export class BuildingsModule implements GameModule {
       id: b.id,
       lot: b.lot,
       type: b.type,
+      style: b.style,
       zone: b.zone,
       shape: b.shape,
       storeys: b.storeys,

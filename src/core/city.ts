@@ -152,6 +152,12 @@ export interface BuildingSpec {
   use: LotUse;
   /** Storeys, the ground floor included; default drawn for the type. */
   storeys?: number;
+  /** A style from the buildings' settings (`settings.buildings.styles`); default drawn for the type. */
+  style?: string;
+  /** Fixes the building's version: everything drawn for it comes from this seed. */
+  seed?: number;
+  /** The front faces the street on this side (degrees, 0 north); default the lot's longest street side. */
+  facing?: number;
 }
 
 export interface PersonSpec extends Spawn {
@@ -253,6 +259,9 @@ export function validateCity(data: unknown): string[] {
         if (!(LOT_USES as readonly unknown[]).includes(b.use)) errors.push(`buildings[${i}].use: expected one of ${LOT_USES.join(', ')}`);
         if (b.storeys !== undefined && (!isNum(b.storeys) || b.storeys < 1 || b.storeys > 40 || !Number.isInteger(b.storeys)))
           errors.push(`buildings[${i}].storeys: expected a whole number from 1 to 40`);
+        if (b.style !== undefined && typeof b.style !== 'string') errors.push(`buildings[${i}].style: expected a style name`);
+        if (b.seed !== undefined && !isNum(b.seed)) errors.push(`buildings[${i}].seed: expected a number`);
+        if (b.facing !== undefined && !isNum(b.facing)) errors.push(`buildings[${i}].facing: expected a number`);
       });
   }
   if (!Array.isArray(data.people)) errors.push('people: expected an array');

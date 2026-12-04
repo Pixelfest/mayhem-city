@@ -5,7 +5,7 @@
  */
 import { area, centroid, dist, lerp, offsetPolygon, segmentsCross, type Point } from '../../core/geometry2d';
 import { hash32, Rng } from '../../core/rng';
-import { entrance, frameOf, toLocal, toWorld, type LotPlan } from '../../buildings/plan';
+import { entrance, frameOf, toLocal, toWorld, type BuildingPlan, type LotPlan } from '../../buildings/plan';
 import { KERB_OFFSET, streetEnds, type Town } from '../../world/roads/derive';
 import { ROAD_SETTINGS } from '../../world/roads/settings';
 import type { PeopleSettings } from '../settings';
@@ -35,6 +35,8 @@ export interface Way {
 export interface Door {
   node: number;
   building: string;
+  /** The building's floor space (m²): bigger buildings let more people out. */
+  floor: number;
 }
 
 export interface WalkNetwork {
@@ -70,6 +72,12 @@ const clearOf = (p: Point, q: Point, trunks: readonly Point[], room: number) =>
   });
 
 const crosses = (p: Point, q: Point, outline: readonly Point[]) => outline.some((a, i) => segmentsCross(p, q, a, outline[(i + 1) % outline.length]));
+
+/** Floor space of a building: its footprint (less a courtyard) times its storeys. */
+export function floorSpace(b: BuildingPlan): number {
+  const f = b.footprint;
+  return Math.max(0, area(f.outline) - (f.hole ? area(f.hole) : 0)) * b.storeys;
+}
 
 export function buildNetwork(town: Town, lots: readonly LotPlan[], trunks: readonly Point[], s: PeopleSettings, seed: number): WalkNetwork {
   const nodes: WalkNode[] = [];
@@ -192,7 +200,7 @@ export function buildNetwork(town: Town, lots: readonly LotPlan[], trunks: reado
     const street = join(out);
     if (crosses(before, out, b.footprint.outline) || crosses(out, pos(street), b.footprint.outline)) continue;
     const door = node(sill);
-    nodes[door].door = doors.push({ node: door, building: b.id }) - 1;
+    nodes[door].door = doors.push({ node: door, building: b.id, floor: floorSpace(b) }) - 1;
     // Door, doorstep, (front gate), sidewalk. A building right on its lot's edge has its doorstep
     // on the walkway itself: then that spot is the sidewalk's.
     let last = door;
@@ -234,4 +242,23 @@ export function buildNetwork(town: Town, lots: readonly LotPlan[], trunks: reado
     link(last, side.b, side.kind);
   }
   return { nodes, ways, doors };
+}
+
+/**
+ * The sidewalks and how many walkers each draws: its length times the floor space of the buildings
+ * with a door within `radius`, at least `least` of the busiest's per metre.
+ */
+export function crowdedSidewalks(net: WalkNetwork, crowd: PeopleSettings['crowd']): { w: Way; i: number; weight: number }[] {
+  const { nodes, ways, doors } = net;
+  const list = ways
+    .map((w, i) => ({ w, i, weight: 0 }))
+    .filter(({ w }) => w.kind === 'sidewalk');
+  for (const s of list) {
+    const x = (nodes[s.w.a].x + nodes[s.w.b].x) / 2;
+    const z = (nodes[s.w.a].z + nodes[s.w.b].z) / 2;
+    for (const d of doors) if (Math.hypot(nodes[d.node].x - x, nodes[d.node].z - z) < crowd.radius) s.weight += d.floor;
+  }
+  const most = list.reduce((m, s) => Math.max(m, s.weight), 0);
+  for (const s of list) s.weight = s.w.length * (most ? Math.max(crowd.least, s.weight / most) : 1);
+  return list;
 }

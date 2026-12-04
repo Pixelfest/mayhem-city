@@ -7,8 +7,8 @@ import { GRAVITY, type World } from '../core/world';
 import { personCapsule } from '../people/people';
 import { applyWalk, buildPerson, personDims, randomLook, type PersonLook } from '../people/personModel';
 
-export const WALK_SPEED = 4;
-export const RUN_SPEED = 8;
+export const WALK_SPEED = 5;
+export const RUN_SPEED = 12;
 export const JUMP_SPEED = 5;
 
 /** What the player wants to do this step: from the keyboard, or set by a test (`mc.setInput`). */

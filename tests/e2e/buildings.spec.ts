@@ -135,6 +135,36 @@ test('building types: one of each, a window breaks when shot, walls stop you', a
   expect(errors).toEqual([]);
 });
 
+test('building styles: thirty buildings in their styles; &style= builds a row as versions of one', async ({ page }) => {
+  test.setTimeout(180_000);
+  const errors = await boot(page, 'scenario=building-styles&paused=1&detail=medium');
+  const buildings = await page.evaluate(() => window.mc!.buildings());
+  expect(buildings.length).toBe(30);
+  expect(new Set(buildings.map((b) => b.style)).size).toBe(30);
+  for (const b of buildings) expect(Math.abs(b.door.facing - 180), b.style).toBeLessThan(1);
+  const count = (type: string) => buildings.filter((b) => b.type === type).length;
+  expect([count('house'), count('apartments') + count('small-apartments'), count('office')]).toEqual([10, 10, 10]);
+  expect(buildings.find((b) => b.style === 'house-langgevel')!.storeys).toBe(1);
+  const drawing = await page.evaluate(() => window.mc!.drawing());
+  expect(drawing.drawCalls).toBeLessThan(200);
+  await page.screenshot({ path: 'test-results/building-styles.png' });
+
+  await page.goto('/?scenario=building-styles&paused=1&detail=low&style=house-vakwerk');
+  await page.waitForFunction(() => window.mc?.ready || window.mcFatal, null, { timeout: 90_000 });
+  const row = await page.evaluate(() => window.mc!.buildings().filter((b) => b.type === 'house'));
+  expect(row.map((b) => b.style)).toEqual(Array(10).fill('house-vakwerk'));
+  expect(new Set(row.map((b) => JSON.stringify(b.outline))).size).toBe(10);
+  await page.evaluate(() => {
+    const r = window.mc!.game.rig;
+    r.distance = 120;
+    r.target.set(0, 0, 55);
+    r.placeTop();
+    window.mc!.wait(0.1);
+  });
+  await page.screenshot({ path: 'test-results/building-styles-vakwerk.png' });
+  expect(errors).toEqual([]);
+});
+
 test('foliage: six trees and eight bushes; trunks stop you, bushes do not', async ({ page }) => {
   const errors = await boot(page, 'scenario=foliage&paused=1&detail=medium');
   const snap = await page.evaluate(() => window.mc!.snapshot());

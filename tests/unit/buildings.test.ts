@@ -4,7 +4,10 @@ import { Rng } from '../../src/core/rng';
 import { checkSettings, mergeSettings } from '../../src/core/settings';
 import * as THREE from 'three';
 import { buildBuilding, paneMatrix } from '../../src/buildings/model';
-import { planTown, type LotPlan } from '../../src/buildings/plan';
+import { planTown, withStyle, type BuildingPlan, type LotPlan } from '../../src/buildings/plan';
+import { fracture } from '../../src/buildings/fracture';
+import type { CityData } from '../../src/core/city';
+import { readFileSync } from 'node:fs';
 import { BUILDING_SETTINGS } from '../../src/buildings/settings';
 import { deriveTown, type Town } from '../../src/world/roads/derive';
 import { generateTown } from '../../src/world/roads/voronoi';
@@ -148,15 +151,15 @@ describe('building models', () => {
 
 describe('settings overrides', () => {
   it('merge a partial copy and refuse unknown keys or wrong kinds', () => {
-    const merged = mergeSettings(BUILDING_SETTINGS, { mix: { core: { office: 1, apartments: 0 } }, window: { bay: 4 } }, 'settings.buildings');
+    const merged = mergeSettings(BUILDING_SETTINGS, { mix: { core: { office: 1, apartments: 0 } }, window: { frame: 0.2 } }, 'settings.buildings');
     expect(merged.mix.core.office).toBe(1);
     expect(merged.mix.core.apartments).toBe(0);
     expect(merged.mix.inner).toEqual(BUILDING_SETTINGS.mix.inner);
-    expect(merged.window).toEqual({ ...BUILDING_SETTINGS.window, bay: 4 });
-    expect(BUILDING_SETTINGS.window.bay).toBe(3.6);
-    expect(checkSettings(BUILDING_SETTINGS, { windows: {}, window: { bay: 'wide' }, accents: ['red'] }, 'settings.buildings')).toEqual([
+    expect(merged.window).toEqual({ ...BUILDING_SETTINGS.window, frame: 0.2 });
+    expect(BUILDING_SETTINGS.window.frame).toBe(0.12);
+    expect(checkSettings(BUILDING_SETTINGS, { windows: {}, window: { frame: 'wide' }, accents: ['red'] }, 'settings.buildings')).toEqual([
       'settings.buildings.windows: unknown setting',
-      'settings.buildings.window.bay: expected number',
+      'settings.buildings.window.frame: expected number',
       'settings.buildings.accents: expected an array of number',
     ]);
   });
@@ -186,5 +189,92 @@ describe('parking spots', () => {
       const driveways = houses.filter((p) => p.parking.some((s) => s.kind === 'driveway')).length;
       expect(driveways / houses.length).toBeGreaterThan(0.25);
     }
+  });
+});
+
+describe('building styles', () => {
+  const city = JSON.parse(readFileSync('public/cities/building-styles.json', 'utf8')) as CityData;
+  const zones = { ...ZONE_SETTINGS, ...(city.settings!.zones as object) };
+  const showcase = (seed: number, c: CityData = city, s = BUILDING_SETTINGS) =>
+    planTown(deriveTown(c.roads!, seed), s, zones, seed, c.buildings).map((p) => p.building).filter((b): b is BuildingPlan => b !== null);
+
+  it('are all known to a type, and every type lists only known styles', () => {
+    const listed = new Set(Object.values(BUILDING_SETTINGS.types).flatMap((t) => Object.keys(t.styles)));
+    expect([...listed].filter((k) => !(k in BUILDING_SETTINGS.styles))).toEqual([]);
+    expect(Object.keys(BUILDING_SETTINGS.styles).filter((k) => !listed.has(k))).toEqual([]);
+  });
+
+  it('build the showcase: ten houses, ten apartment buildings, ten offices, each in its own style, fronts to the south', () => {
+    const all = showcase(1);
+    expect(all.length).toBe(30);
+    for (const b of all) {
+      const spec = city.buildings!.find((s) => s.style === b.style)!;
+      expect(b.type, b.style).toBe(spec.use);
+      expect(Math.abs(((b.door.facing - 180 + 540) % 360) - 180), b.style).toBeLessThan(1);
+      const st = BUILDING_SETTINGS.styles[b.style];
+      if (st.roofs.flat === 0) expect(b.roof, b.style).not.toBe('flat');
+    }
+    const houses = all.filter((b) => b.type === 'house');
+    expect(new Set(houses.map((b) => b.style)).size).toBe(10);
+    expect(houses.some((b) => b.roof === 'halfhip')).toBe(true);
+  });
+
+  it('give another version for another seed, the same one for the same seed', () => {
+    const a = showcase(1);
+    const b = showcase(2);
+    expect(JSON.stringify(showcase(1))).toBe(JSON.stringify(a));
+    const differ = a.filter((x, i) => JSON.stringify(x.look) !== JSON.stringify(b[i].look) || x.storeys !== b[i].storeys || x.colors.wall !== b[i].colors.wall);
+    expect(differ.length).toBeGreaterThan(20);
+  });
+
+  it('build a whole row in one style with withStyle, each a version of its own', () => {
+    const rows = showcase(1, withStyle(city, 'house-vakwerk'), mergeSettings(BUILDING_SETTINGS, withStyle(city, 'house-vakwerk').settings!.buildings, 's'));
+    const vakwerk = rows.filter((b) => b.style === 'house-vakwerk');
+    expect(vakwerk.length).toBe(10);
+    expect(new Set(vakwerk.map((b) => JSON.stringify([b.look, b.colors, b.roofPitch]))).size).toBe(10);
+    expect(() => withStyle(city, 'nope')).toThrow(/Unknown building style/);
+  });
+
+  it('give pitched roofs a thickness: an underside you see from below, and nothing standing out through the eaves', () => {
+    for (const plan of showcase(1).filter((b) => b.roof !== 'flat')) {
+      const { base } = buildBuilding(plan, BUILDING_SETTINGS, 0);
+      const p = base.position;
+      let under = 0;
+      for (let i = 0; i < p.length; i += 9) {
+        const a = new THREE.Vector3(p[i], p[i + 1], p[i + 2]);
+        const n = new THREE.Vector3(p[i + 3], p[i + 4], p[i + 5]).sub(a).cross(new THREE.Vector3(p[i + 6], p[i + 7], p[i + 8]).sub(a)).normalize();
+        if (n.y < -0.3 && Math.min(p[i + 1], p[i + 4], p[i + 7]) > plan.height - 1) under++;
+      }
+      expect(under, plan.style).toBeGreaterThan(3);
+    }
+  });
+
+  it('refuse a style the settings do not know', () => {
+    const bad = { ...city, buildings: [{ ...city.buildings![0], style: 'nope' }] };
+    expect(() => showcase(1, bad)).toThrow(/unknown style "nope"/);
+  });
+
+  it('break up like any other building: walls, floors and a roof that stand on the ground', () => {
+    for (const plan of showcase(3)) {
+      const f = fracture(plan, BUILDING_SETTINGS, 0);
+      expect(f.parts.length, plan.style).toBeGreaterThan(10);
+      expect([...f.baseline].every(Number.isFinite), plan.style).toBe(true);
+      if (plan.roof !== 'flat') expect(f.parts.some((p) => p.cover), plan.style).toBe(true);
+    }
+  });
+
+  it('keep a town of buildings under its triangle budget (frames without hidden faces, fewer windows)', () => {
+    let triangles = 0;
+    let panes = 0;
+    for (const seed of [1, 7, 42])
+      for (const p of plans(seed)) {
+        if (!p.building) continue;
+        const parts = buildBuilding(p.building, BUILDING_SETTINGS, 0);
+        triangles += parts.base.triangles + parts.detail.triangles;
+        panes += parts.panes.length;
+      }
+    // Before styles: 1.21M triangles and 40k panes for these three towns.
+    expect(triangles).toBeLessThan(800_000);
+    expect(panes).toBeLessThan(34_000);
   });
 });

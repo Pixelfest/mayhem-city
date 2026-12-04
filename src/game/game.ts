@@ -6,6 +6,7 @@ import { DETAIL, saveDetailLevel, type DetailLevel } from '../core/detail';
 import { yawToFacing } from '../core/math';
 import { BlastModule } from '../blast/blastModule';
 import { World } from '../core/world';
+import { withStyle } from '../buildings/plan';
 import { BuildingsModule } from '../buildings/buildingsModule';
 import { CarsModule } from '../cars/carsModule';
 import { entrance, type BuildingPlan } from '../buildings/plan';
@@ -20,6 +21,7 @@ import { PeopleModule } from '../people/people';
 import { PlayerModule, idleIntent } from '../player/player';
 import { getScenario, type Scenario } from '../scenarios';
 import { GroundModule } from '../world/ground';
+import { townRadius } from '../world/roads/voronoi';
 import { RoadsModule } from '../world/roads/roadsModule';
 import { CameraRig, type Projection, type ViewMode } from './cameraRig';
 import { Hud } from './hud';
@@ -55,6 +57,8 @@ export interface GameOptions {
   parts?: number;
   /** Show the timing overlay from the start (`?perf=1`; the I key toggles it). */
   perf?: boolean;
+  /** Builds every building of this style's type in this style (`withStyle`). */
+  buildingStyle?: string;
 }
 
 /**
@@ -130,6 +134,9 @@ export class Game {
       const buildings = (city.settings?.buildings ?? {}) as { damage?: object };
       city = { ...city, settings: { ...city.settings, buildings: { ...buildings, damage: { ...buildings.damage, detail: o.parts } } } };
     }
+    if (o.buildingStyle !== undefined) city = withStyle(city, o.buildingStyle);
+    // A big town gets a field to match, with room round it.
+    if (city.town) city = { ...city, ground: { size: Math.max(city.ground.size, Math.ceil(townRadius(city.town.lots) * 2.2)) } };
     const world = await World.create(city, o.seed ?? city.seed);
     const ground = await world.add(new GroundModule());
     const roads = await world.add(new RoadsModule());

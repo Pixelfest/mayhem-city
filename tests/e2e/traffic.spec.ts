@@ -16,16 +16,16 @@ test('town traffic: cars drive the streets and park on the lots, and keep moving
   const errors = await open(page, 'town-traffic');
   const start = await page.evaluate(() => window.mc!.snapshot().cars);
   expect(start.driving).toBeGreaterThan(5);
-  expect(start.parked).toBeGreaterThan(start.driving);
+  expect(start.parked).toBeGreaterThan(start.driving / 2);
   const after = await page.evaluate(() => {
     const mc = window.mc!;
     mc.wait(30);
     return { snap: mc.snapshot().cars, cars: mc.cars() };
   });
   await page.screenshot({ path: 'test-results/town-traffic.png' });
-  // Most driving cars are moving at any time; none faster than 30 km/h.
+  // Most driving cars are moving at any time; none faster than 50 km/h.
   expect(after.snap.moving).toBeGreaterThan(after.snap.driving / 2);
-  for (const c of after.cars) expect(c.speed * 3.6, c.id).toBeLessThanOrEqual(30.01);
+  for (const c of after.cars) expect(c.speed * 3.6, c.id).toBeLessThanOrEqual(50.01);
   // Parked cars stay where they are.
   const parked = start.cars.filter((c) => !after.cars.find((d) => d.id === c.id)!.driving);
   for (const c of parked) {

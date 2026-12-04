@@ -142,9 +142,12 @@ function landUses(graph: RoadGraph, rng: Rng, radius: number): NonNullable<RoadG
   return areas;
 }
 
+/** About how far a generated town of `lots` lots reaches from its middle (m). */
+export const townRadius = (lots: number): number => RADIUS_100 * Math.sqrt(lots / 100);
+
 /** A town with about `spec.lots` lots. The same rng state gives the same town. */
 export function generateTown(rng: Rng, spec: TownSpec, lotSeed: number): RoadGraph {
-  const radius = RADIUS_100 * Math.sqrt(spec.lots / 100);
+  const radius = townRadius(spec.lots);
   let graph: RoadGraph | null = null;
   for (let n = 0; n < ATTEMPTS && !graph; n++) {
     const candidate = attempt(rng.fork(`attempt:${n}`), radius);
