@@ -16,6 +16,14 @@ export const SHADOW_FADE = [0.7, 0.97] as const;
 const AHEAD = 0.6;
 /** Room above the ground for the tallest thing that casts a shadow (m). */
 const HEADROOM = 250;
+/**
+ * How far shadows are pulled back towards the sun (depth bias) and off the surface they fall on
+ * (normal bias), in shadow-map texels. Both are set in metres from the texel size, so they do not
+ * grow with the shadow camera's depth range: a fixed depth bias did, and left a gap of up to half a
+ * metre under every roof edge.
+ */
+const DEPTH_BIAS_TEXELS = 1;
+const NORMAL_BIAS_TEXELS = 1;
 
 const FADE_FUNCTION = `
 float shadowEdgeFade( vec4 shadowCoord ) {
@@ -70,5 +78,7 @@ export function placeSun(sun: THREE.DirectionalLight, toSun: THREE.Vector3, focu
     cam.far = distance + range * 2;
     cam.updateProjectionMatrix();
   }
-  sun.shadow.normalBias = texel * 0.25;
+  // three.js adds `bias` to the depth stored in the map, which runs 0..1 from near to far.
+  sun.shadow.bias = -(texel * DEPTH_BIAS_TEXELS) / (cam.far - cam.near);
+  sun.shadow.normalBias = texel * NORMAL_BIAS_TEXELS;
 }

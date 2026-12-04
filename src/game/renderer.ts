@@ -28,7 +28,6 @@ export class Renderer {
     this.gl.info.autoReset = false;
     scene.background = new THREE.Color(SKY);
     scene.fog = new THREE.Fog(SKY, detail.viewDistance * 0.45, detail.viewDistance);
-    this.sun.shadow.bias = -0.0005;
     scene.add(this.sun, this.sun.target, this.hemi);
     this.applyDetail(detail);
   }
@@ -42,7 +41,9 @@ export class Renderer {
     this.gl.setPixelRatio(Math.min(window.devicePixelRatio || 1, detail.maxPixelRatio));
     this.gl.shadowMap.enabled = detail.shadows;
     this.sun.castShadow = detail.shadows;
-    this.sun.shadow.mapSize.set(detail.shadowMapSize, detail.shadowMapSize);
+    const size = this.shadowMapSize;
+    this.sun.shadow.mapSize.set(size, size);
+    this.sun.shadow.radius = detail.shadowSoftness;
     if (this.sun.shadow.map) {
       this.sun.shadow.map.dispose();
       this.sun.shadow.map = null;
@@ -55,6 +56,11 @@ export class Renderer {
         const m = (o as THREE.Mesh).material;
         if (m) for (const x of Array.isArray(m) ? m : [m]) x.needsUpdate = true;
       });
+  }
+
+  /** The shadow map's side in texels: the detail level's, or less where the graphics card can't. */
+  get shadowMapSize(): number {
+    return Math.min(this.detail.shadowMapSize, this.gl.capabilities.maxTextureSize);
   }
 
   resize(width: number, height: number): void {
@@ -87,7 +93,7 @@ export class Renderer {
    */
   render(camera: THREE.Camera, focus: THREE.Vector3, overlay?: { scene: THREE.Scene; camera: THREE.Camera }, ahead = false): void {
     const forward = ahead ? camera.getWorldDirection(new THREE.Vector3()) : null;
-    placeSun(this.sun, this.sunDirection, focus, forward, this.detail.shadowRange, this.detail.shadowMapSize);
+    placeSun(this.sun, this.sunDirection, focus, forward, this.detail.shadowRange, this.shadowMapSize);
     this.gl.info.reset();
     this.gl.render(this.scene, camera);
     if (!overlay) return;

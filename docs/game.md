@@ -18,12 +18,17 @@ there, kerb height included.
 ## Sun and shadows
 
 One directional light with one shadow map (`game/shadows.ts`), over a square of
-`DETAIL.shadowRange` (half side: 80 m medium, 140 m high, 220 m ultra; maps of 2048 / 4096 / 4096).
+`DETAIL.shadowRange` (half side: 80 m medium, 140 m high, 220 m ultra; maps of 4096 / 8192 / 8192,
+about 4 / 3.5 / 5.5 cm a texel, capped at the graphics card's largest texture).
 
 - In first person the square lies ahead of you (`AHEAD` of its half side), in the top view
   around what you look at.
-- It moves in whole texels, so shadows do not crawl or shimmer as you walk; `normalBias` follows
-  the texel size.
+- It moves in whole texels, so shadows do not crawl or shimmer as you walk.
+- Both biases are set in metres from the texel size (`DEPTH_BIAS_TEXELS`, `NORMAL_BIAS_TEXELS`).
+  three.js' `bias` is a share of the shadow camera's depth range (several hundred metres here), so
+  a fixed `-0.0005` used to move shadows 0.25–0.45 m away from what casts them: a lit strip under
+  every roof edge and balcony.
+- Edges are soft: `PCFShadowMap` blurs over `DETAIL.shadowSoftness` texels (`shadow.radius`).
 - Shadows fade out towards its edge (`SHADOW_FADE`) by a patch of three.js'
   `lights_fragment_begin` chunk, so nothing pops in at a line. A unit test fails if a three.js
   update moves the patched line.
