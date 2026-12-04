@@ -6,6 +6,7 @@ import { DETAIL, saveDetailLevel, type DetailLevel } from '../core/detail';
 import { yawToFacing } from '../core/math';
 import { BlastModule } from '../blast/blastModule';
 import { World } from '../core/world';
+import { withStyle } from '../buildings/plan';
 import { BuildingsModule } from '../buildings/buildingsModule';
 import { CarsModule } from '../cars/carsModule';
 import { entrance, type BuildingPlan } from '../buildings/plan';
@@ -52,6 +53,8 @@ export interface GameOptions {
   carsPerLot?: number;
   /** Overrides how finely buildings break (`settings.buildings.damage.detail`: 1 normal, 2 twice the parts). */
   parts?: number;
+  /** Builds every building of this style's type in this style (`withStyle`). */
+  buildingStyle?: string;
 }
 
 /** Ties the world to the page: rendering, cameras, input, HUD and the frame loop. */
@@ -110,6 +113,7 @@ export class Game {
       const buildings = (city.settings?.buildings ?? {}) as { damage?: object };
       city = { ...city, settings: { ...city.settings, buildings: { ...buildings, damage: { ...buildings.damage, detail: o.parts } } } };
     }
+    if (o.buildingStyle !== undefined) city = withStyle(city, o.buildingStyle);
     const world = await World.create(city, o.seed ?? city.seed);
     const ground = await world.add(new GroundModule());
     const roads = await world.add(new RoadsModule());

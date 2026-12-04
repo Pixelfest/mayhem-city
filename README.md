@@ -21,6 +21,8 @@ only with an adult. `&people=4` is the number per lot (1 to 10, default 4, `0` f
 `&cars=1` is the number of cars per lot (0 to 4, default 1): about a third drive, the rest park.
 `&parts=2` breaks buildings into twice as many (smaller) parts when they are hit (0.25 to 4,
 default 1; see [Damage to buildings](docs/buildings.md#damage-to-buildings)).
+`&style=house-vakwerk` builds every building of that style's type in that style, each a version of
+its own (the styles are in `src/buildings/styles.ts`; see [Styles](docs/buildings.md#styles)).
 
 **A new city:** the scenario picker's "New city" form takes a seed, a number of lots (20–400) and
 the number of people per lot, and opens a generated town with buildings, in first person ("Walk around") or from above. It
@@ -34,7 +36,9 @@ and about 100 lots, no buildings; `&seed=2` gives another), `town-buildings` (a 
 lots with buildings, gardens, car parks, street trees, people and cars; `&seed=`, `&lots=`, `&people=`, `&cars=`),
 `town-people` (a small town to watch the walkers in), `town-crowd` (the
 same town with 4000 people on its sidewalks, a speed check), `building-types`
-(one of each building type side by side, to shoot at), `foliage` (the trees and bushes),
+(one of each building type side by side, to shoot at), `building-styles` (ten houses of Limburg
+and North Brabant, ten apartment buildings and ten offices, each in its own style and labelled;
+`&seed=2` draws other versions, `&style=house-langgevel` a whole row of one style), `foliage` (the trees and bushes),
 `car-styles` (the car options: five saloons, five MPVs, four pickups, three vans),
 `town-traffic` (a small town with cars driving and parked; `&cars=`), `junction` (four cars at a
 crossroads at once), `zebra` (a car stops for you on a zebra crossing),

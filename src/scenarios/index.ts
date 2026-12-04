@@ -226,6 +226,28 @@ export const SCENARIOS: Scenario[] = [
     view: 'fps',
   },
   {
+    id: 'building-styles',
+    title: 'Building styles',
+    description:
+      'Thirty buildings in their styles, one per block, all fronts to the south, a label over each. Front row: ten houses of Limburg and North Brabant (langgevel farmhouse, vakwerk, marl, Maasland brick with marl bands, 1930s, cottage, 1960s, herenhuis, bungalow, 2000s). Middle row: ten apartment buildings (portiek, gallery, post-war, city villa, modern, balcony strips, tower, warehouse, gabled, 1930s flats). Back row: ten offices (glass, ribbon, grid, fins, brick, tower, piers, pavilion, checker, post-war). &seed=2 draws another version of each; &style=house-vakwerk builds a whole row in one style, ten versions of it.',
+    city: 'building-styles',
+    setup: (game) => {
+      game.ground.grid.visible = false;
+      for (const b of game.buildings.list()) {
+        const xs = b.outline.map(([x]) => x);
+        const zs = b.outline.map(([, z]) => z);
+        const ridge = b.roof === 'flat' ? 2 : 6;
+        const tag = label(game.buildings.settings.styles[b.style].label, (Math.min(...xs) + Math.max(...xs)) / 2, b.height + ridge, Math.max(...zs));
+        tag.scale.multiplyScalar(7);
+        game.world.scene.add(tag);
+      }
+      game.rig.distance = 260;
+      game.rig.pitch = (38 * Math.PI) / 180;
+      game.rig.target.set(0, 0, 10);
+      game.rig.placeTop();
+    },
+  },
+  {
     id: 'foliage',
     title: 'Trees and bushes',
     description:

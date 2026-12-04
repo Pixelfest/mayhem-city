@@ -37,8 +37,12 @@ Every model, from a building to a bush, follows this, so new things fit in witho
   to light at the top, brown trunks), ground (grass, paving, asphalt) and a few accents (awnings,
   doors). A new colour goes into the palette first.
 - **Variation from the seed, by colour and proportion,** never by noise or random detail: each
-  building picks a wall, trim, roof and frame colour from its type's families, and its size,
-  storeys and shape; each plant a shape variant, turn, size and slight tint.
+  building picks a style for its type, then a wall, trim, roof and frame colour from that style's
+  families, and its size, storeys, shape, window sizes and features from the style's ranges
+  (so every building is a version of its style); each plant a shape variant, turn, size and slight tint.
+- **Save triangles where they do not show:** a face that is always hidden (where a frame's post
+  meets its top bar) is left out, windows share a frame in groups, and walls that face no street
+  may stay blank. Glass panes are instances; a style with fewer, bigger panes is cheaper still.
 - **Square corners for most:** about 70–80% of buildings have square corners and line up with
   their street; the rest follow their lot's outline.
 
@@ -51,7 +55,7 @@ Read the page in the last column before changing what its row names.
 | `src/core/` | No DOM. `clock.ts` (simulation clock), `rng.ts` (seeded random), `city.ts` (city file format + validation), `citySource.ts` (where city files come from), `detail.ts` (detail levels and budgets), `module.ts` (the module interface), `world.ts` (clock + rng + Rapier + scene + modules). `roads.ts` (the road graph). | `roads.ts`: [Streets, blocks and lots](docs/town.md) |
 | `src/core/settings.ts` | `mergeSettings` / `checkSettings`: a city file's `settings` override merged over a module's defaults. | |
 | `src/world/` | Modules: ground and roads (`world/roads/`). `palette.ts` (the colours), `zones.ts` (core, inner ring, outskirts). | [Streets, blocks and lots](docs/town.md) |
-| `src/buildings/` | Buildings and lot contents: `settings.ts`, `plan.ts` (what stands on each lot, no three.js), `model.ts` (plan to triangles and glass panes), `buildingsModule.ts` (chunks, colliders, breaking glass, `damage()`). Damage: `fracture.ts` (breaking a building into irregular parts, pure), `fractureWorker.ts` + `fracturer.ts` (doing that in a Web Worker ahead of a hit), `wreck.ts` (a hit building: what stands, the collapse rules), `debris.ts` (falling sections and parts, the heap). | [Buildings and lots](docs/buildings.md), [Damage to buildings](docs/buildings.md#damage-to-buildings) |
+| `src/buildings/` | Buildings and lot contents: `settings.ts`, `styles.ts` (how each style looks, part of the settings), `plan.ts` (what stands on each lot, no three.js), `model.ts` (plan to triangles and glass panes), `buildingsModule.ts` (chunks, colliders, breaking glass, `damage()`). Damage: `fracture.ts` (breaking a building into irregular parts, pure), `fractureWorker.ts` + `fracturer.ts` (doing that in a Web Worker ahead of a hit), `wreck.ts` (a hit building: what stands, the collapse rules), `debris.ts` (falling sections and parts, the heap). | [Buildings and lots](docs/buildings.md), [Damage to buildings](docs/buildings.md#damage-to-buildings) |
 | `src/foliage/` | The plant library: `settings.ts`, `species.ts` (tree and bush shapes), `placement.ts` (parks, street trees, no three.js), `foliageModule.ts` (planting, instanced drawing, trunk colliders, burning), `fell.ts` (breaking a tree up, pure). | [Foliage](docs/foliage.md) |
 | `src/cars/` | Cars: `settings.ts` (each model's measurements, the real ranges per class, the mix, colours and traffic numbers), `model.ts` (a design to named low-poly parts, pure), `lanes.ts` (the lane graph from the road graph: lanes, junction links, conflicts, crossings; pure), `traffic.ts` (the drivers and the traffic rules; pure), `carsModule.ts` (town and city-file cars: owners, parking, instanced drawing, colliders, lights). | [Cars](docs/cars.md) |
 | `src/people/`, `src/player/` | Modules: other people, you. `people/batches.ts` draws the crowd. | [People](docs/people.md), [Looking around](docs/game.md#looking-around) |

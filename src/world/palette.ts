@@ -3,14 +3,19 @@
  * plants pick from these; a new colour goes here first, so the whole city stays in one style.
  */
 export const PALETTE = {
-  plaster: { cream: 0xe8dcc4, sand: 0xd9c9a8, terracotta: 0xc98f6b, greyBlue: 0xb7c4c9 },
-  brick: { red: 0x9e5b45, dark: 0x7e4a3a, light: 0xb07a5a },
+  plaster: { cream: 0xe8dcc4, sand: 0xd9c9a8, terracotta: 0xc98f6b, greyBlue: 0xb7c4c9, white: 0xeeebe2 },
+  brick: { red: 0x9e5b45, dark: 0x7e4a3a, light: 0xb07a5a, yellow: 0xc2a46e, brown: 0x6a4a3c, grey: 0x7d7670 },
+  /** Limburg marl (mergel), Belgian bluestone for plinths and sills, dark timber for half-timbering. */
+  stone: { marl: 0xd9cd9c, blue: 0x5b6064 },
+  wood: { dark: 0x3d3029, white: 0xe9e6dc },
+  /** Metal panels and fins of offices. */
+  metal: { grey: 0x7c8388, dark: 0x454b50 },
   concrete: { mid: 0xa9a9a3, dark: 0x8c8c87, light: 0xc4c2ba },
   glass: { glass: 0x5e7480, frame: 0x3a3f44, broken: 0x16191c },
-  roof: { tiles: 0x8a3e2e, slate: 0x5a4a42, flat: 0x6e6e6a },
+  roof: { tiles: 0x8a3e2e, slate: 0x5a4a42, flat: 0x6e6e6a, black: 0x37393c, thatch: 0x7a6a50, orange: 0xa3573a },
   foliage: { dark: 0x3e5f34, mid: 0x4f7a3a, light: 0x6b8f3e, trunk: 0x5b4636 },
   ground: { grass: 0x5f8a45, paving: 0x9a968c, asphalt: 0x4b4f55, mark: 0xeeeade, soil: 0x4a3b2c },
-  accent: { red: 0x8a3e2e, teal: 0x3f6e6a, ochre: 0xc9a43e },
+  accent: { red: 0x8a3e2e, teal: 0x3f6e6a, ochre: 0xc9a43e, green: 0x2f5a3c, blue: 0x2e4a66 },
   /**
    * Cars: paints as seen on European streets (greys, white, black and silver most, then dark blue
    * and red, a few greens, browns and bright ones), the wedge pickup's stainless steel, and the

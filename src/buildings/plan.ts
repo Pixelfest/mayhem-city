@@ -4,14 +4,16 @@
  * lot of many towns. A lot's plan depends only on the seed, its own id and shape, and the
  * town's radius, so changing one street leaves the buildings elsewhere alone.
  */
-import { BUILDING_TYPES, type BuildingSpec, type BuildingType, type LotUse } from '../core/city';
+import { BUILDING_TYPES, type BuildingSpec, type BuildingType, type CityData, type LotUse } from '../core/city';
+import { mergeSettings } from '../core/settings';
 import { area, centroid, clip, contains, dist, lerp, offsetPolygon, orientedBox, positive, type Point, type Shape } from '../core/geometry2d';
 import { hash32, Rng } from '../core/rng';
 import type { Clearance, PlantSpot } from '../foliage/placement';
 import { scatter } from '../foliage/placement';
 import type { Lot, Town } from '../world/roads/derive';
 import { zoneAt, type Zone, type ZoneSettings } from '../world/zones';
-import type { BuildingSettings, TypeSettings } from './settings';
+import { BUILDING_SETTINGS, type BuildingSettings, type TypeSettings } from './settings';
+import type { BalconyKind, FacadeKind, Ridge, StyleSettings } from './styles';
 
 /** Lot coordinates: `s` along the front street from `o`, `t` into the lot (`v`). */
 export interface Frame {
@@ -26,7 +28,7 @@ export function toLocal(f: Frame, p: Point): [number, number] {
 }
 
 export type ShapeKind = 'rect' | 'L' | 'U' | 'court' | 'lot';
-export type Roof = 'flat' | 'gable' | 'hip';
+export type Roof = 'flat' | 'gable' | 'hip' | 'halfhip';
 /** A facade side faces a street, stands against the neighbour (no windows), or is plain. */
 export type Side = 'street' | 'party' | 'plain';
 
@@ -48,10 +50,49 @@ export interface Footprint {
   parts: Point[][];
 }
 
+/** A style's ranges and chances, drawn for one building: what its facades and roof are made of. */
+export interface Look {
+  facade: FacadeKind;
+  bay: number;
+  group: number;
+  windowWidth: number;
+  windowHeight: number;
+  sill: number;
+  stagger: boolean;
+  plainWindows: number;
+  surround: number;
+  span: number;
+  pillarBay: number;
+  pillar: number;
+  pillarDepth: number;
+  band: number;
+  bandDepth: number;
+  floorBands: boolean;
+  /** Marl bands every this many metres, 0 for none. */
+  stripes: number;
+  quoins: number;
+  cornice: number;
+  timber: boolean;
+  shutters: boolean;
+  bayWindow: boolean;
+  balcony: BalconyKind | null;
+  gallery: boolean;
+  stairBay: boolean;
+  centreDoor: boolean;
+  ridge: Ridge;
+  overhang: number;
+  hipShare: number;
+  chimney: boolean;
+  dormers: number;
+}
+
 export interface BuildingPlan {
   id: string;
   lot: string;
   type: BuildingType;
+  /** Its style (`settings.styles`), and what was drawn from it for this building. */
+  style: string;
+  look: Look;
   zone: Zone;
   shape: ShapeKind;
   storeys: number;
@@ -67,9 +108,8 @@ export interface BuildingPlan {
   rect: Rect | null;
   /** The front door: where, facing which way (degrees), on which outline edge. */
   door: { x: number; z: number; facing: number; side: number };
-  colors: { wall: number; trim: number; roof: number; frame: number };
+  colors: { wall: number; trim: number; roof: number; frame: number; accent: number };
   shops: boolean;
-  balconies: boolean;
   /** For everything drawn from chance later (windows, roof boxes, awnings). */
   seed: number;
 }
@@ -253,7 +293,7 @@ function sidesOf(outline: Point[], lot: Lot, reach: number, partyGap: number): S
   });
 }
 
-function door(outline: Point[], sides: Side[], lot: Lot, margin: number): BuildingPlan['door'] {
+function door(outline: Point[], sides: Side[], lot: Lot, margin: number, centre: boolean): BuildingPlan['door'] {
   const want: Point = [lot.door.x, lot.door.z];
   let best = -1;
   let score = Infinity;
@@ -269,7 +309,7 @@ function door(outline: Point[], sides: Side[], lot: Lot, margin: number): Buildi
   const a = outline[best];
   const b = outline[(best + 1) % outline.length];
   const l = dist(a, b);
-  const k = clamp(((want[0] - a[0]) * (b[0] - a[0]) + (want[1] - a[1]) * (b[1] - a[1])) / (l * l), margin / l, 1 - margin / l);
+  const k = centre ? 0.5 : clamp(((want[0] - a[0]) * (b[0] - a[0]) + (want[1] - a[1]) * (b[1] - a[1])) / (l * l), margin / l, 1 - margin / l);
   const [x, z] = lerp(a, b, k);
   // Outward normal of a positive polygon's edge, as a compass facing.
   const nx = (b[1] - a[1]) / l;
@@ -302,7 +342,7 @@ interface Fitted {
 }
 
 /** A footprint of the wanted shape, or a simpler one when that does not fit. */
-function footprint(lot: Lot, f: Frame, allowed: Point[], t: TypeSettings, zone: Zone, rng: Rng, S: BuildingSettings['shapes']): Fitted | null {
+function footprint(lot: Lot, f: Frame, allowed: Point[], t: TypeSettings & StyleSettings, zone: Zone, rng: Rng, S: BuildingSettings['shapes']): Fitted | null {
   const local = allowed.map((q) => toLocal(f, q) as Point);
   const target = lot.area * rng.range(...t.coverage[zone]);
   const centre = toLocal(f, [lot.door.x, lot.door.z])[0];
@@ -357,13 +397,54 @@ function footprint(lot: Lot, f: Frame, allowed: Point[], t: TypeSettings, zone: 
   return { shape: 'rect', outline: world(pts), hole: null, parts: [world(pts)], rect: r };
 }
 
-function storeysFor(t: TypeSettings, closeness: number, rng: Rng, s: BuildingSettings): number {
+function storeysFor(t: StyleSettings, closeness: number, rng: Rng, s: BuildingSettings): number {
   const k = clamp(closeness * s.storeyBias + rng.range(-s.storeyJitter, s.storeyJitter), 0, 1);
   return Math.round(t.storeys[0] + (t.storeys[1] - t.storeys[0]) * k);
 }
 
-function planBuilding(lot: Lot, type: BuildingType, zone: Zone, closeness: number, s: BuildingSettings, rng: Rng, storeys?: number): BuildingPlan | null {
-  const t = s.types[type];
+const range = (rng: Rng, [a, b]: [number, number]) => (a === b ? a : rng.range(a, b));
+
+/** One building's version of a style. */
+export function lookOf(st: StyleSettings, storeys: number, rng: Rng): Look {
+  return {
+    facade: st.facade,
+    bay: range(rng, st.bay),
+    group: rng.int(...st.group),
+    windowWidth: range(rng, st.windowWidth),
+    windowHeight: range(rng, st.windowHeight),
+    sill: st.sill,
+    stagger: rng.chance(st.stagger),
+    plainWindows: st.plainWindows,
+    surround: st.surround,
+    span: st.facade === 'curtain' ? rng.int(...st.span) : range(rng, st.span),
+    pillarBay: range(rng, st.pillarBay),
+    pillar: st.pillar,
+    pillarDepth: st.pillarDepth,
+    band: range(rng, st.band),
+    bandDepth: st.bandDepth,
+    floorBands: storeys > 2 && rng.chance(st.floorBands),
+    stripes: range(rng, st.stripes),
+    quoins: st.quoins,
+    cornice: st.cornice,
+    timber: rng.chance(st.timber),
+    shutters: rng.chance(st.shutters),
+    bayWindow: rng.chance(st.bayWindow),
+    balcony: storeys > 1 && rng.chance(st.balconies) ? st.balcony : null,
+    gallery: storeys > 2 && rng.chance(st.gallery),
+    stairBay: storeys > 2 && rng.chance(st.stairBay),
+    centreDoor: st.centreDoor,
+    ridge: st.ridge,
+    overhang: range(rng, st.overhang),
+    hipShare: range(rng, st.hipShare),
+    chimney: rng.chance(st.chimney),
+    dormers: rng.int(...st.dormers),
+  };
+}
+
+/** A building of `type` in `style` on the lot, or null when it does not fit. */
+function planBuilding(lot: Lot, type: BuildingType, style: string, zone: Zone, closeness: number, s: BuildingSettings, rng: Rng, storeys?: number): BuildingPlan | null {
+  const st = s.styles[style];
+  const t = { ...s.types[type], ...st };
   const f = frameOf(lot);
   const front = rng.range(...t.front[zone]);
   const allowed = allowedArea(lot, f, front, t.side[zone], t.back);
@@ -372,31 +453,40 @@ function planBuilding(lot: Lot, type: BuildingType, zone: Zone, closeness: numbe
   if (!fit) return null;
   const outline = positive(fit.outline);
   const sides = sidesOf(outline, lot, front + t.side[zone] + s.streetReach, s.partyGap);
-  const n = storeys ?? storeysFor(t, closeness, rng, s);
+  const n = storeys ?? storeysFor(st, closeness, rng, s);
   const shops = zone === 'core' && rng.chance(t.shops);
-  const ground = shops ? Math.max(t.groundFloorHeight, s.shop.floorHeight) : t.groundFloorHeight;
-  const pitched = fit.shape === 'rect' ? pickWeighted(t.roofs, rng) ?? 'flat' : 'flat';
+  const ground = shops ? Math.max(st.groundFloorHeight, s.shop.floorHeight) : st.groundFloorHeight;
+  const pitched = fit.shape === 'rect' ? pickWeighted(st.roofs, rng) ?? 'flat' : 'flat';
+  const look = lookOf(st, n, rng.fork('look'));
   return {
     id: `building-${lot.id}`,
     lot: lot.id,
     type,
+    style,
+    look,
     zone,
     shape: fit.shape,
     storeys: n,
     groundFloorHeight: ground,
-    floorHeight: t.floorHeight,
-    height: ground + (n - 1) * t.floorHeight,
+    floorHeight: st.floorHeight,
+    height: ground + (n - 1) * st.floorHeight,
     roof: pitched,
-    roofPitch: rng.range(...t.roofPitch),
+    roofPitch: rng.range(...st.roofPitch),
     footprint: { outline, sides, hole: fit.hole ? positive(fit.hole) : null, parts: fit.parts.map(positive) },
     frame: f,
     rect: fit.rect,
-    door: door(outline, sides, lot, s.door.margin),
-    colors: { wall: rng.pick(t.walls), trim: rng.pick(t.trims), roof: rng.pick(t.roofColors), frame: rng.pick(t.frames) },
+    door: door(outline, sides, lot, s.door.margin, look.centreDoor),
+    colors: { wall: rng.pick(st.walls), trim: rng.pick(st.trims), roof: rng.pick(st.roofColors), frame: rng.pick(st.frames), accent: rng.pick(st.accents) },
     shops,
-    balconies: rng.chance(t.balconies),
     seed: rng.int(0, 2 ** 31),
   };
+}
+
+/** The styles to try for a type: one drawn by weight first, then the others in order (a style may not fit the lot). */
+function stylesFor(type: BuildingType, s: BuildingSettings, rng: Rng): string[] {
+  const first = pickWeighted(s.types[type].styles, rng);
+  const rest = Object.entries(s.types[type].styles).filter(([k, w]) => w > 0 && k !== first).map(([k]) => k);
+  return first ? [first, ...rest] : rest;
 }
 
 /** A painted line from a to b, `w` wide, as a quad. */
@@ -444,9 +534,15 @@ export function planLot(lot: Lot, town: Town, s: BuildingSettings, zones: ZoneSe
   let building: BuildingPlan | null = null;
   if ((BUILDING_TYPES as readonly string[]).includes(use)) {
     // Too small a lot for the type: try smaller ones (but never past what the city file asked for).
+    // A fixed version (`seed`) draws everything about the building from its own seed.
+    const brng = spec?.seed !== undefined ? new Rng(hash32(`version:${spec.seed}`)) : rng;
     for (let type: string | null = use; type && !building; type = spec ? null : s.smaller[type]) {
       if (type !== use && !(s.mix[zone][type as BuildingType] > 0)) continue;
-      building = planBuilding(lot, type as BuildingType, zone, closeness, s, rng, spec?.storeys);
+      const styles = spec?.style ? [spec.style] : stylesFor(type as BuildingType, s, brng);
+      for (const style of styles) {
+        building = planBuilding(lot, type as BuildingType, style, zone, closeness, s, brng, spec?.storeys);
+        if (building) break;
+      }
       if (building) use = type as LotUse;
     }
     if (!building) use = 'park';
@@ -541,7 +637,47 @@ export function planTown(town: Town, s: BuildingSettings, zones: ZoneSettings, s
   for (const spec of specs) {
     const lot = spec.lot !== undefined ? town.lots.find((l) => l.id === spec.lot) : town.lots.find((l) => contains(l.points, [spec.at!.x, spec.at!.z]));
     if (!lot) throw new Error(`Invalid city file:\n- buildings: no lot ${spec.lot !== undefined ? `"${spec.lot}"` : `at ${spec.at!.x}, ${spec.at!.z}`}`);
+    if (spec.style !== undefined && !Object.hasOwn(s.styles, spec.style))
+      throw new Error(`Invalid city file:\n- buildings: unknown style "${spec.style}" (known: ${Object.keys(s.styles).join(', ')})`);
     byLot.set(lot.id, spec);
   }
-  return town.lots.map((lot) => planLot(lot, town, s, zones, seed, byLot.get(lot.id)));
+  return town.lots.map((lot) => {
+    const spec = byLot.get(lot.id);
+    return planLot(spec?.facing !== undefined ? facingStreet(lot, spec.facing) : lot, town, s, zones, seed, spec);
+  });
+}
+
+/** The lot with its door moved to the middle of the street side that faces most nearly `facing` (degrees). */
+export function facingStreet(lot: Lot, facing: number): Lot {
+  let best: Lot['door'] | null = null;
+  let turn = Infinity;
+  for (let i = 0; i < lot.points.length; i++) {
+    if (!lot.street[i]) continue;
+    const a = lot.points[i];
+    const b = lot.points[(i + 1) % lot.points.length];
+    const l = dist(a, b) || 1;
+    // Outward normal of a positive polygon's edge, as a compass facing.
+    const f = ((Math.atan2((b[1] - a[1]) / l, (b[0] - a[0]) / l) * 180) / Math.PI + 360) % 360;
+    const d = Math.abs(((f - facing + 540) % 360) - 180);
+    if (d < turn) {
+      turn = d;
+      best = { x: (a[0] + b[0]) / 2, z: (a[1] + b[1]) / 2, facing: f };
+    }
+  }
+  return best ? { ...lot, door: best } : lot;
+}
+
+/**
+ * The city with every building of the types `style` belongs to (those whose `styles` list it, even at 0) built
+ * in that style: in a town, and on lots the city file fixes (URL `&style=`). Each still draws its
+ * own version.
+ */
+export function withStyle(city: CityData, style: string): CityData {
+  const s = mergeSettings(BUILDING_SETTINGS, city.settings?.buildings, 'settings.buildings');
+  if (!Object.hasOwn(s.styles, style)) throw new Error(`Unknown building style "${style}" (known: ${Object.keys(s.styles).join(', ')})`);
+  const types = BUILDING_TYPES.filter((t) => Object.hasOwn(s.types[t].styles, style));
+  const only = (t: BuildingType): TypeSettings => ({ ...s.types[t], styles: Object.fromEntries(Object.keys(s.types[t].styles).map((k) => [k, k === style ? 1 : 0])) });
+  const settings: BuildingSettings = { ...s, types: { ...s.types, ...Object.fromEntries(types.map((t) => [t, only(t)])) } };
+  const buildings = city.buildings?.map((b) => ((types as readonly string[]).includes(b.use) ? { ...b, style } : b));
+  return { ...city, buildings, settings: { ...city.settings, buildings: settings } };
 }

@@ -1,0 +1,1080 @@
+{
+  "format": "mayhem-city",
+  "version": 1,
+  "name": "Building styles",
+  "seed": 1,
+  "ground": {
+    "size": 800
+  },
+  "player": {
+    "x": -18,
+    "z": 76,
+    "facing": 0
+  },
+  "people": [],
+  "roads": {
+    "lotArea": 100000,
+    "nodes": [
+      {
+        "id": "nm180_72",
+        "x": -180,
+        "z": 72
+      },
+      {
+        "id": "nm144_72",
+        "x": -144,
+        "z": 72
+      },
+      {
+        "id": "nm108_72",
+        "x": -108,
+        "z": 72
+      },
+      {
+        "id": "nm72_72",
+        "x": -72,
+        "z": 72
+      },
+      {
+        "id": "nm36_72",
+        "x": -36,
+        "z": 72
+      },
+      {
+        "id": "n0_72",
+        "x": 0,
+        "z": 72
+      },
+      {
+        "id": "n36_72",
+        "x": 36,
+        "z": 72
+      },
+      {
+        "id": "n72_72",
+        "x": 72,
+        "z": 72
+      },
+      {
+        "id": "n108_72",
+        "x": 108,
+        "z": 72
+      },
+      {
+        "id": "n144_72",
+        "x": 144,
+        "z": 72
+      },
+      {
+        "id": "n180_72",
+        "x": 180,
+        "z": 72
+      },
+      {
+        "id": "nm270_38",
+        "x": -270,
+        "z": 38
+      },
+      {
+        "id": "nm216_38",
+        "x": -216,
+        "z": 38
+      },
+      {
+        "id": "nm180_38",
+        "x": -180,
+        "z": 38
+      },
+      {
+        "id": "nm162_38",
+        "x": -162,
+        "z": 38
+      },
+      {
+        "id": "nm144_38",
+        "x": -144,
+        "z": 38
+      },
+      {
+        "id": "nm108_38",
+        "x": -108,
+        "z": 38
+      },
+      {
+        "id": "nm72_38",
+        "x": -72,
+        "z": 38
+      },
+      {
+        "id": "nm54_38",
+        "x": -54,
+        "z": 38
+      },
+      {
+        "id": "nm36_38",
+        "x": -36,
+        "z": 38
+      },
+      {
+        "id": "n0_38",
+        "x": 0,
+        "z": 38
+      },
+      {
+        "id": "n36_38",
+        "x": 36,
+        "z": 38
+      },
+      {
+        "id": "n54_38",
+        "x": 54,
+        "z": 38
+      },
+      {
+        "id": "n72_38",
+        "x": 72,
+        "z": 38
+      },
+      {
+        "id": "n108_38",
+        "x": 108,
+        "z": 38
+      },
+      {
+        "id": "n144_38",
+        "x": 144,
+        "z": 38
+      },
+      {
+        "id": "n162_38",
+        "x": 162,
+        "z": 38
+      },
+      {
+        "id": "n180_38",
+        "x": 180,
+        "z": 38
+      },
+      {
+        "id": "n216_38",
+        "x": 216,
+        "z": 38
+      },
+      {
+        "id": "n270_38",
+        "x": 270,
+        "z": 38
+      },
+      {
+        "id": "nm320_m12",
+        "x": -320,
+        "z": -12
+      },
+      {
+        "id": "nm270_m12",
+        "x": -270,
+        "z": -12
+      },
+      {
+        "id": "nm256_m12",
+        "x": -256,
+        "z": -12
+      },
+      {
+        "id": "nm216_m12",
+        "x": -216,
+        "z": -12
+      },
+      {
+        "id": "nm192_m12",
+        "x": -192,
+        "z": -12
+      },
+      {
+        "id": "nm162_m12",
+        "x": -162,
+        "z": -12
+      },
+      {
+        "id": "nm128_m12",
+        "x": -128,
+        "z": -12
+      },
+      {
+        "id": "nm108_m12",
+        "x": -108,
+        "z": -12
+      },
+      {
+        "id": "nm64_m12",
+        "x": -64,
+        "z": -12
+      },
+      {
+        "id": "nm54_m12",
+        "x": -54,
+        "z": -12
+      },
+      {
+        "id": "n0_m12",
+        "x": 0,
+        "z": -12
+      },
+      {
+        "id": "n54_m12",
+        "x": 54,
+        "z": -12
+      },
+      {
+        "id": "n64_m12",
+        "x": 64,
+        "z": -12
+      },
+      {
+        "id": "n108_m12",
+        "x": 108,
+        "z": -12
+      },
+      {
+        "id": "n128_m12",
+        "x": 128,
+        "z": -12
+      },
+      {
+        "id": "n162_m12",
+        "x": 162,
+        "z": -12
+      },
+      {
+        "id": "n192_m12",
+        "x": 192,
+        "z": -12
+      },
+      {
+        "id": "n216_m12",
+        "x": 216,
+        "z": -12
+      },
+      {
+        "id": "n256_m12",
+        "x": 256,
+        "z": -12
+      },
+      {
+        "id": "n270_m12",
+        "x": 270,
+        "z": -12
+      },
+      {
+        "id": "n320_m12",
+        "x": 320,
+        "z": -12
+      },
+      {
+        "id": "nm320_m72",
+        "x": -320,
+        "z": -72
+      },
+      {
+        "id": "nm256_m72",
+        "x": -256,
+        "z": -72
+      },
+      {
+        "id": "nm192_m72",
+        "x": -192,
+        "z": -72
+      },
+      {
+        "id": "nm128_m72",
+        "x": -128,
+        "z": -72
+      },
+      {
+        "id": "nm64_m72",
+        "x": -64,
+        "z": -72
+      },
+      {
+        "id": "n0_m72",
+        "x": 0,
+        "z": -72
+      },
+      {
+        "id": "n64_m72",
+        "x": 64,
+        "z": -72
+      },
+      {
+        "id": "n128_m72",
+        "x": 128,
+        "z": -72
+      },
+      {
+        "id": "n192_m72",
+        "x": 192,
+        "z": -72
+      },
+      {
+        "id": "n256_m72",
+        "x": 256,
+        "z": -72
+      },
+      {
+        "id": "n320_m72",
+        "x": 320,
+        "z": -72
+      }
+    ],
+    "edges": [
+      {
+        "a": "nm180_72",
+        "b": "nm144_72",
+        "type": "normal"
+      },
+      {
+        "a": "nm144_72",
+        "b": "nm108_72",
+        "type": "normal"
+      },
+      {
+        "a": "nm108_72",
+        "b": "nm72_72",
+        "type": "normal"
+      },
+      {
+        "a": "nm72_72",
+        "b": "nm36_72",
+        "type": "normal"
+      },
+      {
+        "a": "nm36_72",
+        "b": "n0_72",
+        "type": "normal"
+      },
+      {
+        "a": "n0_72",
+        "b": "n36_72",
+        "type": "normal"
+      },
+      {
+        "a": "n36_72",
+        "b": "n72_72",
+        "type": "normal"
+      },
+      {
+        "a": "n72_72",
+        "b": "n108_72",
+        "type": "normal"
+      },
+      {
+        "a": "n108_72",
+        "b": "n144_72",
+        "type": "normal"
+      },
+      {
+        "a": "n144_72",
+        "b": "n180_72",
+        "type": "normal"
+      },
+      {
+        "a": "nm270_38",
+        "b": "nm216_38",
+        "type": "normal"
+      },
+      {
+        "a": "nm216_38",
+        "b": "nm180_38",
+        "type": "normal"
+      },
+      {
+        "a": "nm180_38",
+        "b": "nm162_38",
+        "type": "normal"
+      },
+      {
+        "a": "nm162_38",
+        "b": "nm144_38",
+        "type": "normal"
+      },
+      {
+        "a": "nm144_38",
+        "b": "nm108_38",
+        "type": "normal"
+      },
+      {
+        "a": "nm108_38",
+        "b": "nm72_38",
+        "type": "normal"
+      },
+      {
+        "a": "nm72_38",
+        "b": "nm54_38",
+        "type": "normal"
+      },
+      {
+        "a": "nm54_38",
+        "b": "nm36_38",
+        "type": "normal"
+      },
+      {
+        "a": "nm36_38",
+        "b": "n0_38",
+        "type": "normal"
+      },
+      {
+        "a": "n0_38",
+        "b": "n36_38",
+        "type": "normal"
+      },
+      {
+        "a": "n36_38",
+        "b": "n54_38",
+        "type": "normal"
+      },
+      {
+        "a": "n54_38",
+        "b": "n72_38",
+        "type": "normal"
+      },
+      {
+        "a": "n72_38",
+        "b": "n108_38",
+        "type": "normal"
+      },
+      {
+        "a": "n108_38",
+        "b": "n144_38",
+        "type": "normal"
+      },
+      {
+        "a": "n144_38",
+        "b": "n162_38",
+        "type": "normal"
+      },
+      {
+        "a": "n162_38",
+        "b": "n180_38",
+        "type": "normal"
+      },
+      {
+        "a": "n180_38",
+        "b": "n216_38",
+        "type": "normal"
+      },
+      {
+        "a": "n216_38",
+        "b": "n270_38",
+        "type": "normal"
+      },
+      {
+        "a": "nm320_m12",
+        "b": "nm270_m12",
+        "type": "normal"
+      },
+      {
+        "a": "nm270_m12",
+        "b": "nm256_m12",
+        "type": "normal"
+      },
+      {
+        "a": "nm256_m12",
+        "b": "nm216_m12",
+        "type": "normal"
+      },
+      {
+        "a": "nm216_m12",
+        "b": "nm192_m12",
+        "type": "normal"
+      },
+      {
+        "a": "nm192_m12",
+        "b": "nm162_m12",
+        "type": "normal"
+      },
+      {
+        "a": "nm162_m12",
+        "b": "nm128_m12",
+        "type": "normal"
+      },
+      {
+        "a": "nm128_m12",
+        "b": "nm108_m12",
+        "type": "normal"
+      },
+      {
+        "a": "nm108_m12",
+        "b": "nm64_m12",
+        "type": "normal"
+      },
+      {
+        "a": "nm64_m12",
+        "b": "nm54_m12",
+        "type": "normal"
+      },
+      {
+        "a": "nm54_m12",
+        "b": "n0_m12",
+        "type": "normal"
+      },
+      {
+        "a": "n0_m12",
+        "b": "n54_m12",
+        "type": "normal"
+      },
+      {
+        "a": "n54_m12",
+        "b": "n64_m12",
+        "type": "normal"
+      },
+      {
+        "a": "n64_m12",
+        "b": "n108_m12",
+        "type": "normal"
+      },
+      {
+        "a": "n108_m12",
+        "b": "n128_m12",
+        "type": "normal"
+      },
+      {
+        "a": "n128_m12",
+        "b": "n162_m12",
+        "type": "normal"
+      },
+      {
+        "a": "n162_m12",
+        "b": "n192_m12",
+        "type": "normal"
+      },
+      {
+        "a": "n192_m12",
+        "b": "n216_m12",
+        "type": "normal"
+      },
+      {
+        "a": "n216_m12",
+        "b": "n256_m12",
+        "type": "normal"
+      },
+      {
+        "a": "n256_m12",
+        "b": "n270_m12",
+        "type": "normal"
+      },
+      {
+        "a": "n270_m12",
+        "b": "n320_m12",
+        "type": "normal"
+      },
+      {
+        "a": "nm320_m72",
+        "b": "nm256_m72",
+        "type": "normal"
+      },
+      {
+        "a": "nm256_m72",
+        "b": "nm192_m72",
+        "type": "normal"
+      },
+      {
+        "a": "nm192_m72",
+        "b": "nm128_m72",
+        "type": "normal"
+      },
+      {
+        "a": "nm128_m72",
+        "b": "nm64_m72",
+        "type": "normal"
+      },
+      {
+        "a": "nm64_m72",
+        "b": "n0_m72",
+        "type": "normal"
+      },
+      {
+        "a": "n0_m72",
+        "b": "n64_m72",
+        "type": "normal"
+      },
+      {
+        "a": "n64_m72",
+        "b": "n128_m72",
+        "type": "normal"
+      },
+      {
+        "a": "n128_m72",
+        "b": "n192_m72",
+        "type": "normal"
+      },
+      {
+        "a": "n192_m72",
+        "b": "n256_m72",
+        "type": "normal"
+      },
+      {
+        "a": "n256_m72",
+        "b": "n320_m72",
+        "type": "normal"
+      },
+      {
+        "a": "nm180_72",
+        "b": "nm180_38",
+        "type": "normal"
+      },
+      {
+        "a": "nm144_72",
+        "b": "nm144_38",
+        "type": "normal"
+      },
+      {
+        "a": "nm108_72",
+        "b": "nm108_38",
+        "type": "normal"
+      },
+      {
+        "a": "nm72_72",
+        "b": "nm72_38",
+        "type": "normal"
+      },
+      {
+        "a": "nm36_72",
+        "b": "nm36_38",
+        "type": "normal"
+      },
+      {
+        "a": "n0_72",
+        "b": "n0_38",
+        "type": "normal"
+      },
+      {
+        "a": "n36_72",
+        "b": "n36_38",
+        "type": "normal"
+      },
+      {
+        "a": "n72_72",
+        "b": "n72_38",
+        "type": "normal"
+      },
+      {
+        "a": "n108_72",
+        "b": "n108_38",
+        "type": "normal"
+      },
+      {
+        "a": "n144_72",
+        "b": "n144_38",
+        "type": "normal"
+      },
+      {
+        "a": "n180_72",
+        "b": "n180_38",
+        "type": "normal"
+      },
+      {
+        "a": "nm270_38",
+        "b": "nm270_m12",
+        "type": "normal"
+      },
+      {
+        "a": "nm216_38",
+        "b": "nm216_m12",
+        "type": "normal"
+      },
+      {
+        "a": "nm162_38",
+        "b": "nm162_m12",
+        "type": "normal"
+      },
+      {
+        "a": "nm108_38",
+        "b": "nm108_m12",
+        "type": "normal"
+      },
+      {
+        "a": "nm54_38",
+        "b": "nm54_m12",
+        "type": "normal"
+      },
+      {
+        "a": "n0_38",
+        "b": "n0_m12",
+        "type": "normal"
+      },
+      {
+        "a": "n54_38",
+        "b": "n54_m12",
+        "type": "normal"
+      },
+      {
+        "a": "n108_38",
+        "b": "n108_m12",
+        "type": "normal"
+      },
+      {
+        "a": "n162_38",
+        "b": "n162_m12",
+        "type": "normal"
+      },
+      {
+        "a": "n216_38",
+        "b": "n216_m12",
+        "type": "normal"
+      },
+      {
+        "a": "n270_38",
+        "b": "n270_m12",
+        "type": "normal"
+      },
+      {
+        "a": "nm320_m12",
+        "b": "nm320_m72",
+        "type": "normal"
+      },
+      {
+        "a": "nm256_m12",
+        "b": "nm256_m72",
+        "type": "normal"
+      },
+      {
+        "a": "nm192_m12",
+        "b": "nm192_m72",
+        "type": "normal"
+      },
+      {
+        "a": "nm128_m12",
+        "b": "nm128_m72",
+        "type": "normal"
+      },
+      {
+        "a": "nm64_m12",
+        "b": "nm64_m72",
+        "type": "normal"
+      },
+      {
+        "a": "n0_m12",
+        "b": "n0_m72",
+        "type": "normal"
+      },
+      {
+        "a": "n64_m12",
+        "b": "n64_m72",
+        "type": "normal"
+      },
+      {
+        "a": "n128_m12",
+        "b": "n128_m72",
+        "type": "normal"
+      },
+      {
+        "a": "n192_m12",
+        "b": "n192_m72",
+        "type": "normal"
+      },
+      {
+        "a": "n256_m12",
+        "b": "n256_m72",
+        "type": "normal"
+      },
+      {
+        "a": "n320_m12",
+        "b": "n320_m72",
+        "type": "normal"
+      }
+    ]
+  },
+  "buildings": [
+    {
+      "at": {
+        "x": -162,
+        "z": 55
+      },
+      "use": "house",
+      "style": "house-langgevel",
+      "facing": 180
+    },
+    {
+      "at": {
+        "x": -126,
+        "z": 55
+      },
+      "use": "house",
+      "style": "house-vakwerk",
+      "facing": 180
+    },
+    {
+      "at": {
+        "x": -90,
+        "z": 55
+      },
+      "use": "house",
+      "style": "house-mergel",
+      "facing": 180
+    },
+    {
+      "at": {
+        "x": -54,
+        "z": 55
+      },
+      "use": "house",
+      "style": "house-maasland",
+      "facing": 180
+    },
+    {
+      "at": {
+        "x": -18,
+        "z": 55
+      },
+      "use": "house",
+      "style": "house-thirties",
+      "facing": 180
+    },
+    {
+      "at": {
+        "x": 18,
+        "z": 55
+      },
+      "use": "house",
+      "style": "house-cottage",
+      "facing": 180
+    },
+    {
+      "at": {
+        "x": 54,
+        "z": 55
+      },
+      "use": "house",
+      "style": "house-sixties",
+      "facing": 180
+    },
+    {
+      "at": {
+        "x": 90,
+        "z": 55
+      },
+      "use": "house",
+      "style": "house-notable",
+      "facing": 180
+    },
+    {
+      "at": {
+        "x": 126,
+        "z": 55
+      },
+      "use": "house",
+      "style": "house-bungalow",
+      "facing": 180
+    },
+    {
+      "at": {
+        "x": 162,
+        "z": 55
+      },
+      "use": "house",
+      "style": "house-new",
+      "facing": 180
+    },
+    {
+      "at": {
+        "x": -243,
+        "z": 13
+      },
+      "use": "apartments",
+      "style": "apartments-portiek",
+      "facing": 180
+    },
+    {
+      "at": {
+        "x": -189,
+        "z": 13
+      },
+      "use": "apartments",
+      "style": "apartments-gallery",
+      "facing": 180
+    },
+    {
+      "at": {
+        "x": -135,
+        "z": 13
+      },
+      "use": "apartments",
+      "style": "apartments-rebuild",
+      "facing": 180
+    },
+    {
+      "at": {
+        "x": -81,
+        "z": 13
+      },
+      "use": "apartments",
+      "style": "apartments-villa",
+      "facing": 180
+    },
+    {
+      "at": {
+        "x": -27,
+        "z": 13
+      },
+      "use": "apartments",
+      "style": "apartments-modern",
+      "facing": 180
+    },
+    {
+      "at": {
+        "x": 27,
+        "z": 13
+      },
+      "use": "apartments",
+      "style": "apartments-strips",
+      "facing": 180
+    },
+    {
+      "at": {
+        "x": 81,
+        "z": 13
+      },
+      "use": "apartments",
+      "style": "apartments-tower",
+      "facing": 180
+    },
+    {
+      "at": {
+        "x": 135,
+        "z": 13
+      },
+      "use": "apartments",
+      "style": "apartments-loft",
+      "facing": 180
+    },
+    {
+      "at": {
+        "x": 189,
+        "z": 13
+      },
+      "use": "small-apartments",
+      "style": "small-gable",
+      "facing": 180
+    },
+    {
+      "at": {
+        "x": 243,
+        "z": 13
+      },
+      "use": "small-apartments",
+      "style": "small-thirties",
+      "facing": 180
+    },
+    {
+      "at": {
+        "x": -288,
+        "z": -42
+      },
+      "use": "office",
+      "style": "office-glass",
+      "facing": 180
+    },
+    {
+      "at": {
+        "x": -224,
+        "z": -42
+      },
+      "use": "office",
+      "style": "office-ribbon",
+      "facing": 180
+    },
+    {
+      "at": {
+        "x": -160,
+        "z": -42
+      },
+      "use": "office",
+      "style": "office-grid",
+      "facing": 180
+    },
+    {
+      "at": {
+        "x": -96,
+        "z": -42
+      },
+      "use": "office",
+      "style": "office-fins",
+      "facing": 180
+    },
+    {
+      "at": {
+        "x": -32,
+        "z": -42
+      },
+      "use": "office",
+      "style": "office-brick",
+      "facing": 180
+    },
+    {
+      "at": {
+        "x": 32,
+        "z": -42
+      },
+      "use": "office",
+      "style": "office-tower",
+      "facing": 180
+    },
+    {
+      "at": {
+        "x": 96,
+        "z": -42
+      },
+      "use": "office",
+      "style": "office-piers",
+      "facing": 180
+    },
+    {
+      "at": {
+        "x": 160,
+        "z": -42
+      },
+      "use": "office",
+      "style": "office-pavilion",
+      "facing": 180
+    },
+    {
+      "at": {
+        "x": 224,
+        "z": -42
+      },
+      "use": "office",
+      "style": "office-checker",
+      "facing": 180
+    },
+    {
+      "at": {
+        "x": 288,
+        "z": -42
+      },
+      "use": "office",
+      "style": "office-frame",
+      "facing": 180
+    }
+  ],
+  "settings": {
+    "zones": {
+      "core": 0,
+      "inner": 100
+    },
+    "people": {
+      "perLot": 0
+    },
+    "cars": {
+      "perLot": {
+        "core": 0,
+        "inner": 0,
+        "outskirts": 0
+      }
+    },
+    "foliage": {
+      "street": {
+        "zones": []
+      }
+    }
+  }
+}
