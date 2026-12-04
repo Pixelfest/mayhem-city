@@ -39,6 +39,12 @@ interface PaneRef extends Pane {
   gone: boolean;
 }
 
+/**
+ * Whole buildings around you broken up ahead of time while you hold the launcher (parts of a big
+ * one take a few megabytes; this bounds what is kept).
+ */
+const PREFETCH_MOST = 6;
+
 interface Built {
   plan: BuildingPlan;
   panes: PaneRef[];
@@ -344,6 +350,21 @@ export class BuildingsModule implements GameModule {
   expect(collider: number): void {
     const built = this.byCollider.get(collider);
     if (built && !built.wreck) this.fracturer?.expect(built.plan);
+  }
+
+  /**
+   * You hold the launcher at (x, z): the nearest whole buildings are broken up in the background,
+   * nearest first, so the one a rocket hits is usually ready. Changes nothing here.
+   */
+  prefetchNear(x: number, z: number): void {
+    if (!this.fracturer) return;
+    const at = new THREE.Vector3(x, 0, z);
+    const near = this.buildings
+      .filter((b) => !b.wreck)
+      .map((b) => ({ b, d: b.box.distanceToPoint(at.setY(b.box.min.y)) }))
+      .sort((p, q) => p.d - q.d)
+      .slice(0, PREFETCH_MOST);
+    this.fracturer.prefetch(near.map(({ b }) => b.plan));
   }
 
   /**

@@ -14,3 +14,11 @@ export function startLoop(frame: (realDt: number) => void): () => void {
   id = requestAnimationFrame(tick);
   return () => cancelAnimationFrame(id);
 }
+
+/**
+ * Real milliseconds, for measuring what the page spends (the step budget and the timing
+ * overlay). Page side only (`src/game/`): a unit test keeps it out of the simulation.
+ */
+export function realMs(): number {
+  return performance.now();
+}

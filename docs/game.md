@@ -1,4 +1,4 @@
-# Looking around, sun and shadows
+# Looking around, sun and shadows, frame rate
 
 ## Looking around
 
@@ -31,3 +31,41 @@ One directional light with one shadow map (`game/shadows.ts`), over a square of
 - Not done: cascades (sharper shadows close by and some far away). Three's CSM add-on overwrites
   every material's `onBeforeCompile`, which the crowd's swing shader also uses.
 - `Renderer.render(camera, focus, overlay, ahead)` places the sun every frame.
+
+## Frame rate and the timing overlay
+
+**The step budget.** Each drawn frame runs the simulation steps that real time asks for: one per
+1/60 s. A slow frame owes more steps, and if steps are what makes it slow, catching up makes the
+next frame slower still. Before the budget, a town of 400 lots with 4000 walkers (about 12 ms a
+step) settled at 6 steps and 7 fps every frame on a fast laptop. Now `Game.frame` measures what a
+step costs lately (`stepMs`, following the last frames) and lets `SimClock.advance` run only as many
+as fit in `STEP_BUDGET_MS` (25 ms), at least one. Time beyond that is dropped: the world runs
+slower for a while, and the status line says so (`world at 70%`). The same town now draws 58 fps
+with the world at about 90%. A burst of expensive steps (an explosion) lifts `stepMs` at once, so
+the frames after it do not try to catch up either. Tests step with `mc.step`, which has no budget.
+
+**No shader compiles mid-game.** `Game.precompile` compiles the shaders of everything in the
+scene once it is built (hidden things too: explosions' pieces, smoke and fire wait there), so the
+first explosion does not stall a frame. Shadows use `PCFShadowMap`: three.js dropped
+`PCFSoftShadowMap` and switches to it while drawing, which made the first mesh made after that
+switch (falling rubble) need a shader of its own (95 ms).
+
+**The overlay** (`?perf=1`, the **I** key, `mc.perf()`). Every half second of real time it shows:
+
+- fps, real milliseconds a frame, steps a frame, the budget in steps, and the world's speed;
+- **per step**: each module's `update` and `afterPhysics`, and the Rapier step (`World.probe`, a
+  `StepProbe`; while it is not set `World.step` runs untimed);
+- **per frame, drawing**: processor time for the camera, the crowd (`people`), foliage,
+  buildings, the gun in your hands, three.js's `render` (building the draw calls) and the HUD;
+- **graphics card**: the time the frame takes on the graphics card, from the
+  `EXT_disjoint_timer_query_webgl2` extension (results come a few frames late; "not available"
+  where the browser does not offer it);
+- **other**: the frame's time not spent stepping or drawing: the browser, and waiting for the
+  graphics card;
+- draw calls and triangles.
+
+Reading it: the browser runs all of this on one thread, so a frame that is slow while Task Manager
+shows a low processor percentage usually means one core is busy (on a 16-thread processor, one
+busy thread is about 6%). Large "per step" numbers: the simulation; large "three.js render": too
+many draw calls; large "graphics card" or "other": the graphics card (resolution, shadows).
+

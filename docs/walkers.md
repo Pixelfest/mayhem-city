@@ -22,8 +22,12 @@ module (ids `walker-0`…), so drawing, bullets and damage work as for anyone el
   (a man 1.3 m/s, a child under 1), a group at its slowest.
 - **On narrow ways** nobody goes further than `stray` from the middle (keeping right, walking
   beside someone and stepping aside add up otherwise), so no one ends up in a shopfront.
-- **No pushing physics:** they step aside for each other, tree trunks and you (a spatial hash).
-  Their capsules are kinematic and only enabled within `bodyRange` of you.
+- **No pushing physics:** they step aside for each other, tree trunks and you (a flat grid of 2 m
+  cells over the walk network, rebuilt every step). Their capsules are kinematic and only enabled
+  within `bodyRange` of you.
+- **Far from you** (`fullRateRange`, 80 m along x or z) a group takes a step every other
+  simulation step, half of the far groups in turn, covering two steps' time. Near you everyone
+  steps every step, and works out stepping aside every other step (half of them in turn).
 - **Indoors** is `person.away`: not drawn, not hit, not frightened. Code that loops over people
   must skip them where it matters.
 - **Hit or frightened** people leave their group for good and `casualties.ts` takes over (it brings
@@ -37,4 +41,18 @@ module (ids `walker-0`…), so drawing, bullets and damage work as for anyone el
 
 Measured with `npm run perf` in headless Chromium on this laptop (CPU time per simulation step):
 800 walkers 2.4 to 2.9 ms, 2000 5 ms, 4000 13 to 16 ms (two runs); updating the boxes of far walkers costs about 2 ms a
-frame at 4000. So 4000 walkers are tight at 60 fps.
+frame at 4000. So 4000 walkers were tight at 60 fps.
+
+**Made cheaper** (400 lots × 10, about 4000 walkers, same machine and run): 13 to 16 ms a step
+down to about 6 ms. What it took, so later changes keep it:
+
+- Each walker keeps its own `x`, `y`, `z` and `heading` (the model's position and `rotation.y`)
+  and reads those. A person's model is large and lies far from the next one's in memory: reading
+  it for thousands of people every step cost more than the arithmetic. The model is still written
+  every step (other code reads it), and `rotation.y` only for a real turn (setting it also works
+  out a quaternion). Groups and walkers are copied once after they are made, so they lie together.
+- Neighbours come from flat typed arrays (`head`, `next`, `xs`, `zs`), not a map of lists, and the
+  stepping-aside loop is written out (no closure per walker).
+- Groups are only checked for someone hit after `casualties.taken` went up.
+- `Math.hypot` and `atan2(sin, cos)` were replaced by a square root and a remainder: several
+  times faster, and these run for everyone, every step.

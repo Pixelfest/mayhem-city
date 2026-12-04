@@ -9,6 +9,8 @@ export interface HudState {
   paused: boolean;
   time: number;
   fps: number;
+  /** Simulated time per real time at the chosen time scale (below 1: the world cannot keep up). */
+  worldSpeed: number;
   detail: DetailLevel;
   pointerLocked: boolean;
   captureRefused: boolean;
@@ -19,7 +21,7 @@ export interface HudState {
 }
 
 const HELP = `
-<b>Always</b> V first person / top view · P pause · . one step (paused) · T slow motion · [ ] slower / faster · G grid · H hide help
+<b>Always</b> V first person / top view · P pause · . one step (paused) · T slow motion · [ ] slower / faster · G grid · I timing · H hide help
 <b>Top view</b> WASD / arrows pan · drag pan · double-click go there in first person · right-drag rotate &amp; tilt · wheel zoom · Q / E rotate · O orthographic · F find yourself
 <b>First person</b> click to capture the mouse (Esc releases it) · WASD walk · Shift run · Space jump · left click shoot · right click reload
 <b>Weapons</b> 1 pistol · 2 AK-47 (hold to fire) · 3 rocket launcher (loads by itself) · wheel next weapon`;
@@ -32,6 +34,7 @@ export class Hud {
   private readonly crosshair: HTMLDivElement;
   private readonly errors: HTMLDivElement;
   private readonly ammo: HTMLDivElement;
+  private readonly perf: HTMLDivElement;
   private readonly detail: HTMLSelectElement;
   private last = '';
 
@@ -44,6 +47,7 @@ export class Hud {
       <div class="hud-hint"></div>
       <div class="hud-crosshair"></div>
       <div class="hud-ammo"></div>
+      <div class="hud-perf" hidden></div>
       <div class="hud-errors"></div>`;
     this.status = root.querySelector('.hud-status')!;
     this.help = root.querySelector('.hud-help')!;
@@ -51,6 +55,7 @@ export class Hud {
     this.crosshair = root.querySelector('.hud-crosshair')!;
     this.errors = root.querySelector('.hud-errors')!;
     this.ammo = root.querySelector('.hud-ammo')!;
+    this.perf = root.querySelector('.hud-perf')!;
     this.detail = root.querySelector('select')!;
     this.detail.addEventListener('change', () => {
       onDetail(this.detail.value as DetailLevel);
@@ -64,7 +69,9 @@ export class Hud {
 
   update(s: HudState): void {
     const speed = s.paused ? 'paused' : s.timeScale === 1 ? '1×' : `${s.timeScale}× ${s.timeScale < 1 ? 'slow motion' : 'fast'}`;
-    const text = `Mayhem City · ${s.scenario} · seed ${s.seed} · ${s.view === 'fps' ? 'first person' : `top view (${s.projection})`} · ${speed} · t ${s.time.toFixed(1)} s · ${Math.round(s.fps)} fps`;
+    // Shown in steps of 10% once the world falls behind, so the line does not flicker.
+    const behind = !s.paused && s.worldSpeed < 0.95 ? ` (world at ${Math.round(s.worldSpeed * 10) * 10}%)` : '';
+    const text = `Mayhem City · ${s.scenario} · seed ${s.seed} · ${s.view === 'fps' ? 'first person' : `top view (${s.projection})`} · ${speed}${behind} · t ${s.time.toFixed(1)} s · ${Math.round(s.fps)} fps`;
     const key = `${text}|${s.detail}|${s.view}|${s.pointerLocked}|${s.captureRefused}|${s.weapon}|${s.ammo}|${s.reloading}`;
     if (key === this.last) return;
     this.last = key;
@@ -77,6 +84,12 @@ export class Hud {
     this.hint.textContent = s.captureRefused
       ? 'Mouse capture is not available right now: drag to look around'
       : 'Click to capture the mouse';
+  }
+
+  /** The timing overlay's text, or null to hide it. */
+  showPerf(text: string | null): void {
+    this.perf.hidden = text === null;
+    if (text !== null) this.perf.textContent = text;
   }
 
   showError(message: string): void {

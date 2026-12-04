@@ -72,6 +72,12 @@ export const PEOPLE_SETTINGS = {
   doorReach: 0.6,
   /** Walkers this close to you (m) have a body you can bump into. */
   bodyRange: 12,
+  /**
+   * Groups further than this from you (m, along x or z) take a step every other simulation step,
+   * half of them in turn, covering two steps' time: far away nobody sees the difference, and it
+   * halves what a big town's walkers cost.
+   */
+  fullRateRange: 80,
 
   /** Dying (see deaths.ts for what each looks like). */
   death: {

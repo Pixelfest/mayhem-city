@@ -98,10 +98,14 @@ passes a bigger radius. Numbers in `BUILDING_SETTINGS.damage` (`settings.buildin
   `slabFactor` wider; `detail` (URL `&parts=`, 0.25 to 4) multiplies the number of parts; a
   building never has more than `maxParts` × detail (big ones get bigger parts). Same plan and
   settings, same parts: the seed is the building's.
-- **Ahead of time** (`fracturer.ts`, `fractureWorker.ts`): when you fire a rocket at a building,
-  and every 0.25 s while you aim the launcher at one, a Web Worker breaks it up. When the rocket
-  arrives the parts are usually ready; if not, the same function runs on the spot. The result is
-  the same either way, so the game stays repeatable; only the wait differs.
+- **Ahead of time** (`fracturer.ts`, `fractureWorker.ts`): a Web Worker breaks buildings up, one at
+  a time: first what a rocket or your aim is on (when you fire, and every 0.25 s while you aim the
+  launcher), then, while you hold the launcher, the six whole buildings nearest you
+  (`prefetchNear`), nearest first. Only those parts are kept. When the rocket arrives the parts are
+  usually ready; if not, the same function runs on the spot (a big building: 60 to 300 ms in one
+  step). The result is the same either way, so the game stays repeatable; only the wait differs.
+  Four rockets into the 400-lot town (live, this laptop): every building ready, worst frame 70 ms
+  (the step the rocket hits: colliders and meshes), where it was 330 ms.
 - **Hit** (`buildingsModule.ts`): the building leaves its chunk's meshes (each building keeps its
   range of triangles there) and its panes; it is drawn as its parts, one mesh per storey
   (`wreck.ts`), and each part gets its own collider (its prism's faces, so Rapier need not work out

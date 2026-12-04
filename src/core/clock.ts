@@ -46,8 +46,12 @@ export class SimClock {
     return this.baseStep * Math.min(1, Math.max(this.scale, MIN_STEP_FACTOR));
   }
 
-  /** Feed the real seconds since the last frame; returns how many steps to run now. */
-  advance(realDt: number): number {
+  /**
+   * Feed the real seconds since the last frame; returns how many steps to run now. `limit` caps
+   * them below `maxStepsPerFrame` (the page passes what its step budget allows): time beyond it
+   * is dropped, so the world runs slower instead of the frame rate collapsing.
+   */
+  advance(realDt: number, limit = Infinity): number {
     if (this.paused || this.scale === 0) {
       this.acc = 0;
       return 0;
@@ -55,9 +59,10 @@ export class SimClock {
     this.acc += Math.min(Math.max(realDt, 0), MAX_REAL_DT) * this.scale;
     const step = this.step;
     let n = Math.floor(this.acc / step + 1e-9);
-    if (n > this.maxStepsPerFrame) {
+    const most = Math.max(1, Math.floor(Math.min(this.maxStepsPerFrame, limit)));
+    if (n > most) {
       // Too slow to keep up: drop the backlog instead of spiralling.
-      n = this.maxStepsPerFrame;
+      n = most;
       this.acc = 0;
     } else {
       this.acc = Math.max(0, this.acc - n * step);

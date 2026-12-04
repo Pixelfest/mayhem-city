@@ -21,7 +21,9 @@ export class Renderer {
     this.detail = detail;
     patchShadowFade();
     this.gl = new THREE.WebGLRenderer({ canvas, antialias: detail.antialias, powerPreference: 'high-performance' });
-    this.gl.shadowMap.type = THREE.PCFSoftShadowMap;
+    // three.js dropped PCFSoftShadowMap and switches to this one while drawing; asking for it
+    // directly keeps the shaders compiled before and after that switch the same.
+    this.gl.shadowMap.type = THREE.PCFShadowMap;
     // Counted per frame, not per pass (the view model is a second pass).
     this.gl.info.autoReset = false;
     scene.background = new THREE.Color(SKY);

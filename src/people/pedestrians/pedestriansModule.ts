@@ -43,6 +43,8 @@ interface Middle {
 }
 
 interface Walker {
+  /** Their place in `all`, for the neighbour grid. */
+  index: number;
   person: Person;
   group: Group;
   /** Their own walking pace (m/s), from their legs. */
@@ -60,6 +62,17 @@ interface Walker {
   tz: number;
   /** The yaw they are turning to. */
   yaw: number;
+  /**
+   * Where they stand and the yaw they face: `person.mesh.position` and `rotation.y`, kept here as
+   * well. A person's model is large and lies far from the next one's in memory; reading it for
+   * everyone, every step, costs more than all the arithmetic.
+   */
+  x: number;
+  y: number;
+  z: number;
+  heading: number;
+  /** Their pose is 'walking' (`person.pose`, kept here too). */
+  walking: boolean;
   /** Their body is there to be bumped into (they are near you). */
   solid: boolean;
 }
@@ -107,25 +120,54 @@ export interface WalkerSnapshot {
   facing: number;
 }
 
+/** Side of a neighbour-grid cell (m); nobody keeps more room than this. */
 const CELL = 2;
-const cellKey = (x: number, z: number) => (Math.floor(x / CELL) + 5000) * 10000 + Math.floor(z / CELL) + 5000;
+/** Cells of margin around the walk network, for anyone who strays off it. */
+const MARGIN = 8;
 
 const CRUMB = 0.3;
 const TURN = 7;
+/** Smallest turn (radians) worth writing to the model: well below what anyone can see. */
+const MIN_TURN = 1e-4;
+const TAU = 2 * Math.PI;
 const turnTo = (yaw: number, want: number, most: number) => {
-  const diff = Math.atan2(Math.sin(want - yaw), Math.cos(want - yaw));
+  // The shorter way round, without trigonometry (this runs for everyone, every step).
+  let diff = (want - yaw) % TAU;
+  if (diff > Math.PI) diff -= TAU;
+  else if (diff < -Math.PI) diff += TAU;
   return yaw + Math.max(-most, Math.min(most, diff));
 };
+/** Length of (x, z); `Math.hypot` is several times slower. */
+const len = (x: number, z: number) => Math.sqrt(x * x + z * z);
 
 export class PedestriansModule implements GameModule {
   readonly id = 'pedestrians';
   settings!: PeopleSettings;
   network: WalkNetwork = { nodes: [], ways: [], doors: [] };
   readonly groups: Group[] = [];
-  private readonly hash = new Map<number, Walker[]>();
-  private readonly trees = new Map<number, Point[]>();
+  /** Every walker by `index`. */
+  private readonly all: Walker[] = [];
+  /**
+   * Who stands in which cell, rebuilt every step: `head[cell]` is the first walker's index (valid
+   * only where `stamp[cell]` is this step's number), `next[index]` the one after. Flat arrays
+   * rather than a map: this is looked up for everyone, every step.
+   */
+  private grid = { x0: 0, z0: 0, nx: 1, nz: 1 };
+  private head = new Int32Array(1);
+  private stamp = new Int32Array(1);
+  private next = new Int32Array(0);
+  /** Where each walker stood when the grid was filled, by index (read for every neighbour). */
+  private xs = new Float64Array(0);
+  private zs = new Float64Array(0);
+  private filled = 0;
+  /** Tree trunks per cell, as x, z pairs. */
+  private trees: (number[] | undefined)[] = [];
   private entered = 0;
   private exited = 0;
+  /** The group being stepped is far from you: it steps every other step (see `fullRateRange`). */
+  private far = false;
+  /** `casualties.taken` when the groups were last checked for anyone hit. */
+  private taken = -1;
 
   constructor(
     private readonly people: PeopleModule,
@@ -147,14 +189,13 @@ export class PedestriansModule implements GameModule {
     if (!town || !wanted || this.settings.perLot === 0) return;
 
     const trunks = world.get<FoliageModule>('foliage').plants.filter((p) => p.species === 'tree').map((p): Point => [p.x, p.z]);
-    for (const t of trunks) {
-      const key = cellKey(t[0], t[1]);
-      let list = this.trees.get(key);
-      if (!list) this.trees.set(key, (list = []));
-      list.push(t);
-    }
     const s = this.settings;
     this.network = buildNetwork(town, world.get<BuildingsModule>('buildings').lots, trunks, s, world.seed);
+    this.makeGrid();
+    for (const [x, z] of trunks) {
+      const c = this.cell(x, z);
+      (this.trees[c] ??= []).push(x, z);
+    }
 
     // Everyone starts somewhere along the sidewalks, longer ways getting more of them.
     const sidewalks = this.network.ways.map((w, i) => ({ w, i })).filter(({ w }) => w.kind === 'sidewalk');
@@ -200,18 +241,74 @@ export class PedestriansModule implements GameModule {
         const rig = rigOf(person.mesh)!;
         // A stride cycle covers four times the leg's reach forward, at the shared cadence.
         const pace = 4 * personDims(person.look).legH * Math.sin(rig.gait.hip) * WALK_CADENCE;
-        const walker: Walker = { person, group, pace, behind: 0, aside: 0, ox: 0, oz: 0, moved: 0, tx: at.x, tz: at.z, yaw, solid: false };
+        const walker: Walker = { index: this.all.length, person, group, pace, behind: 0, aside: 0, ox: 0, oz: 0, moved: 0, tx: at.x, tz: at.z, yaw, x: at.x, y: at.y, z: at.z, heading: person.mesh.rotation.y, walking: false, solid: false };
         if (i > 0) this.place(walker, plan.type === 'family' && !canBeWounded(kind));
         const to = i > 0 ? this.target(group, walker) : at;
         const on = this.goal(walker, to.x, to.z, to.middle);
-        person.mesh.position.set(on.x, at.y, on.z);
+        this.moveTo(walker, on.x, at.y, on.z);
         // Moved from step to step, and only there to bump into when you are close.
         person.body.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, false);
         person.body.setEnabled(false);
         group.members.push(walker);
+        this.all.push(walker);
       });
       this.groups.push(group);
     });
+    this.packTogether();
+    this.next = new Int32Array(this.all.length);
+    this.xs = new Float64Array(this.all.length);
+    this.zs = new Float64Array(this.all.length);
+  }
+
+  /**
+   * Copies of the groups and walkers made one after the other, so they lie together in memory
+   * rather than each between its person's model parts (see `Walker.x`).
+   */
+  private packTogether(): void {
+    for (let gi = 0; gi < this.groups.length; gi++) {
+      const g: Group = { ...this.groups[gi] };
+      g.members = g.members.map((w) => (this.all[w.index] = { ...w, group: g }));
+      this.groups[gi] = g;
+    }
+  }
+
+  /** Put someone there: their own copy and their model. */
+  private moveTo(w: Walker, x: number, y: number, z: number): void {
+    w.x = x;
+    w.y = y;
+    w.z = z;
+    w.person.mesh.position.set(x, y, z);
+  }
+
+  /** The neighbour grid over the walk network, cells lined up with multiples of CELL. */
+  private makeGrid(): void {
+    let minX = Infinity;
+    let minZ = Infinity;
+    let maxX = -Infinity;
+    let maxZ = -Infinity;
+    for (const n of this.network.nodes) {
+      minX = Math.min(minX, n.x);
+      minZ = Math.min(minZ, n.z);
+      maxX = Math.max(maxX, n.x);
+      maxZ = Math.max(maxZ, n.z);
+    }
+    if (!(minX <= maxX)) minX = minZ = maxX = maxZ = 0;
+    const x0 = Math.floor(minX / CELL) - MARGIN;
+    const z0 = Math.floor(minZ / CELL) - MARGIN;
+    const nx = Math.floor(maxX / CELL) + MARGIN - x0 + 1;
+    const nz = Math.floor(maxZ / CELL) + MARGIN - z0 + 1;
+    this.grid = { x0, z0, nx, nz };
+    this.head = new Int32Array(nx * nz);
+    this.stamp = new Int32Array(nx * nz);
+    this.trees = new Array(nx * nz);
+  }
+
+  /** The grid cell of a point; outside the grid, the nearest edge cell. */
+  private cell(x: number, z: number): number {
+    const { x0, z0, nx, nz } = this.grid;
+    const i = Math.max(0, Math.min(nx - 1, Math.floor(x / CELL) - x0));
+    const j = Math.max(0, Math.min(nz - 1, Math.floor(z / CELL) - z0));
+    return i * nz + j;
   }
 
   /** Where a follower walks: a child behind and to a side, a second adult beside the leader. */
@@ -273,7 +370,7 @@ export class PedestriansModule implements GameModule {
     const b = t[i];
     const a = t[Math.max(0, i - 1)];
     const k = b.d > a.d ? Math.max(0, Math.min(1, (d - a.d) / (b.d - a.d))) : 1;
-    const l = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+    const l = len(b.x - a.x, b.z - a.z) || 1;
     // Nobody walks beside a front path or a door.
     const narrow = this.network.ways[g.way].kind === 'path' ? 0 : w.aside;
     return {
@@ -286,9 +383,15 @@ export class PedestriansModule implements GameModule {
 
   update(dt: number): void {
     if (!this.groups.length) return;
+    // Only after someone was hit or frightened can anyone have left a group.
+    const taken = this.people.casualties.taken;
+    const check = taken !== this.taken;
+    this.taken = taken;
     this.fillHash();
+    const you = this.player.position;
+    const range = this.settings.fullRateRange;
     for (const g of this.groups) {
-      this.drop(g);
+      if (check) this.drop(g);
       // Nobody left, or only children whose adult is gone.
       if (!g.members.length || !canBeWounded(g.members[0].person.kind)) continue;
       if (g.indoors > 0) {
@@ -296,8 +399,13 @@ export class PedestriansModule implements GameModule {
         if (g.indoors <= 0) this.comeOut(g);
         continue;
       }
-      this.lead(g, dt);
-      for (let i = 1; i < g.members.length; i++) this.follow(g, g.members[i], dt);
+      const lead = g.members[0];
+      this.far = Math.abs(lead.x - you.x) > range || Math.abs(lead.z - you.z) > range;
+      // Far away: every other step, for two steps' time (`fullRateRange`).
+      if (this.far && ((g.id + this.filled) & 1) === 1) continue;
+      const gdt = this.far ? 2 * dt : dt;
+      this.lead(g, gdt);
+      for (let i = 1; i < g.members.length; i++) this.follow(g, g.members[i], gdt);
       if (g.entering && g.members.every((w) => w.person.away)) {
         g.indoors = g.rng.range(...this.settings.indoorsFor);
         g.entering = false;
@@ -308,25 +416,25 @@ export class PedestriansModule implements GameModule {
 
   /** Whoever was hit or frightened leaves the group; an adult left over takes the lead. */
   private drop(g: Group): void {
-    if (!g.members.some((w) => w.person.wounded)) return;
+    let hit = false;
+    for (const w of g.members) if (w.person.wounded) hit = true;
+    if (!hit) return;
     const led = g.members[0];
     g.members = g.members.filter((w) => !w.person.wounded);
     if (!led.person.wounded) return;
     const next = g.members.findIndex((w) => canBeWounded(w.person.kind));
     if (next < 0) {
       // Children left without an adult stay where they are; any still in the door come out.
-      const p = led.person.mesh.position;
       for (const w of g.members) {
         this.rest(w);
-        if (w.person.away && !g.entering && g.indoors <= 0) this.appear(w, p.x, p.y, p.z);
+        if (w.person.away && !g.entering && g.indoors <= 0) this.appear(w, led.x, led.y, led.z);
       }
       return;
     }
     const [leader] = g.members.splice(next, 1);
     g.members.unshift(leader);
     // Not out of the door yet: they come out where the leader was.
-    const p = led.person.mesh.position;
-    if (leader.person.away && !g.entering && g.indoors <= 0) this.appear(leader, p.x, p.y, p.z);
+    if (leader.person.away && !g.entering && g.indoors <= 0) this.appear(leader, led.x, led.y, led.z);
   }
 
   private lead(g: Group, dt: number): void {
@@ -345,11 +453,11 @@ export class PedestriansModule implements GameModule {
       return;
     }
     const way = this.network.ways[g.way];
-    const p = w.person.mesh.position;
+    const p = w;
     let waiting = false;
     for (let i = 1; i < g.members.length; i++) {
-      const { away, mesh } = g.members[i].person;
-      if (!away && (mesh.position.x - p.x) ** 2 + (mesh.position.z - p.z) ** 2 > s.waitBeyond ** 2) waiting = true;
+      const m = g.members[i];
+      if (!m.person.away && (m.x - p.x) ** 2 + (m.z - p.z) ** 2 > s.waitBeyond ** 2) waiting = true;
     }
     if (g.pause > 0) g.pause -= dt;
     else if ((g.untilPause -= dt) <= 0 && way.kind !== 'path' && !isCrossing(way.kind)) {
@@ -383,7 +491,7 @@ export class PedestriansModule implements GameModule {
       }
       at = this.spot(g);
       const last = g.trail[g.trail.length - 1];
-      const step = Math.hypot(at.x - last.x, at.z - last.z);
+      const step = len(at.x - last.x, at.z - last.z);
       if (step >= CRUMB) {
         g.walked = last.d + step;
         g.trail.push({ x: at.x, y: at.y, z: at.z, d: g.walked, middle: at.middle });
@@ -436,8 +544,7 @@ export class PedestriansModule implements GameModule {
       if (!g.entering && g.walked >= w.behind) this.appear(w, g.trail[0].x, g.trail[0].y, g.trail[0].z);
       return;
     }
-    const p = w.person.mesh.position;
-    if (g.entering && g.walked - w.behind >= door.d && Math.hypot(door.x - p.x, door.z - p.z) < this.settings.doorReach) {
+    if (g.entering && g.walked - w.behind >= door.d && len(door.x - w.x, door.z - w.z) < this.settings.doorReach) {
       this.vanish(w);
       return;
     }
@@ -449,8 +556,12 @@ export class PedestriansModule implements GameModule {
   private walk(w: Walker, to: { x: number; y: number; z: number; middle: Middle | null }, most: number, dt: number): void {
     const { x, y, z } = to;
     const { mesh } = w.person;
-    const p = mesh.position;
-    this.avoid(w, dt);
+    const p = w;
+    // Near you, stepping aside is worked out every other step, half of the walkers in turn, for
+    // two steps' time: it changes slowly, and it is the dearest part of a walker's step. Far
+    // groups only step every other step anyway.
+    if (this.far) this.avoid(w, dt);
+    else if (((w.index + this.filled) & 1) === 0) this.avoid(w, 2 * dt);
     const leading = (x - w.tx) ** 2 + (z - w.tz) ** 2 > (0.2 * w.pace * dt) ** 2;
     w.tx = x;
     w.tz = z;
@@ -465,20 +576,24 @@ export class PedestriansModule implements GameModule {
       this.rest(w);
       return;
     }
-    p.x += (dx / far) * step;
-    p.z += (dz / far) * step;
-    p.y += Math.max(-dt, Math.min(dt, y - p.y));
+    this.moveTo(w, p.x + (dx / far) * step, p.y + Math.max(-dt, Math.min(dt, y - p.y)), p.z + (dz / far) * step);
     w.moved = step;
     if (far > 0.01) w.yaw = Math.atan2(-dx, -dz);
-    mesh.rotation.y = turnTo(mesh.rotation.y, w.yaw, TURN * dt);
-    w.person.pose = 'walking';
-    mesh.userData.pose = 'walking';
+    const heading = turnTo(w.heading, w.yaw, TURN * dt);
+    // Only a real turn is written: setting a three.js rotation also works out its quaternion.
+    if (Math.abs(heading - w.heading) > MIN_TURN) w.heading = mesh.rotation.y = heading;
+    if (!w.walking) {
+      w.walking = true;
+      w.person.pose = 'walking';
+      mesh.userData.pose = 'walking';
+    }
   }
 
   /** Stand still (a pause, waiting). Others can still make them step aside, next time they walk. */
   private rest(w: Walker): void {
     w.moved = 0;
-    if (w.person.pose === 'standing') return;
+    if (!w.walking) return;
+    w.walking = false;
     w.person.pose = 'standing';
     applyPose(w.person.mesh, 'standing');
     w.person.revision++;
@@ -494,7 +609,7 @@ export class PedestriansModule implements GameModule {
   private appear(w: Walker, x: number, y: number, z: number): void {
     const { person } = w;
     person.away = false;
-    person.mesh.position.set(x, y, z);
+    this.moveTo(w, x, y, z);
     w.ox = w.oz = 0;
     // Drawn again where they are now.
     person.revision++;
@@ -517,21 +632,26 @@ export class PedestriansModule implements GameModule {
     const at = this.spot(g);
     const leader = g.members[0];
     this.appear(leader, node.x, ROAD_SETTINGS.kerbHeight, node.z);
-    leader.yaw = leader.person.mesh.rotation.y = Math.atan2(-at.dx, -at.dz);
-    for (let i = 1; i < g.members.length; i++) g.members[i].person.mesh.rotation.y = g.members[i].yaw = leader.yaw;
+    leader.yaw = leader.heading = leader.person.mesh.rotation.y = Math.atan2(-at.dx, -at.dz);
+    for (let i = 1; i < g.members.length; i++) g.members[i].person.mesh.rotation.y = g.members[i].heading = g.members[i].yaw = leader.yaw;
     this.exited++;
   }
 
   private fillHash(): void {
-    for (const list of this.hash.values()) list.length = 0;
-    for (const g of this.groups) {
-      for (const w of g.members) {
+    const { head, stamp, next, xs, zs } = this;
+    const now = ++this.filled;
+    // Backwards, each put in front: every cell then lists its walkers in group order.
+    for (let gi = this.groups.length - 1; gi >= 0; gi--) {
+      const members = this.groups[gi].members;
+      for (let mi = members.length - 1; mi >= 0; mi--) {
+        const w = members[mi];
         if (w.person.away || w.person.wounded) continue;
-        const p = w.person.mesh.position;
-        const key = cellKey(p.x, p.z);
-        let list = this.hash.get(key);
-        if (!list) this.hash.set(key, (list = []));
-        list.push(w);
+        xs[w.index] = w.x;
+        zs[w.index] = w.z;
+        const c = this.cell(w.x, w.z);
+        next[w.index] = stamp[c] === now ? head[c] : -1;
+        head[c] = w.index;
+        stamp[c] = now;
       }
     }
   }
@@ -539,48 +659,78 @@ export class PedestriansModule implements GameModule {
   /** Step aside from whoever is close: other walkers, tree trunks and you. */
   private avoid(w: Walker, dt: number): void {
     const s = this.settings;
-    const p = w.person.mesh.position;
-    const yaw = w.person.mesh.rotation.y;
+    const p = w;
+    const yaw = w.heading;
     // Your own right, so two who meet head on pass each other.
     const rx = Math.cos(yaw) * s.rightBias;
     const rz = -Math.sin(yaw) * s.rightBias;
+    const px0 = p.x;
+    const pz0 = p.z;
     let px = 0;
     let pz = 0;
     let most = s.aside;
-    // Squared distances first: this runs for every neighbour of everyone, every step.
-    const push = (x: number, z: number, room: number, strength: number): boolean => {
-      const dx = p.x - x;
-      const dz = p.z - z;
-      const d2 = dx * dx + dz * dz;
-      if (d2 >= room * room || d2 === 0) return false;
-      const d = Math.sqrt(d2);
-      const k = ((room - d) / room) * strength;
-      px += (dx / d + rx) * k;
-      pz += (dz / d + rz) * k;
-      return true;
-    };
+    // Written out rather than a shared helper: this runs for every neighbour of everyone, every
+    // step. Squared distances first. Each push: away from (x, z) and a little to the right.
+    const { head, stamp, next, xs, zs, trees } = this;
+    const now = this.filled;
+    const { x0, z0, nx, nz } = this.grid;
+    const space = s.space;
+    const treeSpace = s.treeSpace;
     // Nobody's room is wider than a cell: only the cells on the near sides matter.
-    const fx = p.x / CELL - Math.floor(p.x / CELL);
-    const fz = p.z / CELL - Math.floor(p.z / CELL);
-    const reach = Math.max(s.space, s.treeSpace) / CELL;
-    const here = cellKey(p.x, p.z);
-    for (let i = fx < reach ? -1 : 0; i <= (fx > 1 - reach ? 1 : 0); i++) {
-      for (let j = fz < reach ? -1 : 0; j <= (fz > 1 - reach ? 1 : 0); j++) {
-        const key = here + i * 10000 + j;
-        const others = this.hash.get(key);
-        if (others) {
-          for (const other of others) {
-            if (other === w) continue;
-            const q = other.person.mesh.position;
-            push(q.x, q.z, s.space, 2);
+    const fx = px0 / CELL - Math.floor(px0 / CELL);
+    const fz = pz0 / CELL - Math.floor(pz0 / CELL);
+    const reach = Math.max(space, treeSpace) / CELL;
+    // Kept inside the grid (where `cell` puts anyone who strayed beyond it), each cell once.
+    const ci = Math.floor(px0 / CELL) - x0;
+    const cj = Math.floor(pz0 / CELL) - z0;
+    const i0 = Math.max(0, Math.min(nx - 1, ci + (fx < reach ? -1 : 0)));
+    const i1 = Math.max(0, Math.min(nx - 1, ci + (fx > 1 - reach ? 1 : 0)));
+    const j0 = Math.max(0, Math.min(nz - 1, cj + (fz < reach ? -1 : 0)));
+    const j1 = Math.max(0, Math.min(nz - 1, cj + (fz > 1 - reach ? 1 : 0)));
+    for (let i = i0; i <= i1; i++) {
+      for (let j = j0; j <= j1; j++) {
+        const c = i * nz + j;
+        if (stamp[c] === now) {
+          for (let k = head[c]; k >= 0; k = next[k]) {
+            if (k === w.index) continue;
+            const dx = px0 - xs[k];
+            const dz = pz0 - zs[k];
+            const d2 = dx * dx + dz * dz;
+            if (d2 >= space * space || d2 === 0) continue;
+            const d = Math.sqrt(d2);
+            const f = ((space - d) / space) * 2;
+            px += (dx / d + rx) * f;
+            pz += (dz / d + rz) * f;
           }
         }
-        const trunks = this.trees.get(key);
-        if (trunks) for (const t of trunks) push(t[0], t[1], s.treeSpace, 4);
+        const trunks = trees[c];
+        if (trunks)
+          for (let t = 0; t < trunks.length; t += 2) {
+            const dx = px0 - trunks[t];
+            const dz = pz0 - trunks[t + 1];
+            const d2 = dx * dx + dz * dz;
+            if (d2 >= treeSpace * treeSpace || d2 === 0) continue;
+            const d = Math.sqrt(d2);
+            const f = ((treeSpace - d) / treeSpace) * 4;
+            px += (dx / d + rx) * f;
+            pz += (dz / d + rz) * f;
+          }
       }
     }
     const you = this.player.position;
-    if (push(you.x, you.z, s.playerSpace, 5)) most = s.asideForYou;
+    {
+      const room = s.playerSpace;
+      const dx = px0 - you.x;
+      const dz = pz0 - you.z;
+      const d2 = dx * dx + dz * dz;
+      if (d2 < room * room && d2 !== 0) {
+        const d = Math.sqrt(d2);
+        const f = ((room - d) / room) * 5;
+        px += (dx / d + rx) * f;
+        pz += (dz / d + rz) * f;
+        most = s.asideForYou;
+      }
+    }
     // Pushed away, and drifting back to their own line once there is room.
     w.ox += (px - w.ox * 1.2) * dt;
     w.oz += (pz - w.oz * 1.2) * dt;
@@ -598,11 +748,13 @@ export class PedestriansModule implements GameModule {
     const range = this.settings.bodyRange;
     for (const g of this.groups) {
       for (const w of g.members) {
+        // The walker's own copy first: most are far away, and their person is not read at all.
+        const close = Math.abs(w.x - you.x) < range && Math.abs(w.z - you.z) < range;
+        if (!close && !w.solid) continue;
         const { person } = w;
         if (person.wounded) continue;
-        const p = person.mesh.position;
-        const near = !person.away && Math.abs(p.x - you.x) < range && Math.abs(p.z - you.z) < range;
-        if (!near && !w.solid) continue;
+        const p = w;
+        const near = close && !person.away;
         const { body } = person;
         const centre = { x: p.x, y: p.y + person.look.height / 2, z: p.z };
         if (!near) body.setEnabled(false);

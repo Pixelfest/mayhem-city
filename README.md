@@ -13,7 +13,9 @@ npx playwright install chromium   # once, for the browser tests
 npm run dev                        # http://localhost:5173
 ```
 
-URL options: `?scenario=empty&seed=7&detail=low&view=fps&projection=ortho&paused=1`.
+URL options: `?scenario=empty&seed=7&detail=low&view=fps&projection=ortho&paused=1`. `&perf=1`
+opens the timing overlay (also the **I** key): where each frame's time goes, per module, see
+[Frame rate](docs/game.md#frame-rate-and-the-timing-overlay).
 
 **People:** towns with buildings have people walking about: along the sidewalks, across zebra
 crossings (now and then mid-block), standing still, in at front doors and out of others; children
@@ -49,7 +51,7 @@ crossroads at once), `zebra` (a car stops for you on a zebra crossing),
 
 | | |
 |---|---|
-| Always | **V** first person / top view · **P** pause · **.** one step while paused · **T** slow motion · **[ ]** slower / faster · **G** grid · **H** help |
+| Always | **V** first person / top view · **P** pause · **.** one step while paused · **T** slow motion · **[ ]** slower / faster · **G** grid · **I** timing overlay · **H** help |
 | Top view | WASD / arrows or drag: pan · double-click: go there in first person (on a building: to its front door, facing the street) · right-drag: rotate and tilt · wheel: zoom · Q / E: rotate · O: orthographic · F: find yourself |
 | First person | click to capture the mouse, Esc to release it · WASD walk · Shift run · Space jump · left click shoot (hold it down with the AK) · right click reload · **1** pistol · **2** AK-47 · **3** rocket launcher · wheel next weapon |
 

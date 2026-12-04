@@ -47,6 +47,16 @@ body {
   background: rgba(0, 0, 0, 0.35);
   border-radius: 6px;
 }
+.hud-perf {
+  position: absolute;
+  right: 12px;
+  top: 44px;
+  padding: 6px 10px;
+  background: rgba(0, 0, 0, 0.55);
+  border-radius: 6px;
+  font: 12px/1.35 ui-monospace, Consolas, monospace;
+  white-space: pre;
+}
 .hud-hint {
   position: absolute;
   left: 50%;

@@ -44,6 +44,19 @@ describe('SimClock', () => {
     expect(c.advance(0)).toBe(0);
   });
 
+  it('runs no more steps than the budget allows, dropping the rest', () => {
+    const c = new SimClock();
+    // A 100 ms frame owes 6 steps; a budget of 1.7 allows one.
+    expect(c.advance(0.1, 1.7)).toBe(1);
+    // The backlog is gone: the next ordinary frame runs one step, not five more.
+    expect(c.advance(1 / 60, 1.7)).toBe(1);
+    // Always at least one, however small the budget.
+    expect(c.advance(1 / 60, 0.2)).toBe(1);
+    // Fast forward still gets its steps when they fit.
+    c.setTimeScale(4);
+    expect(c.advance(1 / 60, 8)).toBe(4);
+  });
+
   it('clamps the time scale', () => {
     const c = new SimClock();
     c.setTimeScale(100);

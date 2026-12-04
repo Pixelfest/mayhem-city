@@ -58,7 +58,7 @@ Read the page in the last column before changing what its row names.
 | `src/people/pedestrians/`, `src/people/settings.ts` | The town's walkers and their settings. | [Walkers](docs/walkers.md) |
 | `src/weapon/launcher.ts`, `launcherModel.ts`, `cast.ts`, `weapon/settings.ts`, `src/blast/` | The rocket launcher (loading and rockets, its model, what a shot meets first) and explosions: what they do to people and surroundings (`blastModule.ts`), the fireball (`fireball.ts`), fire and smoke (`particles.ts`), thrown pieces that stay (`scatter.ts`), numbers (`blast/settings.ts`). Buildings take the damage themselves (`BuildingsModule.damage`). | [Rocket launcher and explosions](docs/explosions.md) |
 | `src/weapon/`, `people/damage.ts`, `anatomy.ts`, `casualties.ts`, `reactions.ts`, `deaths.ts`, `gore.ts` | The guns, pistol and AK-47 (`gun.ts`: one module per gun with trigger, aim, spread and bullets; `magazine.ts`; numbers in `weapon/settings.ts`; the models `pistolModel.ts`, `rifleModel.ts`) and what bullets do to people. `game/viewModel.ts` draws the gun in your hands. | [Guns and damage](docs/combat.md) |
-| `src/game/` | The page side: `game.ts` (ties it together), `loop.ts` (the only real-time code), `cameraRig.ts`, `renderer.ts`, `shadows.ts`, `input.ts`, `hud.ts`. | [Looking around, sun and shadows](docs/game.md) |
+| `src/game/` | The page side: `game.ts` (ties it together, the step budget), `loop.ts` (the only real-time code), `perfMeter.ts` (the timing overlay), `cameraRig.ts`, `renderer.ts`, `shadows.ts`, `input.ts`, `hud.ts`. | [Looking around, sun and shadows, frame rate](docs/game.md) |
 | `src/scenarios/` | Test scenarios (city file, optional `prepare` of the city and `setup` of the game), opened with `?scenario=` or from the picker page. | [Test targets](docs/people.md#test-targets) |
 | `scenarios.html`, `src/menu.ts` | The scenario picker: built from the `SCENARIOS` list, so a new scenario shows up by itself. | |
 | `src/api/testApi.ts` | `window.mc`, the API tests and agents drive the game with. | [Test targets](docs/people.md#test-targets) |
@@ -72,7 +72,8 @@ Code anywhere that moves, poses, loops over or reads the parts of people first n
 
 1. **The clock rule.** Game code never reads real time (`performance.now`, `Date.now`,
    `new Date`, `setTimeout`) or `Math.random`. Use `dt` from the step and `world.rng.fork(label)`.
-   Only `src/game/loop.ts` reads real time. `tests/unit/rules.test.ts` enforces this. Cameras and
+   Only `src/game/loop.ts` reads real time; it lends it (`realMs`) to the page side (`src/game/`)
+   for the step budget and the timing overlay, never to the simulation. `tests/unit/rules.test.ts` enforces this. Cameras and
    the HUD run on real time on purpose (you can look around while paused).
 2. **Everything is a module** (`GameModule`: `init`, `update(dt)` before physics,
    `afterPhysics(dt)`, `snapshot()`, `dispose`). A step is: all `update`s → Rapier step → all
@@ -100,7 +101,9 @@ Code anywhere that moves, poses, loops over or reads the parts of people first n
 
 `SimClock` has a base step of 1/60 s and a time scale (0…4). Slow motion makes the steps smaller
 (`step = 1/60 × timeScale`) instead of skipping frames, so it stays smooth; fast forward runs
-more steps per frame (at most 8). Tests start with `?paused=1` and call `mc.step(n)` /
+more steps per frame (at most 8). A frame catches up on missed time only as far as the step budget
+allows (`STEP_BUDGET_MS` in `game.ts`): when steps get expensive the world runs slower instead
+of the frame rate collapsing ([Frame rate](docs/game.md#frame-rate-and-the-timing-overlay)). Tests start with `?paused=1` and call `mc.step(n)` /
 `mc.wait(seconds)`: same seed + same steps + same input = the same snapshot.
 
 ## Physics

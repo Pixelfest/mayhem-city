@@ -101,6 +101,8 @@ const yawTowards = (x: number, z: number) => Math.atan2(-x, -z);
 
 export class Casualties {
   readonly all = new Map<Person, Casualty>();
+  /** How many people have been taken over (hit or frightened) so far: others check it to see that someone was. */
+  taken = 0;
   private controller!: KinematicCharacterController;
   private rng!: Rng;
   private world!: World;
@@ -444,6 +446,7 @@ export class Casualties {
     };
     this.all.set(person, c);
     person.wounded = true;
+    this.taken++;
     // From standing furniture to someone who moves.
     person.body.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, true);
     const t = person.body.translation();

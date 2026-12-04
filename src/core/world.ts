@@ -7,6 +7,15 @@ import { Rng } from './rng';
 
 export const GRAVITY = -9.81;
 
+/**
+ * Something that times the parts of a step (the page's timing overlay). `begin` starts a step,
+ * `mark` ends one part: a module's `update` or `afterPhysics`, or the physics step.
+ */
+export interface StepProbe {
+  begin(): void;
+  mark(part: 'update' | 'physics' | 'after', id: string): void;
+}
+
 let rapierReady: Promise<void> | null = null;
 /** Loads Rapier's WebAssembly once. */
 export function initPhysics(): Promise<void> {
@@ -22,6 +31,8 @@ export class World {
   readonly clock = new SimClock();
   readonly scene = new THREE.Scene();
   readonly modules: GameModule[] = [];
+  /** Times each part of a step while set (the timing overlay); it never changes what happens. */
+  probe: StepProbe | null = null;
 
   private constructor(
     readonly city: CityData,
@@ -51,10 +62,30 @@ export class World {
 
   /** One simulation step of `dt` seconds (from `clock.tick()`). */
   step(dt: number): void {
+    const probe = this.probe;
+    if (probe) return this.probedStep(dt, probe);
     for (const m of this.modules) m.update?.(dt, this);
     this.physics.timestep = dt;
     this.physics.step();
     for (const m of this.modules) m.afterPhysics?.(dt, this);
+  }
+
+  /** The same step, timed part by part. */
+  private probedStep(dt: number, probe: StepProbe): void {
+    probe.begin();
+    for (const m of this.modules)
+      if (m.update) {
+        m.update(dt, this);
+        probe.mark('update', m.id);
+      }
+    this.physics.timestep = dt;
+    this.physics.step();
+    probe.mark('physics', 'rapier');
+    for (const m of this.modules)
+      if (m.afterPhysics) {
+        m.afterPhysics(dt, this);
+        probe.mark('after', m.id);
+      }
   }
 
   dispose(): void {

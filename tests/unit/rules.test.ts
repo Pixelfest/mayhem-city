@@ -34,4 +34,11 @@ describe('the clock rule', () => {
     }
     expect(problems).toEqual([]);
   });
+
+  it('real time (realMs) is read on the page side only', () => {
+    const problems = files(SRC)
+      .map((file) => relative(SRC, file).split('\\').join('/'))
+      .filter((rel) => !rel.startsWith('game/') && /\brealMs\b/.test(readFileSync(join(SRC, rel), 'utf8')));
+    expect(problems).toEqual([]);
+  });
 });

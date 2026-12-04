@@ -23,8 +23,9 @@ import { GroundModule } from '../world/ground';
 import { RoadsModule } from '../world/roads/roadsModule';
 import { CameraRig, type Projection, type ViewMode } from './cameraRig';
 import { Hud } from './hud';
+import { PerfMeter, type PerfReport } from './perfMeter';
 import { Input } from './input';
-import { startLoop } from './loop';
+import { realMs, startLoop } from './loop';
 import { Renderer } from './renderer';
 import { ViewModel, WEAPONS, type Weapon } from './viewModel';
 
@@ -52,7 +53,20 @@ export interface GameOptions {
   carsPerLot?: number;
   /** Overrides how finely buildings break (`settings.buildings.damage.detail`: 1 normal, 2 twice the parts). */
   parts?: number;
+  /** Show the timing overlay from the start (`?perf=1`; the I key toggles it). */
+  perf?: boolean;
 }
+
+/**
+ * Real milliseconds a frame may spend on simulation steps. Steps beyond what fits are dropped and
+ * the world runs slower for a while: catching up with ever more steps per frame would make each
+ * frame slower still, down to a few frames a second.
+ */
+const STEP_BUDGET_MS = 25;
+/** How quickly the measured cost of a step follows the latest frames (0…1 per frame). */
+const STEP_COST_FOLLOW = 0.2;
+/** How quickly the shown world speed follows the latest frames (0…1 per frame). */
+const WORLD_SPEED_FOLLOW = 0.05;
 
 /** Ties the world to the page: rendering, cameras, input, HUD and the frame loop. */
 export class Game {
@@ -69,6 +83,12 @@ export class Game {
   private wheelWait = 0;
   private stopLoop: (() => void) | null = null;
   private fps = 60;
+  /** Real milliseconds a simulation step costs lately (0 until measured). */
+  private stepMs = 0;
+  /** Simulated time per real time at the chosen time scale, lately (1: the world keeps up). */
+  private worldSpeed = 1;
+  /** Times steps and drawing while the timing overlay is on. */
+  private meter: PerfMeter | null = null;
   private peopleDetailDistance: number | undefined;
   private readonly frustum = new THREE.Frustum();
   private readonly viewMatrix = new THREE.Matrix4();
@@ -155,6 +175,7 @@ export class Game {
 
     game.peopleDetailDistance = o.peopleDetailDistance;
     world.clock.paused = !!o.paused;
+    if (o.perf) game.setPerf(true);
     rig.mode = o.view ?? scenario.view ?? 'top';
     rig.projection = o.projection ?? scenario.projection ?? 'perspective';
     rig.lookAt(player.position.x, player.position.z - 3);
@@ -177,6 +198,7 @@ export class Game {
     window.addEventListener('resize', () => game?.resize());
     game.resize();
     await scenario.setup?.(game);
+    game.precompile();
     game.render();
     return game;
   }
@@ -195,9 +217,25 @@ export class Game {
     try {
       if (realDt > 0) this.fps += (1 / realDt - this.fps) * 0.05;
       this.readKeyboardIntent();
-      const n = this.world.clock.advance(realDt);
+      const clock = this.world.clock;
+      const limit = this.stepMs > 0 ? STEP_BUDGET_MS / this.stepMs : Infinity;
+      const n = clock.advance(realDt, limit);
       this.aimAll();
-      for (let i = 0; i < n; i++) this.world.step(this.world.clock.tick());
+      const start = realMs();
+      let simDt = 0;
+      for (let i = 0; i < n; i++) {
+        const dt = clock.tick();
+        simDt += dt;
+        this.world.step(dt);
+      }
+      if (n) this.stepMs += ((realMs() - start) / n - this.stepMs) * STEP_COST_FOLLOW;
+      // Against the time scale and the longest frame the clock catches up on, so a hidden tab
+      // or slow motion does not count as falling behind.
+      const due = clock.paused ? 0 : Math.min(realDt, 0.1) * clock.timeScale;
+      const speed = due > 0 ? simDt / due : 1;
+      if (due > 0) this.worldSpeed += (Math.min(1, speed) - this.worldSpeed) * WORLD_SPEED_FOLLOW;
+      if (this.meter?.frame(realDt, due > 0 ? simDt / clock.timeScale : 0, limit, { drawCalls: this.renderer.gl.info.render.calls, triangles: this.renderer.gl.info.render.triangles }))
+        this.hud.showPerf(this.meter.text());
       const input = this.input.consume();
       if (this.rig.mode === 'fps') this.scroll(input.wheel);
       this.rig.update(realDt, input, this.player);
@@ -221,6 +259,8 @@ export class Game {
   }
 
   render(): void {
+    const meter = this.meter;
+    meter?.drawBegin();
     this.player.mesh.visible = this.rig.mode !== 'fps';
     if (this.rig.mode === 'fps') {
       this.rig.followPlayer(this.player);
@@ -235,6 +275,7 @@ export class Game {
     // In the top view the haze starts at what you look at, so zooming out does not fade the town away.
     // First, because it moves the near and far planes, which decide what the camera sees.
     this.renderer.prepare(camera, this.rig.mode === 'top' ? this.rig.distance : 0);
+    meter?.drawMark('camera');
     // Pose and copy once per drawn frame, however many simulation steps ran. The camera has only
     // just moved, so its matrices are brought up to date before asking what it sees.
     camera.updateMatrixWorld();
@@ -245,12 +286,19 @@ export class Game {
       frustum: this.frustum,
       stride: this.people.stride,
     });
+    meter?.drawMark('people');
     const detail = DETAIL[this.detail];
     this.foliage.sync({ eye: camera.position, frustum: this.frustum, distance: detail.foliageDetailDistance }, this.viewMatrix);
+    meter?.drawMark('foliage');
     this.buildings.sync(camera.position, detail.buildingDetailDistance);
+    meter?.drawMark('buildings');
     const armed = this.rig.mode === 'fps';
     if (armed) this.viewModel.update(this.weapon, this.pistol, this.rifle, this.launcher, this.rig.perspective, this.renderer.sunDirection);
+    meter?.drawMark('gun in hand');
+    meter?.gpuBegin();
     this.renderer.render(camera, this.rig.focus(this.player), armed ? this.viewModel : undefined, armed);
+    meter?.gpuEnd();
+    meter?.drawMark('three.js render');
     const c = this.world.clock;
     this.hud.update({
       scenario: this.scenario.id,
@@ -261,11 +309,37 @@ export class Game {
       paused: c.paused,
       time: c.time,
       fps: this.fps,
+      worldSpeed: this.worldSpeed,
       detail: this.detail,
       pointerLocked: this.input.pointerLocked,
       captureRefused: this.captureRefused,
       ...this.ammo(),
     });
+    meter?.drawMark('hud');
+  }
+
+  /**
+   * Compile the shaders of everything in the scene now, hidden things included (the pieces,
+   * smoke and fire of explosions wait there unseen), so the first explosion does not stall a
+   * frame for it.
+   */
+  precompile(): void {
+    this.rig.camera.updateMatrixWorld();
+    this.renderer.gl.compile(this.world.scene, this.rig.camera);
+    this.renderer.gl.compile(this.viewModel.scene, this.viewModel.camera);
+  }
+
+  /** Turn the timing overlay on or off. */
+  setPerf(on: boolean): void {
+    if (on === !!this.meter) return;
+    this.meter = on ? new PerfMeter(this.renderer.gl.getContext() as WebGL2RenderingContext) : null;
+    this.world.probe = this.meter;
+    this.hud.showPerf(this.meter ? this.meter.text() : null);
+  }
+
+  /** The timing overlay's latest numbers, or null while it is off or still measuring. */
+  perfReport(): PerfReport | null {
+    return this.meter?.report ?? null;
   }
 
   /**
@@ -397,6 +471,9 @@ export class Game {
         break;
       case 'KeyH':
         this.hud.toggleHelp();
+        break;
+      case 'KeyI':
+        this.setPerf(!this.meter);
         break;
       case 'KeyF':
         if (this.rig.mode === 'top') this.rig.lookAt(this.player.position.x, this.player.position.z);

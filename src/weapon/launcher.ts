@@ -124,6 +124,8 @@ export class LauncherModule implements GameModule {
       const look = new THREE.Quaternion().setFromEuler(new THREE.Euler(this.pitch, this.player.yaw, 0, 'YXZ'));
       const aim = castShot(world, this.player, this.people, this.player.eyePosition(new THREE.Vector3()), new THREE.Vector3(0, 0, -1).applyQuaternion(look), this.settings.aimRange);
       if (aim?.collider != null) this.buildings.expect(aim.collider);
+      const you = this.player.position;
+      this.buildings.prefetchNear(you.x, you.z);
     }
     // A pull while loading is lost.
     const pulled = this.triggerPulled;

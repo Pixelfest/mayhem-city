@@ -5,6 +5,7 @@ import { round } from '../core/math';
 import type { Projection, ViewMode } from '../game/cameraRig';
 import type { Game } from '../game/game';
 import type { Weapon } from '../game/viewModel';
+import type { PerfReport } from '../game/perfMeter';
 import { zoneOf } from '../people/anatomy';
 import type { Side, Zone } from '../people/damage';
 import type { GoreModule } from '../people/gore';
@@ -87,6 +88,12 @@ export interface MayhemTestApi {
   lots(): { lot: string; zone: string; use: string; rest: string | null; building: string | null; plants: number }[];
   /** How the last frame was drawn: people in full, as boxes and outside the view, and the renderer's counts. */
   drawing(): { full: number; simple: number; hidden: number; drawCalls: number; triangles: number };
+  /**
+   * Turn the timing overlay on or off (when `on` is given); returns its latest numbers, or null
+   * while it is off or has not finished its first half second. Times are real time: they differ
+   * per machine and per run, so tests only check what is there.
+   */
+  perf(on?: boolean): PerfReport | null;
   /** Draw a frame now (before a screenshot while paused). */
   render(): void;
   snapshot(): WorldSnapshot;
@@ -234,6 +241,10 @@ export function createTestApi(game: Game): MayhemTestApi {
     grid(on) {
       if (on !== undefined) game.ground.grid.visible = on;
       return game.ground.grid.visible;
+    },
+    perf(on) {
+      if (on !== undefined) game.setPerf(on);
+      return game.perfReport();
     },
     drawing: () => ({ ...game.people.batches.counts(), drawCalls: game.renderer.gl.info.render.calls, triangles: game.renderer.gl.info.render.triangles }),
     town: () => game.roads.town,
