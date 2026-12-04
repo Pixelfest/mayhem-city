@@ -40,7 +40,7 @@ export const SCENARIOS: Scenario[] = [
     id: 'shooting-range',
     title: 'Shooting range',
     description:
-      'First person with the handgun, people standing 5, 10, 20 and 40 m ahead (ids target-5, target-10, target-20, target-40) and one walking on the spot. Click to capture the mouse, left click shoots, right click reloads.',
+      'First person with the handgun, people standing 5, 10, 20 and 40 m ahead (ids target-5, target-10, target-20, target-40) and one walking on the spot. Click to capture the mouse, left click shoots, right click reloads. Press 2 for the AK-47 and hold the button down: it fires until you let go, and its shots spread the longer you hold.',
     city: 'shooting-range',
     view: 'fps',
   },
@@ -48,7 +48,7 @@ export const SCENARIOS: Scenario[] = [
     id: 'rocket-range',
     title: 'Rocket range',
     description:
-      'First person with people around a marked spot 16 m ahead (ids at-0, at-2, at-4, at-7, at-9, at-13: metres from the spot; children child-2, child-7), buildings across the road behind them, and one person round the front corner of the middle building (id behind-corner). Press 2 for the rocket launcher, left click fires, 1 goes back to the pistol. Buildings break into parts where hit: two rockets at the ground floor of the block across the road bring its front down, one more at its side brings it all down. Press T for slow motion.',
+      'First person with people around a marked spot 16 m ahead (ids at-0, at-2, at-4, at-7, at-9, at-13: metres from the spot; children child-2, child-7), buildings across the road behind them, and one person round the front corner of the middle building (id behind-corner). Press 3 for the rocket launcher, left click fires, 1 goes back to the pistol. Buildings break into parts where hit: two rockets at the ground floor of the block across the road bring its front down, one more at its side brings it all down. Press T for slow motion.',
     city: 'rocket-range',
     view: 'fps',
     setup: (game) => {
@@ -65,7 +65,7 @@ export const SCENARIOS: Scenario[] = [
     id: 'wounds',
     title: 'Wounds',
     description:
-      'First person with the handgun and a row of people 7 m ahead: man, woman, neutral adult, the classic man, another man and woman, and a child (ids man, woman, neutral, classic, man-2, woman-2, child). Head kills, two in the body kill, an arm or hand off: panic; a leg or foot off: crawl; two parts off: dead. The child cannot be wounded.',
+      'First person with the handgun and a row of people 7 m ahead: man, woman, neutral adult, the classic man, another man and woman, and a child (ids man, woman, neutral, classic, man-2, woman-2, child). Head kills, the neck takes the head off, two in the body kill (six from the AK, press 2), an arm or hand off: panic; a leg or foot off: crawl; two parts off: dead. The child cannot be wounded.',
     city: 'wounds',
     view: 'fps',
   },

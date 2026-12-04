@@ -2,14 +2,31 @@ import * as THREE from 'three';
 import { clamp } from '../core/math';
 import { TUBE_MOUTH, type LauncherModule } from '../weapon/launcher';
 import { buildLauncher, type LauncherModel } from '../weapon/launcherModel';
-import { MUZZLE, type PistolModule } from '../weapon/pistol';
-import { buildPistol, type PistolModel } from '../weapon/pistolModel';
+import type { GunModule } from '../weapon/gun';
+import { PISTOL_MUZZLE, buildPistol, type PistolModel } from '../weapon/pistolModel';
+import { RIFLE_MUZZLE, buildRifle, type RifleModel } from '../weapon/rifleModel';
 
 const SLIDE_TRAVEL = 0.045;
 const RECOIL_TIME = 0.1;
 const FLASH_TIME = 0.04;
 /** Where the gun turns when it kicks or dips: in the grip. */
 const PIVOT = new THREE.Vector3(0, -0.06, 0.18);
+/** Where the AK turns when it kicks or tips for a reload: at the pistol grip (from the muzzle). */
+const RIFLE_PIVOT = new THREE.Vector3(0, -0.06, 0.62);
+/** How far the charging handle travels back. */
+const BOLT_TRAVEL = 0.07;
+/**
+ * The AK's reload, as shares of it: the gun tips (0…tip, back from 1-tip), the old magazine drops
+ * out, the left hand goes down and brings the new one up into the well, and after an empty
+ * magazine the hand pulls the charging handle.
+ */
+const RIFLE_LOAD = {
+  tip: 0.15,
+  out: [0.12, 0.3],
+  fetch: [0.32, 0.5],
+  in: [0.5, 0.68],
+  charge: [0.72, 0.86],
+} as const;
 /** Where the launcher turns while loading: in the right hand, on the trigger grip (from the tube mouth). */
 const GRIP = new THREE.Vector3(0, -0.08, 0.31);
 /**
@@ -53,7 +70,8 @@ const ease = (p: number, a: number, b: number): number => {
  * and is drawn over the world, so it never pokes into a wall or a person. The pose follows the
  * pistol's simulation state, so pause and slow motion apply to it too.
  */
-export type Weapon = 'pistol' | 'launcher';
+export type Weapon = 'pistol' | 'rifle' | 'launcher';
+export const WEAPONS: readonly Weapon[] = ['pistol', 'rifle', 'launcher'];
 
 export class ViewModel {
   readonly scene = new THREE.Scene();
@@ -63,6 +81,11 @@ export class ViewModel {
   private readonly body = new THREE.Group();
   private readonly launcher: LauncherModel;
   private readonly pistolHolder = new THREE.Group();
+  private readonly rifle: RifleModel;
+  private readonly rifleHolder = new THREE.Group();
+  /** Turns the AK about its grip. */
+  private readonly rifleBody = new THREE.Group();
+  private rifleEmptied = false;
   private readonly launcherHolder = new THREE.Group();
   /** Turns the launcher about the right hand's grip. */
   private readonly launcherBody = new THREE.Group();
@@ -72,7 +95,7 @@ export class ViewModel {
     this.model = buildPistol(skin, sleeve);
     // `root` sits at the muzzle; `body` turns everything about the grip.
     const holder = this.pistolHolder;
-    holder.position.copy(MUZZLE);
+    holder.position.copy(PISTOL_MUZZLE);
     holder.rotation.y = 0.05;
     this.body.position.copy(PIVOT);
     this.model.root.position.copy(PIVOT).negate();
@@ -84,11 +107,18 @@ export class ViewModel {
     this.launcher.root.position.copy(GRIP).negate();
     this.launcherBody.add(this.launcher.root);
     this.launcherHolder.add(this.launcherBody);
-    this.scene.add(holder, this.launcherHolder, new THREE.HemisphereLight(0xdcecff, 0x5d6b40, 1.3), this.sun);
+    this.rifle = buildRifle(skin, sleeve);
+    this.rifleHolder.position.copy(RIFLE_MUZZLE);
+    this.rifleHolder.rotation.y = 0.07;
+    this.rifleBody.position.copy(RIFLE_PIVOT);
+    this.rifle.root.position.copy(RIFLE_PIVOT).negate();
+    this.rifleBody.add(this.rifle.root);
+    this.rifleHolder.add(this.rifleBody);
+    this.scene.add(holder, this.rifleHolder, this.launcherHolder, new THREE.HemisphereLight(0xdcecff, 0x5d6b40, 1.3), this.sun);
   }
 
   /** `world` is the first-person camera: same lens, and its turn says where the sun is. */
-  update(weapon: Weapon, pistol: PistolModule, launcher: LauncherModule, world: THREE.PerspectiveCamera, sunDirection: THREE.Vector3): void {
+  update(weapon: Weapon, pistol: GunModule, rifle: GunModule, launcher: LauncherModule, world: THREE.PerspectiveCamera, sunDirection: THREE.Vector3): void {
     if (this.camera.aspect !== world.aspect || this.camera.fov !== world.fov) {
       this.camera.aspect = world.aspect;
       this.camera.fov = world.fov;
@@ -96,8 +126,10 @@ export class ViewModel {
     }
     this.sun.position.copy(sunDirection).applyQuaternion(world.quaternion.clone().invert());
     this.pistolHolder.visible = weapon === 'pistol';
+    this.rifleHolder.visible = weapon === 'rifle';
     this.launcherHolder.visible = weapon === 'launcher';
     if (weapon === 'launcher') this.poseLauncher(launcher);
+    else if (weapon === 'rifle') this.poseRifle(rifle);
     else this.posePistol(pistol);
   }
 
@@ -135,7 +167,50 @@ export class ViewModel {
     leftHand.position.copy(onRocket).multiplyScalar(p < LOAD.fetch[0] ? drop : 1 - back);
   }
 
-  private posePistol(pistol: PistolModule): void {
+  /**
+   * A short kick per shot, and the reload (see RIFLE_LOAD): the gun rolls onto its right side, the
+   * magazine drops out, the left hand brings the next and, after an empty one, works the handle.
+   */
+  private poseRifle(rifle: GunModule): void {
+    const { magazine: ammo, sinceShot } = rifle;
+    const { magazine, bolt, leftHand, flash } = this.rifle;
+    const kick = sinceShot < RECOIL_TIME * 0.8 ? 1 - sinceShot / (RECOIL_TIME * 0.8) : 0;
+    const p = ammo.progress;
+    const reloading = ammo.reloading;
+    const tip = reloading ? Math.min(1, p / RIFLE_LOAD.tip, (1 - p) / RIFLE_LOAD.tip) : 0;
+    if (ammo.rounds === 0) this.rifleEmptied = true;
+    if (!reloading) this.rifleEmptied = false;
+
+    this.rifleBody.position.copy(RIFLE_PIVOT).add(new THREE.Vector3(-0.06 * tip, 0.05 * tip, 0.025 * kick));
+    // A little climb and a shake that differs per shot.
+    const shake = Math.sin(rifle.shots * 2.1) * 0.012 * kick;
+    // For the reload it tips down and rolls onto its right side, so you see the magazine well.
+    this.rifleBody.rotation.set(0.05 * kick - 0.15 * tip, shake + 0.25 * tip, -0.9 * tip, 'YXZ');
+
+    const out = reloading ? ease(p, ...RIFLE_LOAD.out) : 0;
+    const into = reloading ? ease(p, ...RIFLE_LOAD.in) : 0;
+    const charge = this.rifleEmptied ? ease(p, ...RIFLE_LOAD.charge) : 0;
+    const charged = this.rifleEmptied && p > RIFLE_LOAD.charge[1];
+    // The old magazine drops; the new one comes from below with the hand and goes in.
+    const fresh = reloading && p >= RIFLE_LOAD.fetch[0];
+    magazine.position.set(0, fresh ? -0.3 * (1 - into) : -0.3 * out, fresh ? 0.05 * (1 - into) : 0);
+    magazine.rotation.x = fresh ? -0.4 * (1 - into) : 0.3 * out;
+    magazine.visible = !reloading || p < RIFLE_LOAD.out[1] || fresh;
+    // The left hand: from the handguard down (out), with the magazine up into the well, to the
+    // handle and back.
+    const toMag = new THREE.Vector3(0.0, -0.16, 0.16);
+    const down = reloading ? (fresh ? 1 - into : ease(p, RIFLE_LOAD.out[0], RIFLE_LOAD.fetch[0])) : 0;
+    const handle = this.rifleEmptied ? Math.min(ease(p, RIFLE_LOAD.in[1], RIFLE_LOAD.charge[0]), 1 - ease(p, RIFLE_LOAD.charge[1], 0.98)) : 0;
+    leftHand.position.copy(toMag).multiplyScalar(down);
+    leftHand.position.add(new THREE.Vector3(0.05, 0.03, 0.18 + BOLT_TRAVEL * charge).multiplyScalar(handle));
+    // The handle runs back on each shot, and when charged after an empty magazine.
+    bolt.position.z = 0.52 + (kick > 0 ? BOLT_TRAVEL * kick : 0) + (charged ? 0 : BOLT_TRAVEL * charge);
+
+    flash.visible = sinceShot < FLASH_TIME;
+    flash.rotation.z = rifle.shots * 2.4;
+  }
+
+  private posePistol(pistol: GunModule): void {
     const { magazine: ammo, sinceShot } = pistol;
     const { slide, hammer, magazine, leftHand, flash } = this.model;
     const kick = sinceShot < RECOIL_TIME ? 1 - sinceShot / RECOIL_TIME : 0;

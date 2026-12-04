@@ -18,7 +18,7 @@ export const STUMP_COLOR = 0x7c0a0a;
 
 const JOINT_ZONE: Record<string, Zone> = { ankle: 'foot', knee: 'shin', hip: 'thigh', elbow: 'forearm', shoulder: 'upperArm' };
 const JOINT = /^(ankle|knee|hip|elbow|shoulder)([LR])$/;
-const HEAD_PARTS = new Set(['head', 'neck', 'nose', 'eye', 'eyeWhite', 'ear', 'mouth']);
+const HEAD_PARTS = new Set(['head', 'nose', 'eye', 'eyeWhite', 'ear', 'mouth', 'headgear']);
 /** Loose clothing: what is behind it counts, when there is something. */
 const CLOTH = new Set(['skirt', 'hem']);
 
@@ -28,7 +28,8 @@ export function zoneOf(mesh: THREE.Object3D): Where {
   for (let o: THREE.Object3D | null = mesh; o; o = o.parent) {
     const joint = !(o as THREE.Mesh).isMesh && JOINT.exec(o.name);
     if (joint) return { zone: JOINT_ZONE[joint[1]], side: joint[2] as Side };
-    if (o.name === 'headgear' || HEAD_PARTS.has(o.name)) return { zone: 'head', side: 'L' };
+    if (o.name === 'neck') return { zone: 'neck', side: 'L' };
+    if (HEAD_PARTS.has(o.name)) return { zone: 'head', side: 'L' };
   }
   return { zone: 'torso', side: 'L' };
 }
@@ -135,10 +136,11 @@ export interface Severed {
 }
 
 /**
- * Take a limb off a posed model (matrices up to date) and leave a bloody stump. Null for the head
- * and torso, and for what is gone already.
+ * Take a limb off a posed model (matrices up to date), or the head for the neck, and leave a
+ * bloody stump. Null for the head and torso, and for what is gone already.
  */
 export function sever(model: THREE.Object3D, look: PersonLook, where: Where): Severed | null {
+  if (where.zone === 'neck') return behead(model);
   const piece = carrier(model, where);
   const parent = piece?.parent;
   if (!piece || !parent) return null;
@@ -155,6 +157,34 @@ export function sever(model: THREE.Object3D, look: PersonLook, where: Where): Se
   const stump = part('stump', BOX, STUMP_COLOR, at.x, top, at.z, width, width * 0.4, width);
   parent.remove(piece);
   unrig(model, piece);
+  parent.add(stump);
+  stump.updateMatrixWorld(true);
+  return { piece, position, quaternion, stump };
+}
+
+/**
+ * The head and all on it (face, hair, hat) off at the top of the neck. Every style hangs them next
+ * to the neck, so they are gathered into one piece there; the rig holds no joint of the head.
+ */
+function behead(model: THREE.Object3D): Severed | null {
+  const neck = model.getObjectByName('neck');
+  const parent = neck?.parent;
+  if (!neck || !parent) return null;
+  const parts = parent.children.filter((o) => HEAD_PARTS.has(o.name));
+  if (!parts.length) return null;
+  const top = neck.position.clone().add(new THREE.Vector3(0, neck.scale.y / 2, 0));
+  const piece = new THREE.Group();
+  piece.name = 'severedHead';
+  piece.position.copy(top);
+  parent.add(piece);
+  piece.updateMatrixWorld(true);
+  for (const o of parts) piece.attach(o);
+  const position = new THREE.Vector3();
+  const quaternion = new THREE.Quaternion();
+  piece.matrixWorld.decompose(position, quaternion, new THREE.Vector3());
+  parent.remove(piece);
+  const width = Math.max(neck.scale.x, neck.scale.z) * 1.1;
+  const stump = part('stump', BOX, STUMP_COLOR, top.x, top.y, top.z, width, width * 0.4, width);
   parent.add(stump);
   stump.updateMatrixWorld(true);
   return { piece, position, quaternion, stump };

@@ -1,24 +1,16 @@
 import * as THREE from 'three';
 import type { DetailSettings } from '../core/detail';
-import { round } from '../core/math';
+import { DEG, round } from '../core/math';
 import type { GameModule } from '../core/module';
 import type { Rng } from '../core/rng';
 import { GRAVITY, type World } from '../core/world';
-import type { Zone } from '../people/damage';
+import type { Gun, Zone } from '../people/damage';
 import type { PeopleModule } from '../people/people';
 import type { PlayerModule } from '../player/player';
 import { castShot, type Target } from './cast';
 import { Magazine } from './magazine';
+import { gunSettings, type GunSettings } from './settings';
 
-/**
- * Where the muzzle is, seen from the eyes (x right, y up, z back), in metres. The first-person
- * view model puts its barrel exactly here, so bullets leave the gun you see.
- */
-export const MUZZLE = new THREE.Vector3(0.11, -0.1, -0.62);
-/** A 9 mm round from this gun, in m/s: too fast to follow by eye. No air drag. */
-export const BULLET_SPEED = 375;
-/** How far the crosshair looks for something to aim at. */
-export const AIM_RANGE = 300;
 const BULLET_LIFE = 2.5;
 const TRACER_LENGTH = 1.2;
 const PUFF_LIFE = 0.35;
@@ -40,11 +32,13 @@ export interface Hit {
   z: number;
 }
 
-export interface PistolSnapshot {
+export interface GunSnapshot {
   rounds: number;
   reloading: boolean;
   /** Shots fired since the start. */
   shots: number;
+  /** How far the next shot may go off the aim, in degrees. */
+  spread: number;
   /** Bullets in the air. */
   bullets: { x: number; y: number; z: number }[];
   /** The last hits, oldest first. */
@@ -85,23 +79,27 @@ const MARK_GEOMETRY = new THREE.CircleGeometry(0.04, 7).rotateX(-Math.PI / 2);
 const UP = new THREE.Vector3(0, 1, 0);
 
 /**
- * The handgun (a Beretta 92F): trigger, magazine and the bullets in the air. The simulation only;
- * the gun you see is game/viewModel.ts. Add it after the player, so shots leave from where you are
- * now.
+ * A gun that fires bullets (the Beretta 92F and the AK-47, one module each): trigger, magazine and
+ * the bullets in the air. The simulation only; the gun you see is game/viewModel.ts. Add it after
+ * the player, so shots leave from where you are now.
  *
  * Aiming works like a 3D shooter: a ray from the eyes through the crosshair finds what you look
  * at, and the bullet flies from the muzzle to that point, with just enough lift to make up for
  * gravity on the way.
  */
-export class PistolModule implements GameModule {
-  readonly id = 'pistol';
-  readonly magazine = new Magazine();
+export class GunModule implements GameModule {
+  settings!: GunSettings;
+  magazine!: Magazine;
   /** Where you look up (+) or down, in radians. The game copies it from the camera. */
   pitch = 0;
   shots = 0;
   /** Seconds since the last shot (for the recoil and the flash). */
   sinceShot = Infinity;
+  /** How far the next shot may go off the aim, in degrees. */
+  spread = 0;
   private triggerPulled = false;
+  /** The trigger is held down: an automatic keeps firing. */
+  private held = false;
   private reloadAsked = false;
   private readonly bullets: Bullet[] = [];
   private readonly puffs: Puff[] = [];
@@ -117,20 +115,35 @@ export class PistolModule implements GameModule {
   private readonly dustMaterial = new THREE.MeshBasicMaterial({ color: 0xcdbb92 });
   private readonly markMaterial = new THREE.MeshBasicMaterial({ color: 0x2c2418 });
 
+  /** `muzzle`: where it is, seen from the eyes (x right, y up, z back), in metres; the view model puts its barrel exactly there, so bullets leave the gun you see. */
   constructor(
+    readonly id: Gun,
+    private readonly muzzle: THREE.Vector3,
     private readonly player: PlayerModule,
     private readonly people: PeopleModule,
   ) {}
 
   init(world: World): void {
-    this.rng = world.rng.fork('pistol');
-    this.group.name = 'pistol';
+    this.settings = gunSettings(world.city, this.id);
+    this.magazine = new Magazine(this.settings);
+    this.rng = world.rng.fork(this.id);
+    this.group.name = this.id;
     world.scene.add(this.group);
   }
 
   /** Pull the trigger once. The shot happens in the next simulation step. */
   pull(): void {
     this.triggerPulled = true;
+  }
+
+  /** Press the trigger and keep it down: an automatic fires until release(), anything else once. */
+  hold(): void {
+    this.held = true;
+    this.triggerPulled = true;
+  }
+
+  release(): void {
+    this.held = false;
   }
 
   reload(): void {
@@ -140,12 +153,13 @@ export class PistolModule implements GameModule {
   afterPhysics(dt: number, world: World): void {
     this.sinceShot += dt;
     this.magazine.update(dt);
+    if (this.sinceShot >= this.settings.spread.recover) this.spread = 0;
     this.updateEffects(dt);
     for (let i = this.bullets.length - 1; i >= 0; i--) if (!this.fly(this.bullets[i], dt, world)) this.remove(i);
 
     if (this.reloadAsked) this.magazine.reload();
     this.reloadAsked = false;
-    if (!this.triggerPulled) return;
+    if (!this.triggerPulled && !(this.held && this.settings.automatic)) return;
     // A pull during a reload is lost; one that comes just too soon waits for the gun to be ready.
     if (this.magazine.reloading) this.triggerPulled = false;
     else if (this.magazine.fire()) {
@@ -159,24 +173,35 @@ export class PistolModule implements GameModule {
     this.sinceShot = 0;
     const look = new THREE.Quaternion().setFromEuler(new THREE.Euler(this.pitch, this.player.yaw, 0, 'YXZ'));
     const eye = this.player.eyePosition(new THREE.Vector3());
-    const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(look);
-    const muzzle = MUZZLE.clone().applyQuaternion(look).add(eye);
+    const forward = this.aimed().applyQuaternion(look);
+    const { spread } = this.settings;
+    this.spread = Math.min(spread.max, this.spread + spread.perShot);
+    const muzzle = this.muzzle.clone().applyQuaternion(look).add(eye);
 
     // Pressed up against something: the muzzle is past it, so the bullet cannot start there.
     const reach = muzzle.clone().sub(eye);
     const blocked = this.cast(world, eye, reach.clone().normalize(), reach.length());
     if (blocked) return this.impact(world, blocked, forward, eye);
 
-    const aim = this.cast(world, eye, forward, AIM_RANGE);
-    const target = aim ? aim.point : forward.clone().multiplyScalar(AIM_RANGE).add(eye);
+    const range = this.settings.aimRange;
+    const aim = this.cast(world, eye, forward, range);
+    const target = aim ? aim.point : forward.clone().multiplyScalar(range).add(eye);
     const way = target.clone().sub(muzzle);
     // Closer than the muzzle: there is no flight to speak of.
     if (aim && way.dot(forward) <= 0.05) return this.impact(world, aim, forward, eye);
 
-    const flight = way.length() / BULLET_SPEED;
+    const flight = way.length() / this.settings.bulletSpeed;
     const velocity = way.divideScalar(flight);
     velocity.y -= 0.5 * GRAVITY * flight;
     this.spawn(muzzle, velocity, eye);
+  }
+
+  /** Straight ahead as you look (-z), or off it by up to the spread: seeded, so a run repeats. */
+  private aimed(): THREE.Vector3 {
+    if (this.spread <= 0) return new THREE.Vector3(0, 0, -1);
+    const off = Math.tan(this.spread * DEG * Math.sqrt(this.rng.next()));
+    const turn = this.rng.range(0, 2 * Math.PI);
+    return new THREE.Vector3(off * Math.cos(turn), off * Math.sin(turn), -1).normalize();
   }
 
   private spawn(position: THREE.Vector3, velocity: THREE.Vector3, from: THREE.Vector3): void {
@@ -239,7 +264,7 @@ export class PistolModule implements GameModule {
     if (this.hits.length > KEPT_HITS) this.hits.shift();
     this.people.nearMiss(point, point, from);
     // Blood comes from the person (gore.ts); the walls cannot be seen, so hitting one shows nothing.
-    if (person) return this.people.shoot(person, direction, from);
+    if (person) return this.people.shoot(person, direction, from, this.id);
     if (target === 'wall' && !resolved) return;
     // Glass breaks (the building module does that); it keeps no mark.
     if (resolved?.part === 'glass') return;
@@ -308,11 +333,12 @@ export class PistolModule implements GameModule {
     this.bullets.splice(index, 1);
   }
 
-  snapshot(): PistolSnapshot {
+  snapshot(): GunSnapshot {
     return {
       rounds: this.magazine.rounds,
       reloading: this.magazine.reloading,
       shots: this.shots,
+      spread: round(this.spread, 2),
       bullets: this.bullets.map(({ position: p }) => ({ x: round(p.x), y: round(p.y), z: round(p.z) })),
       hits: this.hits.map((h) => ({ ...h })),
     };

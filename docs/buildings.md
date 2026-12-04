@@ -33,8 +33,8 @@ depends only on the seed, its own id and shape, and the town's radius, like the 
   every pane of a town). Faces get their winding from an outward hint,
   so there are no back faces. Lot grounds, paths and bay lines are one mesh for the town.
 - **Physics and damage:** each footprint part is a fixed convex hull up to the parapet, and a
-  pitched roof one more up to its ridge. The pistol
-  asks the modules what a collider is (`PistolModule.resolvers`): a building's id with `part`
+  pitched roof one more up to its ridge. A gun
+  asks the modules what a collider is (`GunModule.resolvers`): a building's id with `part`
   `glass` or `wall` (a mark, turned to the wall, `DETAIL.maxMarks`).
 - **Breaking glass** (`buildings/glass.ts`, numbers in `settings.breaking`): the pane goes dark
   and brings down glass by its size (90 pieces per m², about 200 for a normal window, at most 600):

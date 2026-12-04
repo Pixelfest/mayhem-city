@@ -11,7 +11,7 @@ import type { GoreModule } from '../people/gore';
 import type { PeopleModule, Person } from '../people/people';
 import { peopleSettings, type PeopleSettings } from '../people/settings';
 import type { PlayerModule } from '../player/player';
-import type { PistolModule } from '../weapon/pistol';
+import type { GunModule } from '../weapon/gun';
 import { Fireball } from './fireball';
 import { Particles } from './particles';
 import { Scatter } from './scatter';
@@ -92,7 +92,7 @@ export class BlastModule implements GameModule {
     private readonly buildings: BuildingsModule,
     private readonly foliage: FoliageModule,
     private readonly gore: GoreModule,
-    private readonly pistol: PistolModule,
+    private readonly guns: readonly GunModule[],
   ) {}
 
   /** Others that react to an explosion (cars stop). */
@@ -156,7 +156,7 @@ export class BlastModule implements GameModule {
     world.scene.add(this.group);
     this.buildings.onImpact = (at, size, speed) => this.landings.push({ at: at.clone(), size, speed });
     this.buildings.onPartGone = (at, radius) => {
-      this.pistol.clearMarks(at, radius);
+      for (const gun of this.guns) gun.clearMarks(at, radius);
       // Rubble and chunks that lay on it come down (once per step, for all that went).
       for (let x = Math.floor((at.x - radius) / GONE_CELL); x <= Math.floor((at.x + radius) / GONE_CELL); x++)
         for (let z = Math.floor((at.z - radius) / GONE_CELL); z <= Math.floor((at.z + radius) / GONE_CELL); z++) this.gone.add(`${x},${z}`);
@@ -293,7 +293,7 @@ export class BlastModule implements GameModule {
   /** Parts were blown off: small rubble comes out with them, and old bullet marks go. */
   private wreck({ centre, normal, radius, removed }: Blown): void {
     const s = this.settings.rubble;
-    this.pistol.clearMarks(centre, radius * 1.3);
+    for (const gun of this.guns) gun.clearMarks(centre, radius * 1.3);
     const total = removed.reduce((sum, r) => sum + r.area, 0);
     for (let i = 0; i < s.perHole; i++) {
       // From the parts that went, in their colours, by their size.

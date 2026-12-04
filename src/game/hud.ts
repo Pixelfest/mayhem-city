@@ -22,7 +22,7 @@ const HELP = `
 <b>Always</b> V first person / top view · P pause · . one step (paused) · T slow motion · [ ] slower / faster · G grid · H hide help
 <b>Top view</b> WASD / arrows pan · drag pan · double-click go there in first person · right-drag rotate &amp; tilt · wheel zoom · Q / E rotate · O orthographic · F find yourself
 <b>First person</b> click to capture the mouse (Esc releases it) · WASD walk · Shift run · Space jump · left click shoot · right click reload
-<b>Weapons</b> 1 pistol · 2 rocket launcher (loads by itself) · wheel next weapon`;
+<b>Weapons</b> 1 pistol · 2 AK-47 (hold to fire) · 3 rocket launcher (loads by itself) · wheel next weapon`;
 
 /** The overlay: status line, help, detail picker, crosshair and errors. English UI. */
 export class Hud {

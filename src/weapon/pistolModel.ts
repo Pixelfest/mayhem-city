@@ -18,6 +18,12 @@ export interface PistolModel {
   flash: THREE.Group;
 }
 
+/**
+ * Where the muzzle is, seen from the eyes (x right, y up, z back), in metres. The view model puts
+ * the barrel exactly here, so bullets leave the gun you see.
+ */
+export const PISTOL_MUZZLE = new THREE.Vector3(0.11, -0.1, -0.62);
+
 const STEEL = 0x2b2d31;
 const FRAME = 0x1d1f22;
 const GRIP = 0x141516;
@@ -118,7 +124,7 @@ export function buildPistol(skin: number, sleeve: number): PistolModel {
 }
 
 /** A wrist and a sleeve running from the hand off the bottom of the screen. */
-function forearm(skin: number, sleeve: number, wrist: THREE.Vector3, elbow: THREE.Vector3): THREE.Group {
+export function forearm(skin: number, sleeve: number, wrist: THREE.Vector3, elbow: THREE.Vector3): THREE.Group {
   const arm = new THREE.Group();
   arm.name = 'forearm';
   const way = elbow.clone().sub(wrist);

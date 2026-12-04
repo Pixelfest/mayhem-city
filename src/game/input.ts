@@ -12,10 +12,10 @@ export interface FrameInput {
 }
 
 /**
- * A mouse button going down (`press`), or released without having been dragged (`click`). Both
- * are reported; who listens picks one.
+ * A mouse button going down (`press`), coming up (`release`, always), and, after that, `click`
+ * when it was released without having been dragged. Who listens picks what counts.
  */
-export type ButtonEvent = (button: number, kind: 'press' | 'click') => void;
+export type ButtonEvent = (button: number, kind: 'press' | 'click' | 'release') => void;
 
 /** Pixels a button may move and still count as a click. */
 const CLICK_SLOP = 6;
@@ -49,6 +49,7 @@ export class Input {
     });
     on(window, 'keyup', (e) => this.keys.delete(e.code));
     on(window, 'blur', () => {
+      for (const button of this.held.keys()) onButton(button, 'release');
       this.keys.clear();
       this.held.clear();
     });
@@ -61,6 +62,7 @@ export class Input {
     on(window, 'mouseup', (e) => {
       const moved = this.held.get(e.button);
       this.held.delete(e.button);
+      onButton(e.button, 'release');
       if (moved !== undefined && moved <= CLICK_SLOP) onButton(e.button, 'click');
     });
     on(window, 'mousemove', (e) => {

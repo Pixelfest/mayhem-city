@@ -51,13 +51,18 @@ crossroads at once), `zebra` (a car stops for you on a zebra crossing),
 |---|---|
 | Always | **V** first person / top view · **P** pause · **.** one step while paused · **T** slow motion · **[ ]** slower / faster · **G** grid · **H** help |
 | Top view | WASD / arrows or drag: pan · double-click: go there in first person (on a building: to its front door, facing the street) · right-drag: rotate and tilt · wheel: zoom · Q / E: rotate · O: orthographic · F: find yourself |
-| First person | click to capture the mouse, Esc to release it · WASD walk · Shift run · Space jump · left click shoot · right click reload (pistol) · **1** pistol · **2** rocket launcher · wheel next weapon |
+| First person | click to capture the mouse, Esc to release it · WASD walk · Shift run · Space jump · left click shoot (hold it down with the AK) · right click reload · **1** pistol · **2** AK-47 · **3** rocket launcher · wheel next weapon |
 
-**Bullets** fly at a real 9 mm speed (375 m/s) and drop with gravity; use slow motion (**T**) to
-see them.
+**Bullets** fly at their real speed (375 m/s from the pistol, 715 m/s from the AK) and drop with
+gravity; use slow motion (**T**) to see them.
 
-**Damage:** a head shot kills, two shots in the body kill, and a hit arm, hand, leg or foot is
-blown off. Without a leg part someone falls and crawls away; with an arm part gone or one body
+**AK-47:** 30 rounds, fires every 0.1 s for as long as you hold the button (with the mouse
+captured; otherwise one shot per click), and reloads in 2.5 s. The first shot goes where you aim;
+held on, the shots spread more and more (up to 3°), and settle again 0.3 s after you let go.
+
+**Damage:** a head shot kills, a shot in the neck takes the head off (and kills), two pistol
+shots in the body kill, six hits from the AK kill wherever they land, and a hit arm, hand, leg or
+foot is blown off. Without a leg part someone falls and crawls away; with an arm part gone or one body
 shot they panic and run; with two parts gone they die. Children cannot be wounded; they run from
 gunfire. A shot window shatters: glass sprays from the hole and the whole pane falls out at once onto the street, and jagged pieces stay in the frame; a shot wall keeps a mark. Walls and tree
 trunks stop you; you walk through bushes.

@@ -10,7 +10,7 @@ import { castModel, type ModelHit } from './anatomy';
 import { PeopleBatches } from './batches';
 import { Casualties, type Action, type BlastForce } from './casualties';
 import type { DeathKind } from './deaths';
-import { canBeWounded, condition, type Condition, type Loss } from './damage';
+import { canBeWounded, condition, type Condition, type Gun, type Loss } from './damage';
 import { WALK_CADENCE, applyWalk, buildPerson, randomLook, rigOf, type PersonLook } from './personModel';
 
 export const PERSON_RADIUS = 0.28;
@@ -61,6 +61,8 @@ export interface PersonSnapshot {
   /** Wound marks on them. */
   wounds: number;
   torsoHits: number;
+  /** Damage points (damage.ts: 6 kill). */
+  damage: number;
   /** Parts shot off, from there down. */
   lost: Loss[];
   /** Gone indoors: not in the world for now. */
@@ -195,11 +197,11 @@ export class PeopleModule implements GameModule {
     return best;
   }
 
-  /** A bullet fired from `from` hits someone. */
-  shoot(hit: PersonHit, direction: THREE.Vector3, from: THREE.Vector3): void {
+  /** A bullet from `gun`, fired from `from`, hits someone. */
+  shoot(hit: PersonHit, direction: THREE.Vector3, from: THREE.Vector3, gun: Gun = 'pistol'): void {
     this.posed(hit.person);
     const parts = countParts(hit.person.mesh);
-    this.casualties.shoot(hit.person, hit, direction, from);
+    this.casualties.shoot(hit.person, hit, direction, from, gun);
     // Parts came off or a stump appeared: sort them into batches again.
     if (parts !== countParts(hit.person.mesh)) this.batches.refit(hit.person);
   }
@@ -272,6 +274,7 @@ export class PeopleModule implements GameModule {
       death: c?.dying?.kind ?? null,
       wounds: c?.wounds ?? 0,
       torsoHits: c?.health.torsoHits ?? 0,
+      damage: c?.health.damage ?? 0,
       lost: c?.health.lost.map((l) => ({ zone: l.zone, side: l.side })) ?? [],
       indoors: p.away,
       gone: p.gone,

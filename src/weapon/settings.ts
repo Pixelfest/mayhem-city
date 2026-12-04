@@ -1,8 +1,9 @@
 /**
- * The rocket launcher's numbers (an RPG-7). A city file can change them with `settings.launcher`.
- * (The handgun's numbers are still in pistol.ts and magazine.ts.)
+ * The weapons' numbers. A city file can change them with `settings.pistol`, `settings.rifle` and
+ * `settings.launcher`.
  */
 import { mergeSettings } from '../core/settings';
+import type { Gun } from '../people/damage';
 import { PALETTE as P } from '../world/palette';
 
 export const LAUNCHER_SETTINGS = {
@@ -27,3 +28,51 @@ export const LAUNCHER_SETTINGS = {
 export type LauncherSettings = typeof LAUNCHER_SETTINGS;
 
 export const launcherSettings = (city: { settings?: Record<string, unknown> }): LauncherSettings => mergeSettings(LAUNCHER_SETTINGS, city.settings?.launcher, 'settings.launcher');
+
+/** A gun that fires bullets: the Beretta 92F (`pistol`) or the AK-47 (`rifle`). */
+export interface GunSettings {
+  /** Shown in the HUD. */
+  name: string;
+  /** Rounds in a full magazine. */
+  magazine: number;
+  /** Shortest time between two shots (s). */
+  interval: number;
+  /** Seconds to change the magazine. */
+  reload: number;
+  /** The bullet leaves at this speed (m/s), as the real round; no air drag. */
+  bulletSpeed: number;
+  /** Fires for as long as the trigger is held (with the mouse captured). */
+  automatic: boolean;
+  /**
+   * How far a shot may go off the aim, in degrees: none for the first, `perShot` more for each
+   * shot after it up to `max`, and none again once `recover` seconds pass without a shot.
+   */
+  spread: { perShot: number; max: number; recover: number };
+  /** How far the crosshair looks for something to aim at (m). */
+  aimRange: number;
+}
+
+export const GUN_SETTINGS: Record<Gun, GunSettings> = {
+  pistol: {
+    name: 'Beretta 92F',
+    magazine: 15,
+    interval: 0.12,
+    reload: 1.6,
+    bulletSpeed: 375,
+    automatic: false,
+    spread: { perShot: 0, max: 0, recover: 0.3 },
+    aimRange: 300,
+  },
+  rifle: {
+    name: 'AK-47',
+    magazine: 30,
+    interval: 0.1,
+    reload: 2.5,
+    bulletSpeed: 715,
+    automatic: true,
+    spread: { perShot: 0.4, max: 3, recover: 0.3 },
+    aimRange: 300,
+  },
+};
+
+export const gunSettings = (city: { settings?: Record<string, unknown> }, gun: Gun): GunSettings => mergeSettings(GUN_SETTINGS[gun], city.settings?.[gun], `settings.${gun}`);

@@ -43,6 +43,9 @@ export interface MayhemTestApi {
   aim(facing: number, pitch?: number): void;
   /** Pull the trigger of what you hold once; the shot happens in the next simulation step. */
   fire(): void;
+  /** Press the trigger and keep it down: the AK fires every step it can until release(). */
+  hold(): void;
+  release(): void;
   /** What you hold; switches when given. */
   weapon(weapon?: Weapon): Weapon;
   /**
@@ -52,10 +55,10 @@ export interface MayhemTestApi {
   blast(x: number, y: number, z: number, normal?: [number, number, number]): void;
   reload(): void;
   /**
-   * Aim at that part of someone, as they are now, and pull the trigger; step to let it happen.
-   * Throws when they no longer have it.
+   * Aim at that part of someone, as they are now, and pull the trigger of the pistol, or of the
+   * gun named (`rifle`: the AK); step to let it happen. Throws when they no longer have it.
    */
-  shoot(id: string, zone: Zone, side?: Side): void;
+  shoot(id: string, zone: Zone, side?: Side, gun?: 'pistol' | 'rifle'): void;
   /** Ids of the people you can target, in the order of the city file. */
   targets(): string[];
   /** One person by id, as they are now (position, facing, kind, pose). Throws on an unknown id. */
@@ -107,6 +110,7 @@ export interface WorldSnapshot {
   player: ReturnType<Game['player']['snapshot']>;
   people: ReturnType<Game['people']['snapshot']>;
   pistol: ReturnType<Game['pistol']['snapshot']>;
+  rifle: ReturnType<Game['rifle']['snapshot']>;
   weapon: Weapon;
   launcher: ReturnType<Game['launcher']['snapshot']>;
   blast: ReturnType<Game['blast']['snapshot']>;
@@ -169,6 +173,8 @@ export function createTestApi(game: Game): MayhemTestApi {
       game.render();
     },
     fire: () => game.fire(),
+    hold: () => game.hold(),
+    release: () => game.release(),
     reload: () => game.reload(),
     weapon(weapon) {
       if (weapon) game.selectWeapon(weapon);
@@ -182,7 +188,7 @@ export function createTestApi(game: Game): MayhemTestApi {
       const collider = hit === null ? null : game.world.physics.castRay(new RAPIER.Ray(point.clone().addScaledVector(n, 0.2), n.clone().negate()), 0.4, false)?.collider.handle ?? null;
       game.blast.explode({ point, normal: n, collider });
     },
-    shoot(id, zone, side = 'L') {
+    shoot(id, zone, side = 'L', gun = 'pistol') {
       const model = game.people.posed(game.people.byId(id));
       // The biggest part of that zone is the easiest to hit.
       let best: THREE.Mesh | null = null;
@@ -191,7 +197,7 @@ export function createTestApi(game: Game): MayhemTestApi {
         const mesh = o as THREE.Mesh;
         if (!mesh.isMesh || mesh.name === 'stump' || mesh.name === 'wound' || mesh.name === 'skirt' || mesh.name === 'hem') return;
         const at = zoneOf(mesh);
-        if (at.zone !== zone || (zone !== 'head' && zone !== 'torso' && at.side !== side)) return;
+        if (at.zone !== zone || (zone !== 'head' && zone !== 'neck' && zone !== 'torso' && at.side !== side)) return;
         if (!best || size(mesh) > size(best)) best = mesh;
       });
       if (!best) throw new Error(`"${id}" has no ${zone} ${side}`);
@@ -199,8 +205,8 @@ export function createTestApi(game: Game): MayhemTestApi {
       const way = target.sub(game.player.eyePosition(new THREE.Vector3()));
       game.player.yaw = Math.atan2(-way.x, -way.z);
       game.rig.fpsPitch = Math.atan2(way.y, Math.hypot(way.x, way.z));
-      game.weapon = 'pistol';
-      game.pistol.pull();
+      game.selectWeapon(gun);
+      game[gun].pull();
     },
     targets: () => game.people.people.map((p) => p.id),
     target: (id) => game.people.describe(game.people.byId(id)),
@@ -258,6 +264,7 @@ export function createTestApi(game: Game): MayhemTestApi {
         buildings: game.buildings.snapshot(),
         foliage: game.foliage.snapshot(),
         pistol: game.pistol.snapshot(),
+        rifle: game.rifle.snapshot(),
         weapon: game.weapon,
         launcher: game.launcher.snapshot(),
         blast: game.blast.snapshot(),

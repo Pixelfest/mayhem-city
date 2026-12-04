@@ -5,7 +5,7 @@ import type { Rng } from '../core/rng';
 import { GRAVITY, type World } from '../core/world';
 import { addWound, exitOf, sever, type ModelHit } from './anatomy';
 import { death, deathTime, goLimp, poseDeath, type Death, type DeathCause, type DeathKind } from './deaths';
-import { ARM_ZONES, LEG_ZONES, canBeWounded, condition, healthy, severs, takeHit, type BlastEffect, type Health, type Side, type Zone } from './damage';
+import { ARM_ZONES, LEG_ZONES, canBeWounded, condition, healthy, severs, takeHit, type BlastEffect, type Gun, type Health, type Side, type Zone } from './damage';
 import type { GoreModule } from './gore';
 import type { Person } from './people';
 import { blend, capture, crawling, flinching, jolt, running, type Posture } from './reactions';
@@ -177,8 +177,8 @@ export class Casualties {
     return hit ? y + 0.6 - hit.timeOfImpact : 0;
   }
 
-  /** A bullet in someone. `hit` comes from their posed model; `from` is who fired. */
-  shoot(person: Person, hit: ModelHit, direction: THREE.Vector3, from: THREE.Vector3): void {
+  /** A bullet from `gun` in someone. `hit` comes from their posed model; `from` is who fired. */
+  shoot(person: Person, hit: ModelHit, direction: THREE.Vector3, from: THREE.Vector3, gun: Gun = 'pistol'): void {
     if (!canBeWounded(person.kind)) return;
     const c = this.of(person, from);
     const wasDead = c.health.dead;
@@ -189,13 +189,14 @@ export class Casualties {
       c.stumps.push({ mesh: cut.stump, age: 0 });
       this.gore?.fling(cut.piece, cut.position, cut.quaternion, direction, ground);
     }
-    this.gore?.spray(hit.point, direction, ground, hit.zone === 'head' ? 45 : cut ? 35 : 18);
+    const head = hit.zone === 'head' || (hit.zone === 'neck' && !!cut);
+    this.gore?.spray(hit.point, direction, ground, head ? 45 : cut ? 35 : 18);
     const { impact } = this.settings;
-    this.gore?.burst(hit.point, direction, hit.zone === 'head' ? impact.burst.head : impact.burst.body, impact);
+    this.gore?.burst(hit.point, direction, head ? impact.burst.head : impact.burst.body, impact);
     // What came off takes no mark: there is a stump instead.
     if (!cut) this.wound(c, hit, direction);
     // A hit on a stump hurts, but takes nothing more off.
-    if (!severs(hit.zone) || cut) takeHit(c.health, hit.zone, hit.side);
+    if (!severs(hit.zone) || cut) takeHit(c.health, hit.zone, hit.side, gun);
     this.react(c, hit.zone, direction, from, wasDead);
   }
 
@@ -227,7 +228,7 @@ export class Casualties {
     const down = c.action === 'fall' || c.action === 'crawl';
     if (state === 'dead') {
       const sideways = Math.abs(local.x) > Math.abs(local.z);
-      const cause: DeathCause = zone === 'head' ? 'head' : sideways ? 'side' : zone === 'torso' ? 'torso' : 'limb';
+      const cause: DeathCause = zone === 'head' || zone === 'neck' ? 'head' : sideways ? 'side' : zone === 'torso' ? 'torso' : 'limb';
       this.die(c, cause, local, down);
     } else if (state === 'crawl') {
       if (!down) this.begin(c, 'fall');

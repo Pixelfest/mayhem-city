@@ -1,33 +1,59 @@
-# Handgun and damage
+# Guns and damage
 
 The rocket launcher and what explosions do are in [explosions.md](explosions.md).
 
-## Handgun
+## Guns
 
-A Beretta 92F, first person only. `weapon/magazine.ts` (15 rounds, 0.12 s between shots, 1.6 s
-reload; the 15th shot starts one) and `weapon/pistol.ts` (the module: trigger, aim, bullets, hit
-puffs and ground marks) are simulation; `weapon/pistolModel.ts` (gun and hands, to scale) and
-`game/viewModel.ts` (pose, recoil, reload animation) only draw.
+Two guns, first person only: **1** a Beretta 92F (`pistol`), **2** an AK-47 (`rifle`); **3** is the
+rocket launcher ([explosions](explosions.md)) and the wheel goes round all three.
+`weapon/gun.ts` is one module per gun (trigger, aim, spread, bullets, hit puffs and ground marks;
+ids `pistol` and `rifle`), with a `weapon/magazine.ts`; both are simulation. Their numbers are
+`GUN_SETTINGS` in `weapon/settings.ts` (`settings.pistol` / `settings.rifle` in a city file):
+
+| | Beretta 92F | AK-47 |
+|---|---|---|
+| Magazine | 15 | 30 |
+| Between shots | 0.12 s | 0.1 s |
+| Reload | 1.6 s | 2.5 s |
+| Bullet | 375 m/s | 715 m/s |
+| Fires | once per press | while held |
+| Spread | none | 0° first, +0.4° a shot, at most 3° |
+
+The last round starts a reload; right click starts one any time. `weapon/pistolModel.ts` and
+`weapon/rifleModel.ts` (gun and hands, to scale) and `game/viewModel.ts` (pose, recoil, reload
+animation: the AK rolls onto its side, the magazine drops and the left hand brings the next, and
+works the charging handle after an empty one) only draw.
+
+- **Holding the trigger:** `hold()` / `release()` (the mouse button with the mouse captured).
+  An automatic fires every time it is ready while held; anything else fires once. A click without
+  capture is one `pull()`, also for the AK (dragging looks around there). A reload stops nothing:
+  held on, the AK fires again once it is loaded. Switching weapons lets go.
+- **Spread:** the shot's direction is turned off the aim by up to `spread` degrees, drawn from the
+  gun's seeded rng, so a run repeats. It grows with each shot and is back to 0 once
+  `spread.recover` seconds pass without one. Recoil still only moves the gun you see.
 
 - **Aim:** a ray from the eyes through the crosshair finds the point; the bullet flies from the
-  muzzle (`MUZZLE`, in camera space, where the view model's barrel is) to that point, with its
+  muzzle (`PISTOL_MUZZLE` / `RIFLE_MUZZLE`, in camera space, where the view model's barrel is) to that point, with its
   start velocity raised to make up for the drop. Something between eye and muzzle is hit at once.
-  Every cast leaves out your own body. No spread, and recoil moves the gun, not your aim.
+  Every cast leaves out your own body.
 - **Bullets** are not rigid bodies: position and velocity with gravity, ray cast along each step so
-  nothing is tunnelled through. 375 m/s, as the real round (about 6 m a step; realism over seeing them, the user's choice). No air
-  drag.
-- The shot happens in `afterPhysics` of the next step, from `pistol.pitch` (copied from the camera
+  nothing is tunnelled through. The real round's speed (6 m a step from the pistol, 12 m from
+  the AK; realism over seeing them, the user's choice). No air drag. A bullet stops at the first
+  thing it hits, also from the AK.
+- The shot happens in `afterPhysics` of the next step, from the gun's `pitch` (copied from the camera
   by `Game`) and the player's yaw. A bullet does not move in the step it is fired.
 - **The view model** is a second scene and camera drawn after clearing depth, so it never clips
   into things. The renderer resets its draw counts once per frame, so they cover both passes.
 - **Mouse:** with the pointer captured, buttons act on press. Where capture is refused, only a
   click without a drag counts (dragging looks around). The capturing click does nothing.
-- `snapshot().pistol.hits` names the person (and `zone`), `ground`, `wall` (the invisible field
+- `snapshot().pistol` and `snapshot().rifle` (rounds, reloading, shots, spread, bullets, hits).
+  `hits` names the person (and `zone`), `ground`, `wall` (the invisible field
   edge), or what a module's resolver says (a building's id with `part` and `pane`, `tree`).
-  Destruction of other things adds a resolver (`PistolModule.resolvers`). Marks lie flat on any
+  Destruction of other things adds a resolver (`GunModule.resolvers`, on both guns). Marks lie flat on any
   surface.
-- Tests: `mc.aim(facing, pitch)`, `mc.fire()`, `mc.reload()`, then step. Scenario
-  `shooting-range` has people at 5, 10, 20 and 40 m. Rays only see bodies after the first step.
+- Tests: `mc.weapon('rifle')`, `mc.aim(facing, pitch)`, `mc.fire()` (one pull), `mc.hold()` /
+  `mc.release()`, `mc.reload()`, then step. Scenario `shooting-range` has people at 5, 10, 20 and
+  40 m. Rays only see bodies after the first step.
 
 ## Damage to people
 
@@ -35,12 +61,22 @@ Defined once for every model and style. **Children (`boy`, `girl`, `child`) are 
 (a deliberate limit, keep it): bullets are not tested against them, and gunfire nearby makes them
 run, unharmed.
 
-- `people/damage.ts` holds the rules (no three.js): head kills; two torso (with hips) hits kill; a
-  hit arm or leg part is blown off from there down; two parts off kill; a leg part off means
-  falling and crawling; an arm part off or one torso hit means panic and running.
+- `people/damage.ts` holds the rules (no three.js), the same for both guns:
+  - the head kills; the **neck** takes the head off, which kills;
+  - **damage points**: 6 kill. A pistol hit in the torso (with hips) is 3, so two kill; every AK
+    hit is 1, wherever it lands, so six kill. Guns mix: a pistol torso hit and three from the AK
+    kill. Rubble counts as the pistol;
+  - a hit arm or leg part is blown off from there down; two parts off kill;
+  - a leg part off means falling and crawling; an arm part off or a torso hit means panic and
+    running.
+- **The head off** (`anatomy.sever` with `neck`): every style hangs the head, face, hair and hat
+  next to the `neck` mesh, so they are gathered into one piece at the top of the neck, which flies
+  off like a limb (`gore.fling`, then the limb pile) and leaves a stump on the neck. The rig holds
+  no head joint, so nothing needs unrigging. The neck is the real mesh (about 5 cm high), so
+  neck shots are rare. A neck shot after the head is gone hits the stump: nothing more.
 - `people/anatomy.ts` reads the zone from the rig joint a mesh hangs from, so a new style needs no
   damage code (`classic`, without knees and elbows, finds `hand*` and `shoe*` by name, and loses
-  whole limbs). Severing detaches that subtree, adds a `stump` mesh and swaps the rig's references to the joints
+  whole limbs). The `neck` mesh is its own zone. Severing detaches that subtree, adds a `stump` mesh and swaps the rig's references to the joints
   that went for spare ones, so poses stop moving what came off. A unit test runs every
   adult style.
 - **Bullets hit the posed model's meshes**, not the physics capsule (`people.cast`); capsules are
@@ -81,5 +117,7 @@ run, unharmed.
   InstancedMeshes (`people/limbPile.ts`), at most `DETAIL.maxLimbs`.
 - Not done: bystanders do not react to gunfire (children aside), runners pass nobody a message, nobody bleeds
   out, and the blood on the ground and flying parts do not follow the detail level yet.
-- Tests: `mc.shoot(id, zone, side)` then step; `mc.target(id)` gives `condition`, `action`,
-  `torsoHits`, `lost`, `death`, `wounds`; `snapshot().gore` counts. Scenarios `wounds`, `deaths`.
+- The dead still lose limbs and heads to bullets; they only twitch otherwise.
+- Tests: `mc.shoot(id, zone, side, gun)` (gun `pistol`, the default, or `rifle`) then step;
+  `mc.target(id)` gives `condition`, `action`, `torsoHits`, `damage`, `lost`, `death`, `wounds`;
+  `snapshot().gore` counts. Scenarios `wounds`, `deaths`.

@@ -10,9 +10,10 @@ import { BuildingsModule } from '../buildings/buildingsModule';
 import { CarsModule } from '../cars/carsModule';
 import { entrance, type BuildingPlan } from '../buildings/plan';
 import { FoliageModule } from '../foliage/foliageModule';
-import { MAG_SIZE } from '../weapon/magazine';
+import { GunModule } from '../weapon/gun';
 import { LauncherModule } from '../weapon/launcher';
-import { PistolModule } from '../weapon/pistol';
+import { PISTOL_MUZZLE } from '../weapon/pistolModel';
+import { RIFLE_MUZZLE } from '../weapon/rifleModel';
 import { GoreModule } from '../people/gore';
 import { PedestriansModule } from '../people/pedestrians/pedestriansModule';
 import { PeopleModule } from '../people/people';
@@ -25,7 +26,7 @@ import { Hud } from './hud';
 import { Input } from './input';
 import { startLoop } from './loop';
 import { Renderer } from './renderer';
-import { ViewModel, type Weapon } from './viewModel';
+import { ViewModel, WEAPONS, type Weapon } from './viewModel';
 
 export interface GameOptions {
   canvas: HTMLCanvasElement;
@@ -85,7 +86,8 @@ export class Game {
     readonly roads: RoadsModule,
     readonly buildings: BuildingsModule,
     readonly foliage: FoliageModule,
-    readonly pistol: PistolModule,
+    readonly pistol: GunModule,
+    readonly rifle: GunModule,
     readonly blast: BlastModule,
     readonly launcher: LauncherModule,
     private readonly canvas: HTMLCanvasElement,
@@ -124,18 +126,21 @@ export class Game {
     const cars = await world.add(new CarsModule(people, player));
     walkers.mayCross = (way, person) => cars.mayCross(way, person);
     // After the player, so a shot leaves from where you are after this step.
-    const pistol = await world.add(new PistolModule(player, people));
-    pistol.resolvers.push(
-      (collider, point, direction) => buildings.resolve(collider, point, direction),
-      (collider) => foliage.resolve(collider),
-      (collider) => cars.resolve(collider),
-    );
+    const pistol = await world.add(new GunModule('pistol', PISTOL_MUZZLE, player, people));
+    const rifle = await world.add(new GunModule('rifle', RIFLE_MUZZLE, player, people));
+    for (const gun of [pistol, rifle])
+      gun.resolvers.push(
+        (collider, point, direction) => buildings.resolve(collider, point, direction),
+        (collider) => foliage.resolve(collider),
+        (collider) => cars.resolve(collider),
+      );
     // After everything it blows up.
-    const blast = await world.add(new BlastModule(people, player, buildings, foliage, gore, pistol));
+    const blast = await world.add(new BlastModule(people, player, buildings, foliage, gore, [pistol, rifle]));
     blast.onExplode.push((at) => cars.blast(at));
     blast.applyDetail(DETAIL[o.detail]);
     const launcher = await world.add(new LauncherModule(player, people, blast, buildings));
     pistol.applyDetail(DETAIL[o.detail]);
+    rifle.applyDetail(DETAIL[o.detail]);
     people.applyDetail(DETAIL[o.detail]);
     gore.applyDetail(DETAIL[o.detail]);
     buildings.applyDetail(DETAIL[o.detail]);
@@ -146,7 +151,7 @@ export class Game {
     let game: Game | null = null;
     const hud = new Hud(o.hudRoot, (level) => game?.setDetail(level));
     const input = new Input(o.canvas, (code) => game?.onKey(code), (button, kind) => game?.onButton(button, kind));
-    game = new Game(scenario, world, renderer, rig, hud, input, player, people, ground, roads, buildings, foliage, pistol, blast, launcher, o.canvas, o.detail);
+    game = new Game(scenario, world, renderer, rig, hud, input, player, people, ground, roads, buildings, foliage, pistol, rifle, blast, launcher, o.canvas, o.detail);
 
     game.peopleDetailDistance = o.peopleDetailDistance;
     world.clock.paused = !!o.paused;
@@ -191,7 +196,7 @@ export class Game {
       if (realDt > 0) this.fps += (1 / realDt - this.fps) * 0.05;
       this.readKeyboardIntent();
       const n = this.world.clock.advance(realDt);
-      this.pistol.pitch = this.launcher.pitch = this.rig.fpsPitch;
+      this.aimAll();
       for (let i = 0; i < n; i++) this.world.step(this.world.clock.tick());
       const input = this.input.consume();
       if (this.rig.mode === 'fps') this.scroll(input.wheel);
@@ -205,9 +210,14 @@ export class Game {
 
   /** Run `n` simulation steps now, whatever the pause state (tests). */
   step(n = 1): void {
-    this.pistol.pitch = this.launcher.pitch = this.rig.fpsPitch;
+    this.aimAll();
     for (let i = 0; i < n; i++) this.world.step(this.world.clock.tick());
     this.render();
+  }
+
+  /** What you hold looks where the camera does. */
+  private aimAll(): void {
+    this.pistol.pitch = this.rifle.pitch = this.launcher.pitch = this.rig.fpsPitch;
   }
 
   render(): void {
@@ -239,7 +249,7 @@ export class Game {
     this.foliage.sync({ eye: camera.position, frustum: this.frustum, distance: detail.foliageDetailDistance }, this.viewMatrix);
     this.buildings.sync(camera.position, detail.buildingDetailDistance);
     const armed = this.rig.mode === 'fps';
-    if (armed) this.viewModel.update(this.weapon, this.pistol, this.launcher, this.rig.perspective, this.renderer.sunDirection);
+    if (armed) this.viewModel.update(this.weapon, this.pistol, this.rifle, this.launcher, this.rig.perspective, this.renderer.sunDirection);
     this.renderer.render(camera, this.rig.focus(this.player), armed ? this.viewModel : undefined, armed);
     const c = this.world.clock;
     this.hud.update({
@@ -259,47 +269,73 @@ export class Game {
   }
 
   /**
-   * First person: left fires, right reloads. With the mouse captured that happens on the press.
-   * Where the browser refuses the capture, dragging looks around, so there only a click without
-   * a drag counts. The click that captures the mouse does neither.
+   * First person: left fires, right reloads. With the mouse captured that happens on the press,
+   * and the AK fires until the button comes up. Where the browser refuses the capture, dragging
+   * looks around, so there only a click without a drag counts, as one shot. The click that
+   * captures the mouse does neither.
    */
-  onButton(button: number, kind: 'press' | 'click'): void {
+  onButton(button: number, kind: 'press' | 'click' | 'release'): void {
+    if (kind === 'release') {
+      if (button === 0) this.release();
+      return;
+    }
     if (this.rig.mode !== 'fps') return;
-    const counts = this.input.pointerLocked ? kind === 'press' : this.captureRefused && kind === 'click';
+    const locked = this.input.pointerLocked;
+    const counts = locked ? kind === 'press' : this.captureRefused && kind === 'click';
     if (!counts) return;
-    if (button === 0) this.fire();
+    if (button === 0) locked ? this.hold() : this.fire();
     else if (button === 2) this.reload();
   }
 
-  /** Pull the trigger of what you hold. */
+  /** The gun in your hands, or null with the launcher. */
+  private get gun(): GunModule | null {
+    return this.weapon === 'pistol' ? this.pistol : this.weapon === 'rifle' ? this.rifle : null;
+  }
+
+  /** Pull the trigger of what you hold once. */
   fire(): void {
-    if (this.weapon === 'pistol') this.pistol.pull();
+    if (this.gun) this.gun.pull();
     else this.launcher.pull();
+  }
+
+  /** Press the trigger and keep it down: the AK fires until release(). */
+  hold(): void {
+    if (this.gun) this.gun.hold();
+    else this.launcher.pull();
+  }
+
+  release(): void {
+    this.pistol.release();
+    this.rifle.release();
   }
 
   /** The launcher loads by itself after every shot. */
   reload(): void {
-    if (this.weapon === 'pistol') this.pistol.reload();
+    this.gun?.reload();
   }
 
   selectWeapon(weapon: Weapon): void {
+    this.release();
     this.weapon = weapon;
     this.launcher.held = weapon === 'launcher';
     this.render();
   }
 
-  /** A notch of the wheel takes the next weapon (there are two). */
+  /** A notch of the wheel takes the next weapon, round the three. */
   private scroll(delta: number): void {
     if (this.wheelWait > 0) this.wheelWait--;
     this.wheel = this.wheelWait ? 0 : this.wheel + delta;
     if (Math.abs(this.wheel) < 50) return;
+    // Down takes the next, up the one before.
+    const next = WEAPONS.indexOf(this.weapon) + Math.sign(this.wheel);
     this.wheel = 0;
     this.wheelWait = 15;
-    this.selectWeapon(this.weapon === 'pistol' ? 'launcher' : 'pistol');
+    this.selectWeapon(WEAPONS[(next + WEAPONS.length) % WEAPONS.length]);
   }
 
   private ammo(): { weapon: string; ammo: number; magazineSize: number; reloading: boolean } {
-    if (this.weapon === 'pistol') return { weapon: 'Beretta 92F', ammo: this.pistol.magazine.rounds, magazineSize: MAG_SIZE, reloading: this.pistol.magazine.reloading };
+    const gun = this.gun;
+    if (gun) return { weapon: gun.settings.name, ammo: gun.magazine.rounds, magazineSize: gun.settings.magazine, reloading: gun.magazine.reloading };
     return { weapon: 'RPG-7', ammo: this.launcher.loaded ? 1 : 0, magazineSize: 1, reloading: !this.launcher.loaded };
   }
 
@@ -330,6 +366,9 @@ export class Game {
         if (this.rig.mode === 'fps') this.selectWeapon('pistol');
         break;
       case 'Digit2':
+        if (this.rig.mode === 'fps') this.selectWeapon('rifle');
+        break;
+      case 'Digit3':
         if (this.rig.mode === 'fps') this.selectWeapon('launcher');
         break;
       case 'KeyV':
@@ -420,6 +459,7 @@ export class Game {
     saveDetailLevel(level);
     this.renderer.applyDetail(DETAIL[level]);
     this.pistol.applyDetail(DETAIL[level]);
+    this.rifle.applyDetail(DETAIL[level]);
     this.people.applyDetail(DETAIL[level]);
     this.world.get<GoreModule>('gore').applyDetail(DETAIL[level]);
     this.buildings.applyDetail(DETAIL[level]);

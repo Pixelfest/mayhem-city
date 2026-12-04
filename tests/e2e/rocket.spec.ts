@@ -75,7 +75,7 @@ test('what a blast does to people goes by the distance; children only run', asyn
 
 test('a rocket leaves the tube, explodes where you aim, and the next is loaded in 2.2 s', async ({ page }) => {
   const errors = await boot(page);
-  await page.keyboard.press('Digit2');
+  await page.keyboard.press('Digit3');
   expect((await snap(page)).weapon).toBe('launcher');
   await expect(page.locator('.hud-ammo')).toHaveText('RPG-7 · 1 / 1');
   await page.screenshot({ path: 'test-results/rocket-launcher.png' });

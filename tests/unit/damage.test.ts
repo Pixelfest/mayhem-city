@@ -28,6 +28,32 @@ describe('damage rules', () => {
     }
   });
 
+  it('the AK: any six hits kill, wherever they land; limbs still come off', () => {
+    const h = healthy();
+    for (let i = 0; i < 5; i++) expect(takeHit(h, 'torso', 'L', 'rifle')).toBe('panic');
+    expect(takeHit(h, 'torso', 'L', 'rifle')).toBe('dead');
+    const g = healthy();
+    for (let i = 0; i < 5; i++) takeHit(g, 'torso', 'L', 'rifle');
+    expect(takeHit(g, 'hand', 'L', 'rifle')).toBe('dead');
+    const two = healthy();
+    takeHit(two, 'foot', 'L', 'rifle');
+    expect(takeHit(two, 'hand', 'R', 'rifle')).toBe('dead');
+  });
+
+  it('a pistol torso hit is half of what kills; the AK makes up the rest', () => {
+    const h = healthy();
+    takeHit(h, 'torso', 'L');
+    takeHit(h, 'torso', 'L', 'rifle');
+    takeHit(h, 'torso', 'L', 'rifle');
+    expect(takeHit(h, 'torso', 'L', 'rifle')).toBe('dead');
+  });
+
+  it('a neck hit kills, from either gun', () => {
+    expect(takeHit(healthy(), 'neck', 'L')).toBe('dead');
+    expect(takeHit(healthy(), 'neck', 'L', 'rifle')).toBe('dead');
+    expect(takeHit(healthy(), 'head', 'L', 'rifle')).toBe('dead');
+  });
+
   it('a torso hit and a leg: still crawling, and the dead stay dead', () => {
     const h = healthy();
     takeHit(h, 'torso', 'L');
@@ -60,7 +86,7 @@ const meshes = (model: THREE.Object3D) => {
 };
 
 /** The `classic` model has no knees or elbows: its legs and arms come off whole. */
-const zonesOf = (style: string): readonly Zone[] => (style === 'classic' ? ['head', 'torso', 'upperArm', 'hand', 'thigh', 'foot'] : ZONES);
+const zonesOf = (style: string): readonly Zone[] => (style === 'classic' ? ['head', 'neck', 'torso', 'upperArm', 'hand', 'thigh', 'foot'] : ZONES);
 
 describe('anatomy: one definition for every adult model', () => {
   it('each has every zone, on both sides', () => {
@@ -69,7 +95,7 @@ describe('anatomy: one definition for every adult model', () => {
       const where = meshes(build(m).model).map(zoneOf);
       for (const zone of zonesOf(m.style)) {
         const sides = new Set(where.filter((w) => w.zone === zone).map((w) => w.side));
-        expect(sides.size, `${m.name} ${zone}`).toBe(zone === 'head' || zone === 'torso' ? 1 : 2);
+        expect(sides.size, `${m.name} ${zone}`).toBe(zone === 'head' || zone === 'neck' || zone === 'torso' ? 1 : 2);
       }
     }
   });
@@ -89,6 +115,22 @@ describe('anatomy: one definition for every adult model', () => {
           expect(meshes(model).some((p) => p.name !== 'stump' && zoneOf(p).zone === lower && zoneOf(p).side === 'L'), `${m.name} ${zone}: ${lower}`).toBe(false);
         expect(sever(model, look, { zone, side: 'L' }) === null || zone !== 'hand').toBe(true);
       }
+  });
+
+  it('a neck hit takes the head off with its face and hair, leaving a stump on the neck', () => {
+    for (const m of MODELS) {
+      const { look, model } = build(m);
+      const before = meshes(model).length;
+      const cut = sever(model, look, { zone: 'neck', side: 'L' });
+      expect(cut, m.name).not.toBeNull();
+      expect(cut!.piece.getObjectByName('head'), m.name).toBeDefined();
+      expect(meshes(model).some((p) => zoneOf(p).zone === 'head'), m.name).toBe(false);
+      expect(model.getObjectByName('neck'), m.name).toBeDefined();
+      expect(meshes(model).length).toBe(before - meshes(cut!.piece).length + 1);
+      // It flies off from the top of the neck.
+      expect(cut!.position.y, m.name).toBeGreaterThan(look.height * 0.75);
+      expect(sever(model, look, { zone: 'neck', side: 'L' }), m.name).toBeNull();
+    }
   });
 
   it('what has come off no longer moves with the body', () => {
@@ -116,7 +158,7 @@ describe('anatomy: one definition for every adult model', () => {
       const { model } = build(m);
       const at = (name: string) => new THREE.Box3().setFromObject(model.getObjectByName(name)!).getCenter(new THREE.Vector3());
       // From the front (a model faces -z).
-      for (const [name, zone] of [['head', 'head'], ['torso', 'torso'], ['handL', 'hand'], ['shoeR', 'foot']] as const) {
+      for (const [name, zone] of [['head', 'head'], ['neck', 'neck'], ['torso', 'torso'], ['handL', 'hand'], ['shoeR', 'foot']] as const) {
         const target = at(name);
         const from = new THREE.Vector3(target.x, target.y, -5);
         expect(castModel(model, from, new THREE.Vector3(0, 0, 1), 10)?.zone, `${m.name} ${name}`).toBe(zone);

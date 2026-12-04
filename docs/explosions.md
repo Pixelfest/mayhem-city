@@ -2,7 +2,7 @@
 
 ## Launcher
 
-An RPG-7, first person only; **2** takes it, **1** the pistol, the wheel the other one.
+An RPG-7, first person only; **3** takes it, **1** the pistol, **2** the AK-47, the wheel the next one.
 `weapon/launcher.ts` is the simulation (one rocket in the tube, the rockets in the air),
 `weapon/launcherModel.ts` and `game/viewModel.ts` only draw. Numbers: `weapon/settings.ts`.
 

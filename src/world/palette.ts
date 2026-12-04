@@ -45,7 +45,7 @@ export const PALETTE = {
     brakeOn: 0xff3b2a,
     indicatorOn: 0xffa21c,
   },
-  weapon: { olive: 0x4d5636, wood: 0x7a4a28, black: 0x1d1f22 },
+  weapon: { olive: 0x4d5636, wood: 0x7a4a28, black: 0x1d1f22, steel: 0x33363b, bluing: 0x26282c, orange: 0x8a4a22 },
   /** Fire from the white-hot middle outwards, and what it leaves behind. */
   fire: { white: 0xfff2b0, yellow: 0xffc23a, orange: 0xf2711c, red: 0xc2340f },
   /** A ball of fire cooling down, white-hot first, then soot (blast/fireball.ts). */
