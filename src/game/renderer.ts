@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { DetailSettings } from '../core/detail';
 import { TOWN_SHADOW_LAYER } from '../core/layers';
+import { AmbientOcclusion } from './ambientOcclusion';
 import { patchSunShadows, placeSun, placeTownSun } from './shadows';
 
 const SKY = 0xbfd8ee;
@@ -25,6 +26,8 @@ export class Renderer {
    */
   townShadowVersion: () => number = () => 0;
   private detail: DetailSettings;
+  /** Made when a detail level first asks for ambient occlusion. */
+  private ao: AmbientOcclusion | null = null;
   /** The town shadow: the version it shows, frames since it was drawn, and whether its camera is fitted. */
   private town = { version: -1, frames: Infinity, fitted: false };
 
@@ -71,6 +74,7 @@ export class Renderer {
         light.shadow.map = null;
       }
     this.town = { version: -1, frames: Infinity, fitted: false };
+    this.ao?.configure(detail.ambientOcclusion, detail.aoResolution, detail.antialias);
     const fog = this.scene.fog as THREE.Fog;
     fog.near = detail.viewDistance * 0.45;
     fog.far = detail.viewDistance;
@@ -111,6 +115,18 @@ export class Renderer {
     this.townSun.shadow.needsUpdate = true;
     town.version = version;
     town.frames = 0;
+  }
+
+  /**
+   * For tests: ambient occlusion's strength, and whether it is drawn. `strength` changes it until
+   * the detail level changes (0 still draws through its passes, which must then look as without).
+   */
+  ambientOcclusion(strength?: number): { strength: number; active: boolean } {
+    if (strength !== undefined) {
+      this.detail = { ...this.detail, ambientOcclusion: Math.max(strength, 1e-6) };
+      this.ao?.configure(strength, this.detail.aoResolution, this.detail.antialias);
+    }
+    return { strength: this.detail.ambientOcclusion, active: this.detail.ambientOcclusion > 0 };
   }
 
   /** For tests: the shadow maps' sizes, and how often and from which version the town map was drawn. */
@@ -165,7 +181,13 @@ export class Renderer {
     placeSun(this.sun, this.sunDirection, focus, forward, this.detail.shadowRange, this.shadowMapSize);
     this.updateTownShadow();
     this.gl.info.reset();
-    this.gl.render(this.scene, camera);
+    if (this.detail.ambientOcclusion > 0) {
+      if (!this.ao) {
+        this.ao = new AmbientOcclusion(this.gl, this.scene, camera);
+        this.ao.configure(this.detail.ambientOcclusion, this.detail.aoResolution, this.detail.antialias);
+      }
+      this.ao.render(camera);
+    } else this.gl.render(this.scene, camera);
     if (!overlay) return;
     this.gl.autoClear = false;
     this.gl.clearDepth();
@@ -174,6 +196,7 @@ export class Renderer {
   }
 
   dispose(): void {
+    this.ao?.dispose();
     this.gl.dispose();
   }
 }

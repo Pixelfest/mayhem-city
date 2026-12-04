@@ -57,3 +57,49 @@ test('low detail: no shadow maps at all', async ({ page }) => {
   expect(s.town.size).toBe(0);
   expect(errors).toEqual([]);
 });
+
+test('ambient occlusion: on at high; at strength 0 it looks just as without it', async ({ page }) => {
+  test.setTimeout(180_000); // software WebGL
+  const errors = await boot(page, 'scenario=town-buildings&paused=1&detail=high');
+  expect((await page.evaluate(() => window.mc!.ambientOcclusion())).active).toBe(true);
+  const result = await page.evaluate(() => {
+    const mc = window.mc!;
+    const gl = mc.game.renderer.gl;
+    const c = gl.getContext();
+    const grab = () => {
+      mc.render();
+      const px = new Uint8Array(c.drawingBufferWidth * c.drawingBufferHeight * 4);
+      c.readPixels(0, 0, c.drawingBufferWidth, c.drawingBufferHeight, c.RGBA, c.UNSIGNED_BYTE, px);
+      return px;
+    };
+    const mean = (a: Uint8Array) => {
+      let s = 0;
+      for (let i = 0; i < a.length; i += 4) s += a[i] + a[i + 1] + a[i + 2];
+      return s / (a.length / 4) / 3;
+    };
+    const difference = (a: Uint8Array, b: Uint8Array) => {
+      let s = 0;
+      for (let i = 0; i < a.length; i += 4) s += Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]);
+      return s / (a.length / 4) / 3;
+    };
+    const on = grab();
+    mc.ambientOcclusion(0);
+    const zero = grab();
+    // Straight to the screen, without the occlusion's passes.
+    gl.setRenderTarget(null);
+    gl.render(mc.game.world.scene, mc.game.rig.camera);
+    const px = new Uint8Array(c.drawingBufferWidth * c.drawingBufferHeight * 4);
+    c.readPixels(0, 0, c.drawingBufferWidth, c.drawingBufferHeight, c.RGBA, c.UNSIGNED_BYTE, px);
+    return { zeroVsDirect: difference(zero, px), darker: mean(zero) - mean(on) };
+  });
+  // Same colours and tone; only edge smoothing differs a little.
+  expect(result.zeroVsDirect).toBeLessThan(2);
+  // With it on, the town is a little darker overall: corners and the ground under things.
+  expect(result.darker).toBeGreaterThan(0.5);
+  expect(errors).toEqual([]);
+});
+
+test('ambient occlusion: none at low', async ({ page }) => {
+  await boot(page, 'scenario=empty&paused=1&detail=low');
+  expect((await page.evaluate(() => window.mc!.ambientOcclusion())).active).toBe(false);
+});

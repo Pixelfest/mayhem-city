@@ -1,4 +1,4 @@
-# Looking around, sun and shadows, frame rate
+# Looking around, sun and shadows, ambient occlusion, frame rate
 
 ## Looking around
 
@@ -59,6 +59,27 @@ carried by `Renderer.townSun`, a second directional light that gives no light.
 - Not used: three's `SunLight` add-on (two cascades fitted to the view). Measured here it gave
   6–13 cm a texel close by, coarser than the near map above.
 - `Renderer.render(camera, focus, overlay, ahead)` places the sun every frame.
+
+## Ambient occlusion
+
+Corners, the foot of a wall and the ground under cars and people get a little darker
+(`game/ambientOcclusion.ts`, three.js' `GTAOPass`). `DETAIL.ambientOcclusion` sets how strongly
+(off on low and medium, 1 on high and ultra), `DETAIL.aoResolution` at what share of the
+screen's resolution it is worked out.
+
+- With it on, `Renderer.render` draws the scene into a render target (half-float, 4× multisampled
+  when the level smooths edges, with a depth texture) instead of onto the screen.
+- GTAO works from that depth alone: it rebuilds normals from depth, so the scene is not drawn a
+  second time (and the crowd's swing shader needs no copy for it). Then it smooths the result
+  (Poisson denoise). Radius and samples are constants at the top of the file.
+- One last pass (`COMPOSE`) multiplies the picture by the occlusion, fading it out with the scene's
+  own linear fog so the haze stays even, and applies three.js' tone mapping and colour space, as
+  drawing straight to the screen does. The gun in your hands is drawn on top afterwards.
+- The orthographic top view switches GTAO's camera and shaders (`useCamera`).
+- Cost: about 2.5 ms of graphics card time at high (1536 × 1152, 8 + 8 samples); 16 + 16 was
+  about 4.5 ms for a look hard to tell apart. No extra draw calls of the scene.
+- `mc.ambientOcclusion(strength?)` reads or overrides it; `tests/e2e/shadows.spec.ts` checks that at
+  strength 0 the picture matches drawing straight to the screen, and that on, it is darker.
 
 ## Frame rate and the timing overlay
 
