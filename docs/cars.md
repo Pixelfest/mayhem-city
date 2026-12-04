@@ -50,19 +50,22 @@ sound come later.
 ## Cars in a town
 
 - **How many** (`perLot`, per zone `core`/`inner`/`outskirts`, default 1; `&cars=0…4` sets every
-  zone): cars per lot, owned by that lot. `drivingShare` (0.3) of them drive; they start spread
+  zone): cars per lot, owned by that lot. `drivingShare` (0.5) of them drive; they start spread
   over the lanes, at least `startGap` apart. The rest park: on their own lot first (driveway if
   the car is short enough, then a bay of its car park), else in the nearest free bay within
   `parkingReach`; a car with nowhere to go is left out and counted (`snapshot().cars.unplaced`).
-  There is no parking along the kerb yet.
+  A parked car stands up to `parkJitter` off the middle of its bay (8 cm, 1.2°). There is no
+  parking along the kerb yet.
 - **Lanes** (`lanes.ts`, pure): each street gets a lane each way, `laneOffset` right of the centre
   line, ending at the stop line before a zebra (or cut back at a bend). Through each junction every
   lane links to every other street except straight back (curves; a turn's speed comes from its
-  bend, 12–15 km/h). Pairs of links whose paths cross or merge are conflicts. Crossings are the
+  bend, 12–15 km/h). `pointAt` eases the heading from one corner of a polyline to the next (at a
+  corner halfway between the pieces, at the ends the curve's tangent), so a car turns smoothly
+  instead of in steps. Pairs of links whose paths cross or merge are conflicts. Crossings are the
   zebras and the walkers' mid-block crossings, each lying on the links or lanes that pass over it.
 - **Driving** (`traffic.ts`, pure, stepped on the simulation clock): a car follows its lane
   (kinematic), picking a random way at each junction (straight on `straightWeight` times as likely
-  as a turn) and keeping right. Speed comes from an intelligent-driver rule: up to 30 km/h,
+  as a turn) and keeping right. Speed comes from an intelligent-driver rule: up to 50 km/h,
   speeding up at 2 m/s², braking at 3 (6 in an emergency), keeping a 2 s gap to the car ahead, no
   overtaking. It brakes for the slowest of: the car ahead, a stop line, a crossing that is taken,
   a person in the lane, a bend.

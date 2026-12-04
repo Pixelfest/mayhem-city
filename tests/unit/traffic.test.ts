@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { RoadGraph } from '../../src/core/roads';
 import { Rng } from '../../src/core/rng';
-import { buildLanes, type LaneGraph, type Turn } from '../../src/cars/lanes';
+import { buildLanes, pointAt, type LaneGraph, type Turn } from '../../src/cars/lanes';
 import { CAR_SETTINGS } from '../../src/cars/settings';
 import { Traffic, type Driver } from '../../src/cars/traffic';
 
@@ -69,6 +69,21 @@ describe('lanes', () => {
     expect(north.crossings).toEqual([]);
     expect(g.segments[north.next[0]].crossings.length).toBeGreaterThan(0);
   });
+  it('a car turns smoothly: its heading never jumps along a lane or a link, nor from one to the next', () => {
+    for (const seg of g.segments) {
+      let last = pointAt(seg, 0).d;
+      for (let s = 0.05; s <= seg.length; s += 0.05) {
+        const { d } = pointAt(seg, s);
+        expect(Math.acos(Math.min(1, last[0] * d[0] + last[1] * d[1])) * (180 / Math.PI)).toBeLessThan(4);
+        last = d;
+      }
+      last = pointAt(seg, seg.length).d;
+      for (const n of seg.next) {
+        const d = pointAt(g.segments[n], 0).d;
+        expect(last[0] * d[0] + last[1] * d[1]).toBeGreaterThan(Math.cos((4 * Math.PI) / 180));
+      }
+    }
+  });
   it('turns are slower than straight on, and at 12 to 15 km/h or so', () => {
     const lane = g.segments[laneInto(g, graph, 'n21', 'n11')];
     const by = (turn: Turn) => g.segments[lane.next.find((l) => g.segments[l].turn === turn)!].limit;
@@ -83,7 +98,7 @@ describe('traffic', () => {
   const graph = grid();
   const g = buildLanes(graph, CAR_SETTINGS);
 
-  it('a car keeps to 30 km/h and drives round the town for minutes', () => {
+  it('a car keeps to 50 km/h and drives round the town for minutes', () => {
     const t = new Traffic(g, CAR_SETTINGS);
     const d = t.add('a', SIZE, g.lanes[0], 5, new Rng(3));
     let top = 0;

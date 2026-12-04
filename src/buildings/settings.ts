@@ -125,8 +125,8 @@ export const BUILDING_SETTINGS = {
     remnantBase: [0.15, 0.4] as [number, number],
     remnantTip: [0.12, 0.35] as [number, number],
   },
-  /** Car park bays (m) and the share of the open part of a lot a park or garden plants per 100 m². */
-  parking: { bayWidth: 2.5, bayDepth: 5, aisle: 6 },
+  /** Car park bays (m): room for the widest and longest cars (vans: 2.07 by 6.1 m) with a door's width beside them. */
+  parking: { bayWidth: 2.9, bayDepth: 6.3, aisle: 6.5 },
   greenery: { treesPer100: 0.5, bushesPer100: 1.2, spread: [0.6, 1.2] as [number, number], hedgeEvery: 1.4, hedgeFromStreet: 0.9, treeGap: 4, bushGap: 1.6 },
   /** Driveways: width, how often a house has one, and the longest car one must hold to be parked on (m). */
   driveway: { width: 3, chance: 0.6, carLength: 5 },

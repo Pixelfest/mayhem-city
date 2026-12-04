@@ -55,7 +55,7 @@ crossroads at once), `zebra` (a car stops for you on a zebra crossing),
 |---|---|
 | Always | **V** first person / top view · **P** pause · **.** one step while paused · **T** slow motion · **[ ]** slower / faster · **G** grid · **H** help |
 | Top view | WASD / arrows or drag: pan · double-click: go there in first person (on a building: to its front door, facing the street) · right-drag: rotate and tilt · wheel: zoom · Q / E: rotate · O: orthographic · F: find yourself |
-| First person | click to capture the mouse, Esc to release it · WASD walk · Shift run · Space jump · left click shoot (hold it down with the AK) · right click reload · **1** pistol · **2** AK-47 · **3** rocket launcher · wheel next weapon |
+| First person | click to capture the mouse, Esc to release it · WASD walk (5 m/s) · Shift run (12 m/s) · Space jump · left click shoot (hold it down with the AK) · right click reload · **1** pistol · **2** AK-47 · **3** rocket launcher · wheel next weapon |
 
 **Bullets** fly at their real speed (375 m/s from the pistol, 715 m/s from the AK) and drop with
 gravity; use slow motion (**T**) to see them.

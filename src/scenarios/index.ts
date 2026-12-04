@@ -277,7 +277,7 @@ export const SCENARIOS: Scenario[] = [
     id: 'town-traffic',
     title: 'Traffic in a small town',
     description:
-      'A small town (40 lots) with one car per lot (&cars=0 to 4): about a third drive round at up to 30 km/h, the rest stand on driveways and in car parks. Cars keep right, give way to the right, let oncoming traffic go before turning left, stop for people on zebra crossings and pass someone standing in the road after a while. Rockets nearby make them stop for a bit. Walkers on the sidewalks too. &seed= for another town.',
+      'A small town (40 lots) with one car per lot (&cars=0 to 4): half drive round at up to 50 km/h, the rest stand on driveways and in car parks. Cars keep right, give way to the right, let oncoming traffic go before turning left, stop for people on zebra crossings and pass someone standing in the road after a while. Rockets nearby make them stop for a bit. Walkers on the sidewalks too. &seed= for another town.',
     city: 'town-buildings',
     prepare: (city) => ({ ...city, name: 'Town with traffic', town: city.town && { ...city.town, lots: 40 } }),
     setup: (game) => {

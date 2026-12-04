@@ -9,6 +9,13 @@ import { DEATHS } from './deaths';
 export const PEOPLE_SETTINGS = {
   /** Walkers per lot of the town (all lots count): a whole number from 1 to 10, or 0 for none. */
   perLot: 4,
+  /**
+   * Where walkers start and come out: a sidewalk draws people by its length times the floor space
+   * of the buildings with a door within `radius` (m), never less than `least` of the busiest's per
+   * metre; a door lets people out by its building's floor space. So the centre is busy and the
+   * suburbs quiet.
+   */
+  crowd: { radius: 80, least: 0.08 },
   /** Share of all walkers who are children; they only walk with an adult. */
   childShare: 0.05,
   /** Children one adult takes along, at least and at most. */

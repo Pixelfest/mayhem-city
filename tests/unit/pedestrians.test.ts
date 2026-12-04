@@ -4,7 +4,7 @@ import { BUILDING_SETTINGS } from '../../src/buildings/settings';
 import { contains, type Point } from '../../src/core/geometry2d';
 import { Rng } from '../../src/core/rng';
 import { planGroups } from '../../src/people/pedestrians/groups';
-import { buildNetwork, isCrossing } from '../../src/people/pedestrians/network';
+import { buildNetwork, crowdedSidewalks, isCrossing } from '../../src/people/pedestrians/network';
 import { PEOPLE_SETTINGS, peopleSettings } from '../../src/people/settings';
 import { deriveTown, streetEnds } from '../../src/world/roads/derive';
 import { generateTown } from '../../src/world/roads/voronoi';
@@ -99,6 +99,23 @@ describe('where they walk', () => {
         });
         if (!isCrossing(way.kind)) expect(onRoad, `${way.kind} at ${middle}`).toBe(false);
       }
+    });
+
+    it(`seed ${seed}: walkers crowd round big buildings, the suburbs are quiet`, () => {
+      const zoneOf = new Map(lots.filter((l) => l.building).map((l) => [l.building!.id, l.zone]));
+      const perMetre = { core: [0, 0], inner: [0, 0], outskirts: [0, 0] };
+      for (const s of crowdedSidewalks(net, PEOPLE_SETTINGS.crowd)) {
+        const x = (net.nodes[s.w.a].x + net.nodes[s.w.b].x) / 2;
+        const z = (net.nodes[s.w.a].z + net.nodes[s.w.b].z) / 2;
+        const nearest = net.doors.reduce((a, b) =>
+          Math.hypot(net.nodes[b.node].x - x, net.nodes[b.node].z - z) < Math.hypot(net.nodes[a.node].x - x, net.nodes[a.node].z - z) ? b : a,
+        );
+        const sum = perMetre[zoneOf.get(nearest.building)!];
+        sum[0] += s.weight;
+        sum[1] += s.w.length;
+      }
+      const [core, outskirts] = [perMetre.core[0] / perMetre.core[1], perMetre.outskirts[0] / perMetre.outskirts[1]];
+      expect(core).toBeGreaterThan(outskirts * 3);
     });
   }
 });
