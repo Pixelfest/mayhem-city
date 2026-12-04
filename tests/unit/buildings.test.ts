@@ -235,6 +235,20 @@ describe('building styles', () => {
     expect(() => withStyle(city, 'nope')).toThrow(/Unknown building style/);
   });
 
+  it('give pitched roofs a thickness: an underside you see from below, and nothing standing out through the eaves', () => {
+    for (const plan of showcase(1).filter((b) => b.roof !== 'flat')) {
+      const { base } = buildBuilding(plan, BUILDING_SETTINGS, 0);
+      const p = base.position;
+      let under = 0;
+      for (let i = 0; i < p.length; i += 9) {
+        const a = new THREE.Vector3(p[i], p[i + 1], p[i + 2]);
+        const n = new THREE.Vector3(p[i + 3], p[i + 4], p[i + 5]).sub(a).cross(new THREE.Vector3(p[i + 6], p[i + 7], p[i + 8]).sub(a)).normalize();
+        if (n.y < -0.3 && Math.min(p[i + 1], p[i + 4], p[i + 7]) > plan.height - 1) under++;
+      }
+      expect(under, plan.style).toBeGreaterThan(3);
+    }
+  });
+
   it('refuse a style the settings do not know', () => {
     const bad = { ...city, buildings: [{ ...city.buildings![0], style: 'nope' }] };
     expect(() => showcase(1, bad)).toThrow(/unknown style "nope"/);

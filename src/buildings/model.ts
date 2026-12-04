@@ -321,15 +321,22 @@ function punched(plan: BuildingPlan, f: Facade, side: Side, door: number | null,
   const F = s.features;
   const g = plan.groundFloorHeight;
   const len = f.length;
+  // What stands out of the wall stops under a pitched roof's eaves (it would poke through them).
+  const slope = plan.roof === 'flat' ? 0 : Math.tan((plan.roofPitch * Math.PI) / 180);
+  const under = (out: number) => plan.height - out * slope - 0.02;
   // A band between the ground floor and the rest, at every floor if the look has them, and a plinth.
   if (plan.storeys > 1) f.box(base, 0, len, g - s.band.height, g, 0, s.band.depth, C.trim);
   if (L.floorBands) for (let k = 2; k < plan.storeys; k++) f.box(base, 0, len, floorY(plan, k) - F.floorBand.height, floorY(plan, k), 0, F.floorBand.depth, C.trim);
   f.box(base, 0, len, 0, s.plinth.height, 0, s.plinth.depth, C.trim);
   if (L.quoins > 0 && len > 2 * L.quoins + 1) {
-    f.post(base, 0, L.quoins, s.plinth.height, plan.height, 0, F.quoin, C.trim);
-    f.post(base, len - L.quoins, len, s.plinth.height, plan.height, 0, F.quoin, C.trim);
+    f.post(base, 0, L.quoins, s.plinth.height, under(F.quoin), 0, F.quoin, C.trim);
+    f.post(base, len - L.quoins, len, s.plinth.height, under(F.quoin), 0, F.quoin, C.trim);
   }
-  if (L.cornice > 0) f.box(base, -L.cornice, len + L.cornice, plan.height - F.cornice, plan.height, 0, L.cornice, C.trim);
+  if (L.cornice > 0) {
+    // Under eaves: no deeper than the roof reaches out.
+    const d = plan.roof === 'flat' ? L.cornice : Math.min(L.cornice, L.overhang - 0.05);
+    if (d > 0.05) f.box(base, -d, len + d, under(d) - F.cornice, under(d), 0, d, C.trim);
+  }
   if (side === 'party' || len < s.minFacade) return;
 
   let n = Math.max(1, Math.floor((len - 0.6) / L.bay));
@@ -363,7 +370,7 @@ function punched(plan: BuildingPlan, f: Facade, side: Side, door: number | null,
   const brace = (i: number, k: number) => {
     if (!L.timber) return;
     const y0 = floorY(plan, k) + (k === 0 ? s.plinth.height + T.rail : 0);
-    const y1 = k + 1 < plan.storeys ? floorY(plan, k + 1) - s.band.height : plan.height - T.rail;
+    const y1 = k + 1 < plan.storeys ? floorY(plan, k + 1) - s.band.height : under(T.depth) - T.rail;
     const flip = (i + k) % 2 ? -1 : 1;
     const [a, b] = [i * step + T.beam, (i + 1) * step - T.beam];
     f.beam(base, flip > 0 ? a : b, y0, flip > 0 ? b : a, y1, T.beam, T.depth, C.trim);
@@ -373,10 +380,10 @@ function punched(plan: BuildingPlan, f: Facade, side: Side, door: number | null,
   if (L.timber) {
     for (let i = 0; i <= n; i++) {
       const x = Math.min(len - T.beam, Math.max(0, i * step - T.beam / 2));
-      f.post(base, x, x + T.beam, s.plinth.height, plan.height, 0, T.depth, C.trim);
+      f.post(base, x, x + T.beam, s.plinth.height, under(T.depth), 0, T.depth, C.trim);
     }
     f.box(base, 0, len, s.plinth.height, s.plinth.height + T.rail, 0, T.depth, C.trim);
-    f.box(base, 0, len, plan.height - T.rail, plan.height, 0, T.depth, C.trim);
+    f.box(base, 0, len, under(T.depth) - T.rail, under(T.depth), 0, T.depth, C.trim);
   }
 
   // Ground floor: shops on the street, otherwise windows; the door replaces the nearest bay.
@@ -436,6 +443,9 @@ function punched(plan: BuildingPlan, f: Facade, side: Side, door: number | null,
     if (run) {
       f.box(base, 0, len, y - run.slab, y, 0, run.depth, C.trim);
       f.box(base, 0, len, y, y + run.balustrade, run.depth - 0.1, run.depth, C.trim, true);
+      // Closed at both ends.
+      f.box(base, 0, 0.1, y, y + run.balustrade, 0, run.depth - 0.1, C.trim, true);
+      f.box(base, len - 0.1, len, y, y + run.balustrade, 0, run.depth - 0.1, C.trim, true);
     }
     for (let i = 0; i < n; i++) {
       const c = (i + 0.5) * step;
@@ -547,6 +557,7 @@ function pitchedRoof(plan: BuildingPlan, parts: BuildingParts, ground: number, s
     roofFace([P(Lm, mid - dh, hs), P(Lm, mid + dh, hs), P(Lm + run, mid, h)]);
     roofFace([P(Lp, mid - dh, hs), P(Lp, mid + dh, hs), P(Lp - run, mid, h)]);
   }
+  thicken(faces.filter((x) => !x.gable), m, s.damage.roofThickness, s.roof.soffit, color);
   if (hs > 1e-3) {
     // Gable ends in the wall colour, on the wall line, up to where the hip starts.
     for (const end of [L0, L1]) {
@@ -579,6 +590,31 @@ function pitchedRoof(plan: BuildingPlan, parts: BuildingParts, ground: number, s
   }
   if (L.dormers > 0 && alongS) dormers(plan, parts, ground, s, { P, L0, L1, Lm, D0, mid, tan, h, hs, run }, rng.fork('dormers'));
   return corners;
+}
+
+/**
+ * Gives roof faces their thickness: an underside `t` below each face, and an edge along every side
+ * no other face shares (eaves, verges, the foot of a half-hip), so a roof seen from below or from the
+ * side is solid, not a sheet that disappears.
+ */
+function thicken(faces: { points: THREE.Vector3[]; out: THREE.Vector3 }[], m: Mesher, t: number, under: number, edge: number): void {
+  const key = (a: THREE.Vector3, b: THREE.Vector3) => [a, b].map((v) => `${v.x.toFixed(3)},${v.y.toFixed(3)},${v.z.toFixed(3)}`).sort().join('|');
+  const count = new Map<string, number>();
+  for (const f of faces) f.points.forEach((a, i) => count.set(key(a, f.points[(i + 1) % f.points.length]), (count.get(key(a, f.points[(i + 1) % f.points.length])) ?? 0) + 1));
+  for (const f of faces) {
+    const q = f.points;
+    const n = q[1].clone().sub(q[0]).cross(q[2].clone().sub(q[0])).normalize();
+    if (n.dot(f.out) < 0) n.negate();
+    const low = q.map((v) => v.clone().addScaledVector(n, -t));
+    m.face(low, under, n.clone().negate());
+    const mid = q.reduce((a, b) => a.add(b), v3(0, 0, 0)).divideScalar(q.length);
+    q.forEach((a, i) => {
+      const b = q[(i + 1) % q.length];
+      if ((count.get(key(a, b)) ?? 0) > 1) return;
+      const out = a.clone().add(b).multiplyScalar(0.5).sub(mid);
+      m.face([a, b, low[(i + 1) % q.length], low[i]], edge, out);
+    });
+  }
 }
 
 /** A facade along a gable's foot from a to b, facing away from the roof's middle. */

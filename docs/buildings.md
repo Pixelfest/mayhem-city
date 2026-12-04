@@ -99,7 +99,14 @@ town: it is only built when asked for (city file `style`, URL `&style=`, `withSt
   windows in step around it. Roofs: flat with a parapet or a slab reaching out, gable, hip and
   half-hipped (one shape: the hip starts at a height, the eaves for a hip, the ridge for a gable),
   the ridge along the longer side, the street or into the lot, a chimney, dormers on the street
-  side, a window in a high gable.
+  side, a window in a high gable. A pitched roof has its thickness (`damage.roofThickness`, the
+  same as its parts when it breaks): an underside in `roof.soffit` and an edge along the eaves and
+  verges, so it does not vanish when you look up at it. What stands out of a wall (corner
+  pilasters, timber, a cornice) stops under the eaves instead of poking through them. Galleries
+  and strip balconies are closed at both ends.
+- **In a town** each type draws its styles by weight (`types.<type>.styles`): the first look of
+  each type is rare now; small apartment buildings also come as portiek, post-war, warehouse and
+  modern blocks.
 - **The styles:** houses of Limburg and North Brabant (`house-langgevel`, the long Brabant farmhouse
   under a half-hipped roof; `house-vakwerk`, South Limburg half-timbering; `house-mergel`, marl;
   `house-maasland`, brick with marl bands; `house-thirties`; `house-cottage`, gable to the street;

@@ -71,6 +71,8 @@ export const BUILDING_SETTINGS = {
   parapet: { height: 0.9, thickness: 0.3 },
   roof: {
     chimney: { size: 0.7, above: 0.9, color: P.brick.dark },
+    /** Under a pitched roof's eaves and verges (its thickness is `damage.roofThickness`). */
+    soffit: P.wood.white,
     /** Plant rooms and stair houses on flat roofs of buildings with at least `from` storeys (m). */
     boxes: { color: P.concrete.dark, from: 4, count: [1, 2] as [number, number], width: [2.5, 5] as [number, number], depth: [2.5, 4] as [number, number], height: [1.8, 2.8] as [number, number] },
   },
@@ -142,7 +144,7 @@ export const BUILDING_SETTINGS = {
       front: { core: [0, 0], inner: [2, 5], outskirts: [4, 8] }, side: { core: 0, inner: 3, outskirts: 4 }, back: 2,
       shops: 0, rest: { garden: 0, park: 0.3, parking: 0.4, paving: 0.3 },
       styles: {
-        'office-glass': 0.2, 'office-ribbon': 0.12, 'office-grid': 0.1, 'office-fins': 0.08, 'office-brick': 0.12,
+        'office-glass': 0.12, 'office-ribbon': 0.12, 'office-grid': 0.1, 'office-fins': 0.08, 'office-brick': 0.12,
         'office-tower': 0.06, 'office-piers': 0.08, 'office-pavilion': 0.04, 'office-checker': 0.1, 'office-frame': 0.1,
       },
     } as TypeSettings,
@@ -151,7 +153,7 @@ export const BUILDING_SETTINGS = {
       front: { core: [0, 0], inner: [1, 4], outskirts: [3, 6] }, side: { core: 0, inner: 3, outskirts: 4 }, back: 3,
       shops: 0.6, rest: { garden: 0, park: 0.55, parking: 0.45, paving: 0 },
       styles: {
-        'apartments-classic': 0.15, 'apartments-portiek': 0.14, 'apartments-gallery': 0.1, 'apartments-rebuild': 0.14, 'apartments-villa': 0.07,
+        'apartments-classic': 0.05, 'apartments-portiek': 0.14, 'apartments-gallery': 0.1, 'apartments-rebuild': 0.14, 'apartments-villa': 0.07,
         'apartments-modern': 0.12, 'apartments-strips': 0.1, 'apartments-tower': 0.06, 'apartments-loft': 0.12,
         'small-classic': 0, 'small-gable': 0, 'small-thirties': 0,
       },
@@ -161,9 +163,9 @@ export const BUILDING_SETTINGS = {
       front: { core: [1, 2], inner: [2, 5], outskirts: [3, 6] }, side: { core: 1.5, inner: 3, outskirts: 3 }, back: 3,
       shops: 0, rest: { garden: 0.4, park: 0.3, parking: 0.3, paving: 0 },
       styles: {
-        'small-classic': 0.3, 'small-gable': 0.4, 'small-thirties': 0.3,
-        'apartments-classic': 0, 'apartments-portiek': 0, 'apartments-gallery': 0, 'apartments-rebuild': 0, 'apartments-villa': 0,
-        'apartments-modern': 0, 'apartments-strips': 0, 'apartments-tower': 0, 'apartments-loft': 0,
+        'small-classic': 0.1, 'small-gable': 0.3, 'small-thirties': 0.25,
+        'apartments-portiek': 0.12, 'apartments-rebuild': 0.12, 'apartments-loft': 0.08, 'apartments-modern': 0.08,
+        'apartments-classic': 0, 'apartments-gallery': 0, 'apartments-villa': 0, 'apartments-strips': 0, 'apartments-tower': 0,
       },
     } as TypeSettings,
     house: {
@@ -171,7 +173,7 @@ export const BUILDING_SETTINGS = {
       front: { core: [2, 4], inner: [3, 5], outskirts: [4, 7] }, side: { core: 1.5, inner: 2, outskirts: 2.5 }, back: 4,
       shops: 0, rest: { garden: 1, park: 0, parking: 0, paving: 0 },
       styles: {
-        'house-classic': 0.1, 'house-langgevel': 0.1, 'house-vakwerk': 0.08, 'house-mergel': 0.08, 'house-maasland': 0.08,
+        'house-classic': 0.03, 'house-langgevel': 0.1, 'house-vakwerk': 0.08, 'house-mergel': 0.08, 'house-maasland': 0.08,
         'house-thirties': 0.14, 'house-cottage': 0.1, 'house-sixties': 0.12, 'house-notable': 0.06, 'house-bungalow': 0.06, 'house-new': 0.08,
       },
     } as TypeSettings,

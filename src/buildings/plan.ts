@@ -608,6 +608,8 @@ export function planLot(lot: Lot, town: Town, s: BuildingSettings, zones: ZoneSe
       const w = s.driveway.width;
       if (by[1] - b.rect.s1 >= w + 0.6) drive = [b.rect.s1 + 0.3, b.rect.s1 + 0.3 + w];
       else if (b.rect.s0 - by[0] >= w + 0.6) drive = [b.rect.s0 - 0.3 - w, b.rect.s0 - 0.3];
+      // The lot may be narrower at the street than beside the house.
+      if (drive && (!front || drive[0] < front[0] + 0.3 || drive[1] > front[1] - 0.3)) drive = null;
     }
     if (drive) {
       const end = b.rect.t0 + (b.rect.t1 - b.rect.t0) * 0.8;
