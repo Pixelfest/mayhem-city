@@ -17,9 +17,13 @@ there, kerb height included.
 
 ## Sun and shadows
 
-One directional light with one shadow map (`game/shadows.ts`), over a square of
-`DETAIL.shadowRange` (half side: 80 m medium, 140 m high, 220 m ultra; maps of 4096 / 8192 / 8192,
-about 4 / 3.5 / 5.5 cm a texel, capped at the graphics card's largest texture).
+The sun has two shadow maps (`game/shadows.ts`): a sharp one near you of everything, and a coarse
+one over the whole town of buildings and plants only. Towards the near square's edge its shadows
+fade into the town map's, so the whole town has shadows and nothing switches at a line.
+
+**The near map** covers a square of `DETAIL.shadowRange` (half side: 80 m medium, 140 m high,
+220 m ultra; maps of 4096 / 8192 / 8192, about 4 / 3.5 / 5.5 cm a texel, capped at the graphics
+card's largest texture).
 
 - In first person the square lies ahead of you (`AHEAD` of its half side), in the top view
   around what you look at.
@@ -29,12 +33,31 @@ about 4 / 3.5 / 5.5 cm a texel, capped at the graphics card's largest texture).
   a fixed `-0.0005` used to move shadows 0.25–0.45 m away from what casts them: a lit strip under
   every roof edge and balcony.
 - Edges are soft: `PCFShadowMap` blurs over `DETAIL.shadowSoftness` texels (`shadow.radius`).
-- Shadows fade out towards its edge (`SHADOW_FADE`) by a patch of three.js'
-  `lights_fragment_begin` chunk, so nothing pops in at a line. A unit test fails if a three.js
-  update moves the patched line.
 - The sun stands far enough away (`HEADROOM`) that the tallest tower is inside the shadow camera.
-- Not done: cascades (sharper shadows close by and some far away). Three's CSM add-on overwrites
-  every material's `onBeforeCompile`, which the crowd's swing shader also uses.
+
+**The town map** (`DETAIL.townShadowMapSize`: 2048 medium, 4096 high and ultra, none on low) is
+carried by `Renderer.townSun`, a second directional light that gives no light.
+
+- It draws only `TOWN_SHADOW_LAYER` (`core/layers.ts`): the buildings' shells, and a shadow-only
+  copy of every standing plant (`FoliageModule.syncTownShadow`; the camera's plants are culled
+  to the view, so they can't be used). People, cars, rubble and hit buildings (their wreck) cast
+  shadows near you only.
+- Its camera is fitted once to the box of everything on that layer (`placeTownSun`); for a town
+  of about 760 m that is about 19 cm a texel at 4096.
+- `shadow.autoUpdate` is off. It is drawn again when `BuildingsModule.shadowVersion` or
+  `FoliageModule.shadowVersion` goes up (a building hit, a plant blown away, felled or burnt),
+  at most every `TOWN_REDRAW_FRAMES`, so an explosion's changes are drawn once. One drawing is
+  about 40 draw calls and well under a millisecond.
+- The patch of three.js' `lights_fragment_begin` chunk replaces the directional light's shadow
+  line: light 0 (the sun) mixes its near shadow into light 1's (the town map) with
+  `shadowEdgeFade` (`SHADOW_FADE`), and skips the lookup it doesn't need. It counts on the sun
+  being added to the scene before the town light. A unit test fails if a three.js update changes
+  the patched line.
+- `mc.shadows()` gives both maps' sizes, the town map's texel, how many meshes cast into it, and
+  which version it shows; `tests/e2e/shadows.spec.ts` checks it is drawn once, and again after a
+  blast.
+- Not used: three's `SunLight` add-on (two cascades fitted to the view). Measured here it gave
+  6–13 cm a texel close by, coarser than the near map above.
 - `Renderer.render(camera, focus, overlay, ahead)` places the sun every frame.
 
 ## Frame rate and the timing overlay

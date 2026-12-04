@@ -1,5 +1,6 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
+import { TOWN_SHADOW_LAYER } from '../core/layers';
 import { hash32, Rng } from '../core/rng';
 import type { GameModule } from '../core/module';
 import { mergeSettings } from '../core/settings';
@@ -82,6 +83,11 @@ export class FoliageModule implements GameModule {
   /** Squares of soil under street trees: two triangles each, drawn as one mesh. */
   private readonly pits: number[] = [];
   private pitMesh: THREE.Mesh | null = null;
+  /** Shadow-only copies of every plant, for the town shadow (never drawn by the camera). */
+  private townShadow: THREE.InstancedMesh[] = [];
+  private townShadowDirty = true;
+  /** Goes up whenever `townShadow` changes: the town shadow is drawn again. */
+  shadowVersion = 0;
   private readonly planted: Record<Species, number> = { tree: 0, bush: 0 };
 
   init(world: World): void {
@@ -155,6 +161,7 @@ export class FoliageModule implements GameModule {
   private build(): void {
     if (this.built === this.plants.length) return;
     this.built = this.plants.length;
+    this.townShadowDirty = true;
     if (this.pitMesh) this.group.remove(this.pitMesh);
     if (this.pits.length) {
       const geo = new THREE.BufferGeometry();
@@ -199,6 +206,7 @@ export class FoliageModule implements GameModule {
   /** Puts every plant in its near or far mesh, or leaves it out when it is out of view. Once per drawn frame. */
   sync(view: FoliageView, viewMatrix: THREE.Matrix4): void {
     this.build();
+    this.syncTownShadow();
     // Nothing to do when the camera has not moved (and nothing burns).
     if (!this.burning.length && view.eye.distanceToSquared(this.lastEye) < 0.01 && viewMatrix.equals(this.lastView)) return;
     this.lastEye.copy(view.eye);
@@ -257,6 +265,39 @@ export class FoliageModule implements GameModule {
   }
 
   /**
+   * The plants' town shadow: every plant that stands, whole (its far shape) or as charred wood,
+   * whether in view or not. On the town shadow layer only, so only that shadow map draws it.
+   */
+  private syncTownShadow(): void {
+    if (!this.townShadowDirty) return;
+    this.townShadowDirty = false;
+    for (const m of this.townShadow) {
+      this.group.remove(m);
+      m.dispose();
+    }
+    this.townShadow = [];
+    const byShape = new Map<THREE.BufferGeometry, THREE.Matrix4[]>();
+    for (const p of this.plants) {
+      if (p.gone) continue;
+      const shape = this.shapes[p.species][p.variant];
+      const geo = p.burnt ? shape.bare : shape.far;
+      if (!geo) continue;
+      (byShape.get(geo) ?? byShape.set(geo, []).get(geo)!).push(p.matrix);
+    }
+    for (const [geo, matrices] of byShape) {
+      const m = new THREE.InstancedMesh(geo, this.material, matrices.length);
+      m.name = 'plants-town-shadow';
+      matrices.forEach((x, i) => m.setMatrixAt(i, x));
+      m.castShadow = true;
+      m.frustumCulled = false;
+      m.layers.set(TOWN_SHADOW_LAYER);
+      this.group.add(m);
+      this.townShadow.push(m);
+    }
+    this.shadowVersion++;
+  }
+
+  /**
    * An explosion at `at` (each reach in m): bushes within `bushes` are blown away; trees within
    * `fell` are felled (the caller breaks them up with `fell`); trees and bushes within `burn` catch
    * fire; trees within `leaves` lose some leaves.
@@ -275,6 +316,7 @@ export class FoliageModule implements GameModule {
     const shaken = this.plants.filter((p) => p.species === 'tree' && near(p, r.leaves) && !lit.includes(p));
     // Draw anew, though the camera has not moved.
     if (blown.length || felled.length || lit.length) this.lastEye.set(Infinity, 0, 0);
+    if (blown.length || felled.length) this.townShadowDirty = true;
     return { blown, felled, lit, shaken };
   }
 
@@ -312,6 +354,7 @@ export class FoliageModule implements GameModule {
       this.burning.splice(i, 1);
       this.burnt++;
       this.lastEye.set(Infinity, 0, 0);
+      this.townShadowDirty = true;
     }
   }
 
@@ -337,6 +380,7 @@ export class FoliageModule implements GameModule {
   dispose(world: World): void {
     world.scene.remove(this.group);
     for (const pair of this.meshes.values()) for (const m of [pair.near, pair.far, pair.bare, pair.crown]) m?.dispose();
+    for (const m of this.townShadow) m.dispose();
     this.material.dispose();
   }
 }

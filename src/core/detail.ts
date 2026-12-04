@@ -20,6 +20,12 @@ export interface DetailSettings {
    * shadows fade out towards its edge instead of stopping there.
    */
   shadowRange: number;
+  /**
+   * Texels along each side of the town shadow map: one map over the whole town, of buildings and
+   * plants only, drawn again only when one of them changes. Beyond the sharp square above, shadows
+   * fade into this one instead of ending. 0: none.
+   */
+  townShadowMapSize: number;
   /** Metres; fog ends and the camera stops drawing here. */
   viewDistance: number;
   /** Metres from the camera; people further away are drawn as a few boxes. */
@@ -49,10 +55,10 @@ export interface DetailSettings {
 }
 
 export const DETAIL: Record<DetailLevel, DetailSettings> = {
-  low: { maxPixelRatio: 0.75, antialias: false, shadows: false, shadowMapSize: 512, shadowSoftness: 1, shadowRange: 60, viewDistance: 250, peopleDetailDistance: 20, foliageDetailDistance: 45, buildingDetailDistance: 120, maxMarks: 30, maxWounds: 60, maxShards: 400, maxDebris: 300, maxRemains: 2000, maxLimbs: 80, maxActiveBodies: 150, maxParticles: 1000, maxWreckParts: 1500 },
-  medium: { maxPixelRatio: 1, antialias: true, shadows: true, shadowMapSize: 4096, shadowSoftness: 2, shadowRange: 80, viewDistance: 400, peopleDetailDistance: 40, foliageDetailDistance: 80, buildingDetailDistance: 200, maxMarks: 60, maxWounds: 200, maxShards: 2500, maxDebris: 800, maxRemains: 8000, maxLimbs: 300, maxActiveBodies: 400, maxParticles: 3000, maxWreckParts: 4000 },
-  high: { maxPixelRatio: 1.5, antialias: true, shadows: true, shadowMapSize: 8192, shadowSoftness: 2.5, shadowRange: 140, viewDistance: 600, peopleDetailDistance: 65, foliageDetailDistance: 130, buildingDetailDistance: 320, maxMarks: 120, maxWounds: 500, maxShards: 5000, maxDebris: 2000, maxRemains: 16000, maxLimbs: 600, maxActiveBodies: 1000, maxParticles: 8000, maxWreckParts: 8000 },
-  ultra: { maxPixelRatio: 2, antialias: true, shadows: true, shadowMapSize: 8192, shadowSoftness: 3, shadowRange: 220, viewDistance: 900, peopleDetailDistance: 110, foliageDetailDistance: 200, buildingDetailDistance: 500, maxMarks: 250, maxWounds: 1200, maxShards: 10000, maxDebris: 5000, maxRemains: 30000, maxLimbs: 1200, maxActiveBodies: 2500, maxParticles: 20000, maxWreckParts: 15000 },
+  low: { maxPixelRatio: 0.75, antialias: false, shadows: false, shadowMapSize: 512, shadowSoftness: 1, shadowRange: 60, townShadowMapSize: 0, viewDistance: 250, peopleDetailDistance: 20, foliageDetailDistance: 45, buildingDetailDistance: 120, maxMarks: 30, maxWounds: 60, maxShards: 400, maxDebris: 300, maxRemains: 2000, maxLimbs: 80, maxActiveBodies: 150, maxParticles: 1000, maxWreckParts: 1500 },
+  medium: { maxPixelRatio: 1, antialias: true, shadows: true, shadowMapSize: 4096, shadowSoftness: 2, shadowRange: 80, townShadowMapSize: 2048, viewDistance: 400, peopleDetailDistance: 40, foliageDetailDistance: 80, buildingDetailDistance: 200, maxMarks: 60, maxWounds: 200, maxShards: 2500, maxDebris: 800, maxRemains: 8000, maxLimbs: 300, maxActiveBodies: 400, maxParticles: 3000, maxWreckParts: 4000 },
+  high: { maxPixelRatio: 1.5, antialias: true, shadows: true, shadowMapSize: 8192, shadowSoftness: 2.5, shadowRange: 140, townShadowMapSize: 4096, viewDistance: 600, peopleDetailDistance: 65, foliageDetailDistance: 130, buildingDetailDistance: 320, maxMarks: 120, maxWounds: 500, maxShards: 5000, maxDebris: 2000, maxRemains: 16000, maxLimbs: 600, maxActiveBodies: 1000, maxParticles: 8000, maxWreckParts: 8000 },
+  ultra: { maxPixelRatio: 2, antialias: true, shadows: true, shadowMapSize: 8192, shadowSoftness: 3, shadowRange: 220, townShadowMapSize: 4096, viewDistance: 900, peopleDetailDistance: 110, foliageDetailDistance: 200, buildingDetailDistance: 500, maxMarks: 250, maxWounds: 1200, maxShards: 10000, maxDebris: 5000, maxRemains: 30000, maxLimbs: 1200, maxActiveBodies: 2500, maxParticles: 20000, maxWreckParts: 15000 },
 };
 
 export const DEFAULT_DETAIL: DetailLevel = 'medium';

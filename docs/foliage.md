@@ -15,7 +15,10 @@ The plant library (`src/foliage/`) is for the whole city, on lots and off them.
   `maxTrees` / `maxBushes` cap them.
 - **Drawing:** two InstancedMeshes per variant (near and far); `sync` (once per drawn frame, only
   when the camera moved) puts each plant in one or leaves it out when out of view (with room for
-  its shadow). An empty mesh is hidden, since it still costs a draw call.
+  its shadow). An empty mesh is hidden, since it still costs a draw call. For the town-wide
+  shadow there is one more InstancedMesh per shape with every standing plant (far shape, or
+  charred wood), on the town shadow layer only, made again when a plant goes or burns out
+  ([Sun and shadows](game.md#sun-and-shadows)).
 - **Physics:** tree trunks are fixed cylinders (you slide round them; bullets hit a `tree`);
   bushes have none.
 - Scenario `foliage`: six trees, eight bushes, a man for size.

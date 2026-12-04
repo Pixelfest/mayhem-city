@@ -118,6 +118,8 @@ export class Game {
     public detail: DetailLevel,
   ) {
     this.viewModel = new ViewModel(player.look.skin, player.look.shirt);
+    // Both only go up, so their sum changes whenever either does.
+    renderer.townShadowVersion = () => buildings.shadowVersion + foliage.shadowVersion;
   }
 
   static async create(o: GameOptions): Promise<Game> {

@@ -2,6 +2,7 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import { BUILDING_TYPES } from '../core/city';
 import type { DetailSettings } from '../core/detail';
+import { TOWN_SHADOW_LAYER } from '../core/layers';
 import { round } from '../core/math';
 import type { GameModule } from '../core/module';
 import type { Rng } from '../core/rng';
@@ -102,6 +103,8 @@ const MAX_SHARD_SLOTS = 10000;
 export class BuildingsModule implements GameModule {
   readonly id = 'buildings';
   readonly group = new THREE.Group();
+  /** Goes up whenever the shells change (a building is hit): the town shadow is drawn again. */
+  shadowVersion = 0;
   settings!: BuildingSettings;
   lots: LotPlan[] = [];
   readonly buildings: Built[] = [];
@@ -220,6 +223,7 @@ export class BuildingsModule implements GameModule {
       const base = new THREE.Mesh(g.base.geometry(), this.material);
       base.name = `buildings-${key}`;
       base.castShadow = base.receiveShadow = true;
+      base.layers.enable(TOWN_SHADOW_LAYER);
       const detail = new THREE.Mesh(g.detail.geometry(), this.material);
       detail.name = `building-details-${key}`;
       detail.receiveShadow = true;
@@ -446,6 +450,7 @@ export class BuildingsModule implements GameModule {
         mesh.geometry.dispose();
         mesh.geometry = shell.geometry();
       });
+      this.shadowVersion++;
       built.chunk = null;
     }
     // Each pane stays glass, on the wall parts it sits on (its middle, corners and the halfway

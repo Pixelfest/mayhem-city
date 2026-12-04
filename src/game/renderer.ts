@@ -1,17 +1,32 @@
 import * as THREE from 'three';
 import type { DetailSettings } from '../core/detail';
-import { patchShadowFade, placeSun } from './shadows';
+import { TOWN_SHADOW_LAYER } from '../core/layers';
+import { patchSunShadows, placeSun, placeTownSun } from './shadows';
 
 const SKY = 0xbfd8ee;
 /** Where the sun shines from (a direction; its length does not matter). */
 const SUN_OFFSET = new THREE.Vector3(30, 55, 20);
+/**
+ * Fewest frames between two drawings of the town shadow map. An explosion changes many buildings
+ * and plants over a few frames, and those frames are slow already: draw it once they settle.
+ */
+const TOWN_REDRAW_FRAMES = 20;
 
 /** The WebGL renderer, sky, fog and lights, set up for a detail level. */
 export class Renderer {
   readonly gl: THREE.WebGLRenderer;
   readonly sun = new THREE.DirectionalLight(0xfff4e0, 2.4);
   readonly hemi = new THREE.HemisphereLight(0xdcecff, 0x5d6b40, 1.1);
+  /** Gives no light; carries the town shadow map, which the sun's shadow fades into (`shadows.ts`). */
+  readonly townSun = new THREE.DirectionalLight(0xffffff, 0);
+  /**
+   * Goes up whenever something that casts a town shadow changes (set by the game). Without it the
+   * town shadow map is drawn once.
+   */
+  townShadowVersion: () => number = () => 0;
   private detail: DetailSettings;
+  /** The town shadow: the version it shows, frames since it was drawn, and whether its camera is fitted. */
+  private town = { version: -1, frames: Infinity, fitted: false };
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -19,7 +34,7 @@ export class Renderer {
     detail: DetailSettings,
   ) {
     this.detail = detail;
-    patchShadowFade();
+    patchSunShadows();
     this.gl = new THREE.WebGLRenderer({ canvas, antialias: detail.antialias, powerPreference: 'high-performance' });
     // three.js dropped PCFSoftShadowMap and switches to this one while drawing; asking for it
     // directly keeps the shaders compiled before and after that switch the same.
@@ -28,7 +43,10 @@ export class Renderer {
     this.gl.info.autoReset = false;
     scene.background = new THREE.Color(SKY);
     scene.fog = new THREE.Fog(SKY, detail.viewDistance * 0.45, detail.viewDistance);
-    scene.add(this.sun, this.sun.target, this.hemi);
+    // The sun first, then the town light: the shadow patch counts on that order.
+    scene.add(this.sun, this.sun.target, this.townSun, this.townSun.target, this.hemi);
+    this.townSun.shadow.autoUpdate = false;
+    this.townSun.shadow.camera.layers.set(TOWN_SHADOW_LAYER);
     this.applyDetail(detail);
   }
 
@@ -36,7 +54,7 @@ export class Renderer {
   readonly sunDirection = SUN_OFFSET.clone().normalize();
 
   applyDetail(detail: DetailSettings): void {
-    const shadowsChanged = detail.shadows !== this.detail.shadows || detail.shadowMapSize !== this.detail.shadowMapSize;
+    const shadowsChanged = detail.shadows !== this.detail.shadows || detail.shadowMapSize !== this.detail.shadowMapSize || detail.townShadowMapSize !== this.detail.townShadowMapSize;
     this.detail = detail;
     this.gl.setPixelRatio(Math.min(window.devicePixelRatio || 1, detail.maxPixelRatio));
     this.gl.shadowMap.enabled = detail.shadows;
@@ -44,10 +62,15 @@ export class Renderer {
     const size = this.shadowMapSize;
     this.sun.shadow.mapSize.set(size, size);
     this.sun.shadow.radius = detail.shadowSoftness;
-    if (this.sun.shadow.map) {
-      this.sun.shadow.map.dispose();
-      this.sun.shadow.map = null;
-    }
+    const town = this.townShadowMapSize;
+    this.townSun.castShadow = detail.shadows && town > 0;
+    this.townSun.shadow.mapSize.set(town, town);
+    for (const light of [this.sun, this.townSun])
+      if (light.shadow.map) {
+        light.shadow.map.dispose();
+        light.shadow.map = null;
+      }
+    this.town = { version: -1, frames: Infinity, fitted: false };
     const fog = this.scene.fog as THREE.Fog;
     fog.near = detail.viewDistance * 0.45;
     fog.far = detail.viewDistance;
@@ -61,6 +84,52 @@ export class Renderer {
   /** The shadow map's side in texels: the detail level's, or less where the graphics card can't. */
   get shadowMapSize(): number {
     return Math.min(this.detail.shadowMapSize, this.gl.capabilities.maxTextureSize);
+  }
+
+  /** The town shadow map's side in texels (0: none), capped like `shadowMapSize`. */
+  get townShadowMapSize(): number {
+    return Math.min(this.detail.townShadowMapSize, this.gl.capabilities.maxTextureSize);
+  }
+
+  /** Draws the town shadow map in this frame when what casts it changed, at most every `TOWN_REDRAW_FRAMES`. */
+  private updateTownShadow(): void {
+    if (!this.townSun.castShadow) return;
+    const town = this.town;
+    town.frames++;
+    const version = this.townShadowVersion();
+    if (version === town.version || town.frames < TOWN_REDRAW_FRAMES) return;
+    if (!town.fitted) {
+      // Fitted once: the town only loses things, and a camera that stays put keeps far shadows still.
+      const casters = new THREE.Box3();
+      this.scene.traverse((o) => {
+        if ((o as THREE.Mesh).isMesh && o.layers.isEnabled(TOWN_SHADOW_LAYER)) casters.union(new THREE.Box3().setFromObject(o));
+      });
+      if (casters.isEmpty()) return;
+      placeTownSun(this.townSun, this.sunDirection, casters, this.townShadowMapSize);
+      town.fitted = true;
+    }
+    this.townSun.shadow.needsUpdate = true;
+    town.version = version;
+    town.frames = 0;
+  }
+
+  /** For tests: the shadow maps' sizes, and how often and from which version the town map was drawn. */
+  shadowState(): { near: { size: number; range: number }; town: { size: number; drawnVersion: number; version: number; texel: number; casters: number } } {
+    const cam = this.townSun.shadow.camera;
+    let casters = 0;
+    this.scene.traverse((o) => {
+      if ((o as THREE.Mesh).isMesh && o.layers.isEnabled(TOWN_SHADOW_LAYER)) casters++;
+    });
+    return {
+      near: { size: this.sun.castShadow ? this.shadowMapSize : 0, range: this.detail.shadowRange },
+      town: {
+        size: this.townSun.castShadow ? this.townShadowMapSize : 0,
+        drawnVersion: this.town.version,
+        version: this.townShadowVersion(),
+        texel: this.town.fitted ? (cam.right - cam.left) / this.townShadowMapSize : 0,
+        casters,
+      },
+    };
   }
 
   resize(width: number, height: number): void {
@@ -94,6 +163,7 @@ export class Renderer {
   render(camera: THREE.Camera, focus: THREE.Vector3, overlay?: { scene: THREE.Scene; camera: THREE.Camera }, ahead = false): void {
     const forward = ahead ? camera.getWorldDirection(new THREE.Vector3()) : null;
     placeSun(this.sun, this.sunDirection, focus, forward, this.detail.shadowRange, this.shadowMapSize);
+    this.updateTownShadow();
     this.gl.info.reset();
     this.gl.render(this.scene, camera);
     if (!overlay) return;

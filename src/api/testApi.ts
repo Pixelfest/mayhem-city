@@ -4,6 +4,7 @@ import { DETAIL_LEVELS, isDetailLevel, type DetailLevel } from '../core/detail';
 import { round } from '../core/math';
 import type { Projection, ViewMode } from '../game/cameraRig';
 import type { Game } from '../game/game';
+import type { Renderer } from '../game/renderer';
 import type { Weapon } from '../game/viewModel';
 import type { PerfReport } from '../game/perfMeter';
 import { zoneOf } from '../people/anatomy';
@@ -88,6 +89,8 @@ export interface MayhemTestApi {
   lots(): { lot: string; zone: string; use: string; rest: string | null; building: string | null; plants: number }[];
   /** How the last frame was drawn: people in full, as boxes and outside the view, and the renderer's counts. */
   drawing(): { full: number; simple: number; hidden: number; drawCalls: number; triangles: number };
+  /** The sun's two shadow maps: the near one, and the town one (see docs/game.md#sun-and-shadows). */
+  shadows(): ReturnType<Renderer['shadowState']>;
   /**
    * Turn the timing overlay on or off (when `on` is given); returns its latest numbers, or null
    * while it is off or has not finished its first half second. Times are real time: they differ
@@ -246,6 +249,7 @@ export function createTestApi(game: Game): MayhemTestApi {
       if (on !== undefined) game.setPerf(on);
       return game.perfReport();
     },
+    shadows: () => game.renderer.shadowState(),
     drawing: () => ({ ...game.people.batches.counts(), drawCalls: game.renderer.gl.info.render.calls, triangles: game.renderer.gl.info.render.triangles }),
     town: () => game.roads.town,
     buildings: () => game.buildings.list(),

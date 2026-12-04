@@ -1,16 +1,41 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { patchShadowFade, placeSun } from '../../src/game/shadows';
+import { patchSunShadows, placeSun, placeTownSun } from '../../src/game/shadows';
 
 const toSun = new THREE.Vector3(30, 55, 20).normalize();
 
 describe('sun shadows', () => {
-  it('fade out near the edge of the shadow camera (the three.js chunk still has the line we patch)', () => {
-    patchShadowFade();
-    patchShadowFade(); // once only
-    expect(THREE.ShaderChunk.lights_fragment_begin).toContain('mix( getShadow( directionalShadowMap[ i ]');
-    expect(THREE.ShaderChunk.lights_fragment_begin.match(/shadowEdgeFade/g)).toHaveLength(1);
+  it('fade from the near map into the town map (the three.js chunk still has the line we patch)', () => {
+    patchSunShadows();
+    patchSunShadows(); // once only
+    const chunk = THREE.ShaderChunk.lights_fragment_begin;
+    expect(chunk).toContain('float sunNear = sunFade < 1.0 ? getShadow( directionalShadowMap[ i ]');
+    expect(chunk).toContain('getShadow( directionalShadowMap[ 1 ]');
+    expect(chunk.match(/shadowEdgeFade/g)).toHaveLength(1);
+    // The original line is gone: no light is darkened twice.
+    expect(chunk).not.toContain('directLight.color *= ( directLight.visible && receiveShadow ) ? getShadow( directionalShadowMap');
     expect(THREE.ShaderChunk.lights_pars_begin).toContain('float shadowEdgeFade');
+  });
+
+  it('the town map covers every caster, tallest tops included, with biases in metres', () => {
+    const light = new THREE.DirectionalLight();
+    const casters = new THREE.Box3(new THREE.Vector3(-600, 0, -400), new THREE.Vector3(700, 90, 500));
+    placeTownSun(light, toSun, casters, 4096);
+    light.shadow.updateMatrices(light);
+    for (let k = 0; k < 8; k++) {
+      const p = new THREE.Vector3(k & 1 ? casters.max.x : casters.min.x, k & 2 ? casters.max.y : casters.min.y, k & 4 ? casters.max.z : casters.min.z);
+      const c = p.applyMatrix4(light.shadow.matrix);
+      for (const v of [c.x, c.y, c.z]) {
+        expect(v).toBeGreaterThan(0);
+        expect(v).toBeLessThan(1);
+      }
+    }
+    // One texel is well under a metre here, and so are both biases.
+    const cam = light.shadow.camera;
+    const texel = (cam.right - cam.left) / 4096;
+    expect(texel).toBeLessThan(0.5);
+    expect(light.shadow.normalBias).toBeCloseTo(texel, 6);
+    expect(-light.shadow.bias * (cam.far - cam.near)).toBeCloseTo(texel, 6);
   });
 
   it('move in whole texels, so walking a little does not shift them', () => {
