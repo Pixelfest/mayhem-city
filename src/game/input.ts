@@ -22,6 +22,8 @@ const CLICK_SLOP = 6;
 
 export class Input {
   readonly keys = new Set<string>();
+  /** Where the mouse is over the canvas (client pixels), or null when it is not. */
+  pointer: { x: number; y: number } | null = null;
   private pan = { x: 0, y: 0 };
   private rotate = { x: 0, y: 0 };
   private look = { x: 0, y: 0 };
@@ -77,7 +79,9 @@ export class Input {
       this.button = -1;
       if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
     });
+    on(canvas, 'pointerleave', () => (this.pointer = null));
     on(canvas, 'pointermove', (e) => {
+      this.pointer = { x: e.clientX, y: e.clientY };
       if (this.pointerLocked) {
         this.look.x += e.movementX;
         this.look.y += e.movementY;

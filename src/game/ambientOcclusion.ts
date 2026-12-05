@@ -115,8 +115,11 @@ export class AmbientOcclusion {
     this.size.set(0, 0); // set the sizes again on the next frame
   }
 
-  /** Draws `scene` from `camera` with ambient occlusion onto the screen. */
-  render(camera: THREE.Camera): void {
+  /**
+   * Draws `scene` from `camera` with ambient occlusion onto the screen, or into `out` (then without
+   * tone mapping and colour space: whoever puts `out` on the screen does that). Returns the depth.
+   */
+  render(camera: THREE.Camera, out: THREE.WebGLRenderTarget | null = null): THREE.Texture {
     const gl = this.gl;
     const size = gl.getDrawingBufferSize(new THREE.Vector2());
     if (!size.equals(this.size)) {
@@ -139,8 +142,10 @@ export class AmbientOcclusion {
     u.cameraFar.value = cam.far;
     u.fogNear.value = fog.near;
     u.fogFar.value = fog.far;
-    gl.setRenderTarget(null);
+    gl.setRenderTarget(out);
     this.quad.render(gl);
+    gl.setRenderTarget(null);
+    return this.target.depthTexture!;
   }
 
   /** The top view can switch between a perspective and an orthographic camera. */

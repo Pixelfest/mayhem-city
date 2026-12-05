@@ -35,6 +35,8 @@ export interface Car {
   /** Its collider: fixed when parked, a kinematic body's when driving. */
   collider: number;
   body: RAPIER.RigidBody | null;
+  /** Caught by a nuke: burnt out (stands for good), or gone altogether. */
+  wrecked?: 'burnt' | 'gone';
 }
 
 /** Where a car is in the batch: its body and its four wheels (fl, fr, rl, rr). */
@@ -334,6 +336,39 @@ export class CarsModule implements GameModule {
     this.traffic?.blast(at.x, at.z);
   }
 
+  /**
+   * A nuke's shockwave passes the cars between `from` and `to` m of (x, z): every one stops for
+   * good, those within `vaporise` m are gone (not drawn, nothing to bump into), the others burnt out.
+   * Returns how many it caught.
+   */
+  nuke(x: number, z: number, from: number, to: number, vaporise: number): number {
+    const batch = this.batch;
+    let caught = 0;
+    const burnt = new THREE.Color(this.settings.colours.burnt);
+    const charred = new THREE.Color(this.settings.colours.charred);
+    for (const d of this.drawn) {
+      const car = d.car;
+      const distance = Math.hypot(car.x - x, car.z - z);
+      if (distance < from || distance >= to || car.wrecked === 'gone') continue;
+      caught++;
+      if (car.driver) car.driver.stun = Infinity;
+      if (distance < vaporise) {
+        car.wrecked = 'gone';
+        if (car.collider >= 0) {
+          this.world.physics.removeCollider(this.world.physics.getCollider(car.collider), false);
+          this.byCollider.delete(car.collider);
+          car.collider = -1;
+        }
+        for (const id of [d.body, ...d.wheels]) batch?.setVisibleAt(id, false);
+      } else if (!car.wrecked) {
+        car.wrecked = 'burnt';
+        batch?.setColorAt(d.body, burnt);
+        for (const w of d.wheels) batch?.setColorAt(w, charred);
+      }
+    }
+    return caught;
+  }
+
   /** What a bullet hit, when it was a car. */
   resolve(collider: number): { target: string } | null {
     const car = this.byCollider.get(collider);
@@ -480,6 +515,8 @@ export class CarsModule implements GameModule {
       waiting: list.filter((c) => c.state === 'yield').length,
       classes: count((c) => carClass(c.style)),
       paints: count((c) => c.paint),
+      /** Burnt out or gone (a nuke). */
+      wrecked: this.cars.filter((c) => c.wrecked).length,
       cars: this.cars.map((c) => ({ id: c.id, style: c.style, class: carClass(c.style), x: round(c.x, 3), z: round(c.z, 3), facing: round(c.facing, 1), length: round(m(c).length, 3), width: m(c).width, height: m(c).height })),
     };
   }

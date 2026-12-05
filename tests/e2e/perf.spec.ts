@@ -16,9 +16,16 @@ test('timing overlay: times every part of a step and of drawing, and changes not
   test.setTimeout(120_000); // software WebGL
   const errors = await boot(page, 'scenario=crowd-300&paused=1&perf=1');
   await expect(page.locator('.hud-perf')).toBeVisible();
-  // A report covers half a second of real time; steps run while paused count too.
-  await page.evaluate(() => window.mc!.step(30));
-  await page.waitForFunction(() => window.mc!.perf() !== null, null, { timeout: 20_000 });
+  // A report covers half a second of real time; steps run while paused count too. Paused, a half
+  // second may pass without steps (an empty report): keep stepping until one has them.
+  await page.waitForFunction(
+    () => {
+      window.mc!.step(2);
+      return Object.keys(window.mc!.perf()?.step ?? {}).includes('update people');
+    },
+    null,
+    { timeout: 20_000, polling: 100 },
+  );
   const report = (await page.evaluate(() => window.mc!.perf()))!;
   for (const part of ['update people', 'physics rapier', 'after people']) expect(Object.keys(report.step), part).toContain(part);
   for (const part of ['people', 'three.js render']) expect(Object.keys(report.draw), part).toContain(part);

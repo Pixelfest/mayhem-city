@@ -36,6 +36,8 @@ export class Wreck {
   next = Infinity;
   /** All of it came down. */
   down = false;
+  /** Its footprint (x0, z0, x1, z1), round all its parts. */
+  readonly area: [number, number, number, number] = [Infinity, Infinity, -Infinity, -Infinity];
   /** Where it was last hit: sections lean towards it. */
   last: THREE.Vector3 | null = null;
   private readonly meshes: THREE.Mesh[] = [];
@@ -62,6 +64,10 @@ export class Wreck {
     f.parts.forEach((p, i) => {
       this.storeyArea[p.storey] += p.area;
       const b = p.box;
+      this.area[0] = Math.min(this.area[0], b[0]);
+      this.area[1] = Math.min(this.area[1], b[2]);
+      this.area[2] = Math.max(this.area[2], b[3]);
+      this.area[3] = Math.max(this.area[3], b[5]);
       for (let x = Math.floor(b[0]); x <= Math.floor(b[3]); x++)
         for (let z = Math.floor(b[2]); z <= Math.floor(b[5]); z++) {
           const key = gridKey(x, z);
@@ -96,6 +102,11 @@ export class Wreck {
     if (this.cracked[i]) return;
     this.cracked[i] = 1;
     this.next = Math.min(this.next, this.s.wave);
+  }
+
+  /** Its colours changed (scorched): every storey is drawn again. */
+  repaint(): void {
+    for (let k = 0; k < this.storeys; k++) this.dirty.add(k);
   }
 
   /** Redraw the storeys that changed. */

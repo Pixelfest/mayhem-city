@@ -11,7 +11,7 @@ export const PALETTE = {
   /** Metal panels and fins of offices. */
   metal: { grey: 0x7c8388, dark: 0x454b50 },
   concrete: { mid: 0xa9a9a3, dark: 0x8c8c87, light: 0xc4c2ba },
-  glass: { glass: 0x5e7480, frame: 0x3a3f44, broken: 0x16191c },
+  glass: { glass: 0x5e7480, frame: 0x3a3f44, broken: 0x16191c, glint: 0xfff4dc },
   roof: { tiles: 0x8a3e2e, slate: 0x5a4a42, flat: 0x6e6e6a, black: 0x37393c, thatch: 0x7a6a50, orange: 0xa3573a },
   foliage: { dark: 0x3e5f34, mid: 0x4f7a3a, light: 0x6b8f3e, trunk: 0x5b4636 },
   ground: { grass: 0x5f8a45, paving: 0x9a968c, asphalt: 0x4b4f55, mark: 0xeeeade, soil: 0x4a3b2c },
@@ -51,6 +51,15 @@ export const PALETTE = {
     indicatorOn: 0xffa21c,
   },
   weapon: { olive: 0x4d5636, wood: 0x7a4a28, black: 0x1d1f22, steel: 0x33363b, bluing: 0x26282c, orange: 0x8a4a22 },
+  /** A nuke: its mushroom cloud's smoke (dark to light), the flash, and the target rings in the top view. */
+  nuke: {
+    smoke: [0x4c4643, 0x5d5550, 0x6a5a4e, 0x6e6660, 0x7d7570, 0x8a827b],
+    flash: 0xfffdf4,
+    ringBlow: 0xfff07a,
+    ringFlat: 0xff2a2a,
+    ringEdge: 0xffa020,
+    ringFill: 0x7a1010,
+  },
   /** Fire from the white-hot middle outwards, and what it leaves behind. */
   fire: { white: 0xfff2b0, yellow: 0xffc23a, orange: 0xf2711c, red: 0xc2340f },
   /** A ball of fire cooling down, white-hot first, then soot (blast/fireball.ts). */

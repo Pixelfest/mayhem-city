@@ -184,6 +184,12 @@ export const BUILDING_SETTINGS = {
   accents: [P.accent.red, P.accent.teal, P.accent.ochre],
   glass: P.glass.glass,
   brokenGlass: P.glass.broken,
+  /**
+   * A pane that breaks catches the light: it lights up this colour, this many times as bright,
+   * fading over `time` s, then is dark. Drawn on the graphics card, so a nuke's ring of breaking
+   * windows shows across the whole town.
+   */
+  glint: { color: P.glass.glint, strength: 4, time: 0.45 },
   /** Inside a curtain wall, behind the glass. */
   core: P.glass.frame,
   /** Side of the square chunks building shells are merged into (m). */
@@ -288,6 +294,10 @@ export const BUILDING_SETTINGS = {
     ease: { least: 0.12, perMetre: 0.15, most: 0.5 },
     /** A lying part with more than this (m) of air under it (what it lay on went) falls again. */
     gapMost: 0.3,
+    /** Where something under lying parts went is noted in cells this big (m); only parts touching those are looked at again. */
+    restackCell: 4,
+    /** Most corners of a piece looked at where it settles (a big chunk has many; every so many will do). */
+    hullLooks: 8,
   },
 };
 

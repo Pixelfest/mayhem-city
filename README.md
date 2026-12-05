@@ -44,6 +44,7 @@ and North Brabant, ten apartment buildings and ten offices, each in its own styl
 `car-styles` (the car options: five saloons, five MPVs, four pickups, three vans),
 `town-traffic` (a small town with cars driving and parked; `&cars=`), `junction` (four cars at a
 crossroads at once), `zebra` (a car stops for you on a zebra crossing),
+`nuke` (the 200-lot town from above with the nuke panel open), `nuke-small` (a 40-lot town for it),
 `crowd-300`, `crowd-600`, `crowd-4000`.
 `&personStyle=` gives everyone that model fits, you included: `classic`, `jointed`, `soft`,
 `cartoon` (men), `casual`, `dress`, `sporty` (women), `hoodie`, `tunic`, `jacket` (neutral),
@@ -56,7 +57,7 @@ crossroads at once), `zebra` (a car stops for you on a zebra crossing),
 | | |
 |---|---|
 | Always | **V** first person / top view · **P** pause · **.** one step while paused · **T** slow motion · **[ ]** slower / faster · **G** grid · **I** timing overlay · **H** help |
-| Top view | WASD / arrows or drag: pan · double-click: go there in first person (on a building: to its front door, facing the street) · right-drag: rotate and tilt · wheel: zoom · Q / E: rotate · O: orthographic · F: find yourself |
+| Top view | WASD / arrows or drag: pan · double-click: go there in first person (on a building: to its front door, facing the street) · right-drag: rotate and tilt · wheel: zoom · Q / E: rotate · O: orthographic · F: find yourself · **N** or ☢ Nuke: the nuke panel |
 | First person | click to capture the mouse, Esc to release it · WASD walk (5 m/s) · Shift run (12 m/s) · Space jump · left click shoot (hold it down with the AK) · right click reload · **1** pistol · **2** AK-47 · **3** rocket launcher · wheel next weapon |
 
 **Bullets** fly at their real speed (375 m/s from the pistol, 715 m/s from the AK) and drop with
@@ -79,7 +80,19 @@ they are knocked down (some die, some lose a limb), and within 10 m they panic, 
 from you. Walls protect; children are never hurt. Windows within 5 m shatter, a hole is torn in a
 wall or roof, and the pieces stay where they fall.
 
-The detail level (low / medium / high / ultra) is in the top right and is remembered.
+**Nuke** (top view): pick a yield (20 t to 8 kt, or Small / Medium / Large / Huge), press
+*Choose target*, and rings follow the mouse: yellow is blown to dust, red leaves only stumps,
+orange is how far buildings break. Click the ground to drop it; it goes off after 10 s (Cancel
+stops it). A flash, and a shockwave that rolls out in four rings: the core is gone, then
+buildings blow away as glowing dust, then leaving burning stumps, and further out
+their tops are torn off as clouds of dust that are gone before they come down; what stands is
+jagged, scorched chunks. Windows flash as they
+break across the town, trees are blown apart, people are thrown about, the town ripples as the
+wave passes, and a mushroom cloud rises. See [The nuke](docs/nuke.md).
+
+The detail level (low / medium / high / ultra) is in the top right and is remembered. Every level
+draws the same picture; a level changes how much debris and simulation there is, and how sharp
+the picture and its shadows are.
 
 ## Test
 
@@ -88,7 +101,7 @@ npm run typecheck
 npm test            # unit tests (vitest), no browser
 npm run test:e2e    # browser tests (Playwright), starts its own dev server
 npm run test:all    # all three
-npm run perf        # simulation and crowd update times (not part of test:all)
+npm run perf        # step, crowd and nuke times (not part of test:all)
 ```
 
 The browser tests' server runs beside `npm run dev`, on a port that differs per checkout. If that

@@ -15,15 +15,26 @@ you outside its front door, facing the street (`entrance` in `buildings/plan.ts`
 `player.freeSpot` keeps you out of people and things, and `teleport` puts your feet on the ground
 there, kerb height included.
 
+## Detail levels
+
+`core/detail.ts`: low, medium, high and ultra draw **the same picture**: shadows, ambient
+occlusion, glass, the nuke's ripple, all out to the same view distance (800 m). A level changes
+only:
+- how much is simulated and thrown about: debris, bits, particles, bodies, marks
+  (`maxDebris`, `blastBits`, `blastDetail`, …);
+- how far out things get their finer models (`peopleDetailDistance`, `buildingDetailDistance`, …);
+- how sharp the picture is: render resolution, edge smoothing, and the sizes of the shadow and
+  occlusion maps.
+
 ## Sun and shadows
 
 The sun has two shadow maps (`game/shadows.ts`): a sharp one near you of everything, and a coarse
 one over the whole town of buildings and plants only. Towards the near square's edge its shadows
 fade into the town map's, so the whole town has shadows and nothing switches at a line.
 
-**The near map** covers a square of `DETAIL.shadowRange` (half side: 80 m medium, 140 m high,
-220 m ultra; maps of 4096 / 8192 / 8192, about 4 / 3.5 / 5.5 cm a texel, capped at the graphics
-card's largest texture).
+**The near map** covers a square of `DETAIL.shadowRange` (half side: 60 m low, 80 m medium, 140 m
+high, 220 m ultra; maps of 2048 / 4096 / 8192 / 8192, about 6 / 4 / 3.5 / 5.5 cm a texel, capped
+at the graphics card's largest texture).
 
 - In first person the square lies ahead of you (`AHEAD` of its half side), in the top view
   around what you look at.
@@ -35,7 +46,7 @@ card's largest texture).
 - Edges are soft: `PCFShadowMap` blurs over `DETAIL.shadowSoftness` texels (`shadow.radius`).
 - The sun stands far enough away (`HEADROOM`) that the tallest tower is inside the shadow camera.
 
-**The town map** (`DETAIL.townShadowMapSize`: 2048 medium, 4096 high and ultra, none on low) is
+**The town map** (`DETAIL.townShadowMapSize`: 1024 low, 2048 medium, 4096 high and ultra) is
 carried by `Renderer.townSun`, a second directional light that gives no light.
 
 - It draws only `TOWN_SHADOW_LAYER` (`core/layers.ts`): the buildings' shells, and a shadow-only
@@ -64,7 +75,7 @@ carried by `Renderer.townSun`, a second directional light that gives no light.
 
 Corners, the foot of a wall and the ground under cars and people get a little darker
 (`game/ambientOcclusion.ts`, three.js' `GTAOPass`). `DETAIL.ambientOcclusion` sets how strongly
-(off on low and medium, 1 on high and ultra), `DETAIL.aoResolution` at what share of the
+(1 on every level), `DETAIL.aoResolution` at what share of the
 screen's resolution it is worked out.
 
 - With it on, `Renderer.render` draws the scene into a render target (half-float, 4× multisampled
@@ -80,6 +91,19 @@ screen's resolution it is worked out.
   about 4.5 ms for a look hard to tell apart. No extra draw calls of the scene.
 - `mc.ambientOcclusion(strength?)` reads or overrides it; `tests/e2e/shadows.spec.ts` checks that at
   strength 0 the picture matches drawing straight to the screen, and that on, it is darker.
+
+## The shock ripple
+
+While a nuke's wave runs, `Renderer.render` draws the scene into the target of
+`game/shockRipple.ts` (with ambient occlusion on: GTAO's compose pass draws into it, and its
+depth is used). One pass then works out from the depth where each pixel lies in the world and,
+in a band round the wave front, shows what lies a little further in or out, so the town ripples
+outward, and applies tone mapping and colour space. On every level; without a wave nothing
+changes. See [The nuke](nuke.md#the-ripple).
+
+`DETAIL.blastBits` is how many of a nuke's motes (all its dust) can be in the air at once
+(40,000 on low, up to 300,000 on ultra), with its flames as a share of it; `DETAIL.blastDetail`
+how much dust a building makes (0.5 to 2.5 times the motes per building).
 
 ## Frame rate and the timing overlay
 

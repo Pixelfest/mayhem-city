@@ -290,12 +290,12 @@ export class BlastModule implements GameModule {
     return this.people.casualties.groundAt(at.x, at.y, at.z);
   }
 
-  /** Parts were blown off: small rubble comes out with them, and old bullet marks go. */
-  private wreck({ centre, normal, radius, removed }: Blown): void {
+  /** Parts were blown off: `count` bits of small rubble come out with them, and old bullet marks go. */
+  wreck({ centre, normal, radius, removed }: Blown, count = this.settings.rubble.perHole): void {
     const s = this.settings.rubble;
     for (const gun of this.guns) gun.clearMarks(centre, radius * 1.3);
     const total = removed.reduce((sum, r) => sum + r.area, 0);
-    for (let i = 0; i < s.perHole; i++) {
+    for (let i = 0; i < count; i++) {
       // From the parts that went, in their colours, by their size.
       let pick = this.rng.range(0, total);
       const from = removed.find((r) => (pick -= r.area) <= 0) ?? removed[0];
