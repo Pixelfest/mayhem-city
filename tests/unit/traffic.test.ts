@@ -221,4 +221,43 @@ describe('traffic', () => {
     run(t, 10);
     expect(d.v).toBeGreaterThan(1);
   });
+
+  it('a driver who is shot at flees: faster than 50 km/h, never over 80, through a zebra with someone on it', () => {
+    const t = new Traffic(g, CAR_SETTINGS);
+    const lane = laneInto(g, graph, 'n21', 'n11');
+    const d = carAt(t, lane, 30, 'straight', 'car');
+    const zebra = g.crossings[firstZebra(g, lane)];
+    const person = { x: zebra.centre[0] + 1.6, z: zebra.centre[1] };
+    t.panic(d);
+    let top = 0;
+    run(t, 8, [person], () => (top = Math.max(top, d.v)));
+    expect(d.state === 'flee' || d.state === 'drive').toBe(true);
+    // Past the zebra and the junction, without stopping.
+    expect(d.z).toBeLessThan(zebra.centre[1] - 5);
+    expect(top).toBeGreaterThan(CAR_SETTINGS.traffic.maxSpeed);
+    expect(top).toBeLessThanOrEqual(CAR_SETTINGS.traffic.flee.speed + 1e-6);
+    // Fleeing round the town, it never stops dead at a junction.
+    let slowest = Infinity;
+    run(t, 15, [], () => (slowest = Math.min(slowest, d.v)));
+    expect(slowest).toBeGreaterThan(3);
+    // Once the fright is over, it keeps the rules and the speed limit again.
+    run(t, CAR_SETTINGS.traffic.flee.time + 5);
+    expect(d.state).not.toBe('flee');
+    let after = 0;
+    run(t, 20, [], () => (after = Math.max(after, d.v)));
+    expect(after).toBeLessThanOrEqual(CAR_SETTINGS.traffic.maxSpeed + 1e-6);
+  });
+
+  it('a car taken off the road no longer moves, and nobody waits for it', () => {
+    const t = new Traffic(g, CAR_SETTINGS);
+    const lane = laneInto(g, graph, 'n21', 'n11');
+    const front = carAt(t, lane, 30, 'straight', 'front');
+    const back = carAt(t, lane, 50, 'straight', 'back');
+    run(t, 1);
+    t.remove(front);
+    const at = [front.x, front.z];
+    run(t, 10);
+    expect([front.x, front.z]).toEqual(at);
+    expect(back.z).toBeLessThan(front.z - 5);
+  });
 });

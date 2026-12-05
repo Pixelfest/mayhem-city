@@ -269,6 +269,70 @@ export const CAR_SETTINGS = {
     brakeOn: PALETTE.car.brakeOn,
     indicatorOn: PALETTE.car.indicatorOn,
   },
+  /**
+   * What hurts a car and what it does then. A car has `health`; each bullet that hits it takes
+   * `bullet[gun]` (glass and wheels take nothing), a blast takes up to `blast.power`. Below
+   * `smokeBelow` the engine smokes; at 0 it burns for `burn.time` s and then blows up into pieces.
+   */
+  damage: {
+    health: 100,
+    bullet: { pistol: 3, rifle: 5 },
+    /** Health below which smoke comes from under the bonnet, how much (puffs per second at 0 health), and its puffs. */
+    smokeBelow: 45,
+    smoke: { rate: 10, size: [0.35, 0.7] as [number, number], life: [1.5, 3] as [number, number], rise: [0.8, 1.6] as [number, number], color: PALETTE.car.smoke, spread: 0.3, drift: 0.2 },
+    /** Where smoke and fire come from: the bonnet (this share of the front overhang behind the front, at the nose's height), and the middle (this share of the height). */
+    bonnet: 0.8,
+    middle: 0.6,
+    /** On fire before it blows up: how long (s), flames and black smoke per second, their size (m) and life (s). */
+    burn: {
+      time: [4, 7] as [number, number],
+      flames: 30,
+      flameSize: [0.25, 0.6] as [number, number],
+      flameLife: [0.3, 0.7] as [number, number],
+      flameRise: [1.5, 3] as [number, number],
+      flameColors: [PALETTE.fire.yellow, PALETTE.fire.orange, PALETTE.fire.red],
+      smoke: 12,
+      smokeRise: [1.5, 3] as [number, number],
+      smokeSize: [0.6, 1.2] as [number, number],
+      smokeLife: [2.5, 4.5] as [number, number],
+      smokeColor: PALETTE.car.soot,
+      /** Flames and smoke come from this share of the width and of the length, rise up to `above` m over their spot and drift `drift` m/s sideways. */
+      across: 0.6,
+      along: 0.3,
+      above: 0.5,
+      drift: 0.3,
+    },
+    /**
+     * An explosion (a rocket, or another car blowing up) `reach` m from a car's body hurts it, the
+     * closer the harder, up to `power`; within `wreck` m it blows up after `fuse` s (a chain
+     * goes off car after car); within `glass` m all its windows break.
+     */
+    blast: { reach: 9, power: 90, wreck: 3, glass: 7, fuse: [0.2, 0.9] as [number, number] },
+    /**
+     * Blown up: the body breaks into `along` × `across` × `high` pieces (glass is gone), darkened
+     * to `char` of their colour, thrown out at `speed` m/s with `lift` m/s upwards and `spin` rad/s; the wheels fly too.
+     */
+    pieces: { along: 3, across: 2, high: 2, char: 0.35, speed: [2, 8] as [number, number], lift: [3, 9] as [number, number], spin: 8 },
+    /**
+     * A car (fleeing: the only ones that do not stop) drives into someone: from `from` m/s they are
+     * knocked down, at `kill` m/s and over they die; slower, `slowDie` of them die. Thrown `throw` m.
+     * `margin`: how far round the car's box counts (m).
+     */
+    runOver: {
+      from: 2,
+      kill: 8,
+      slowDie: 0.25,
+      margin: 0.25,
+      throw: [1.5, 4] as [number, number],
+      limbSpeed: 2,
+      calm: [10, 15] as [number, number],
+      stopping: 0.5,
+      blood: 30,
+    },
+    /** A bullet hole: radius (m). */
+    holeSize: 0.035,
+    colours: { hole: PALETTE.car.hole, brokenGlass: PALETTE.car.brokenGlass },
+  },
   /** Indicator lights: width and height at each corner (m). */
   indicator: { width: 0.1, height: 0.07 },
 
@@ -332,6 +396,14 @@ export const CAR_SETTINGS = {
     /** After a blast within `blastReach` (m), stop hard and stand still for `blastStop` s. */
     blastReach: 25,
     blastStop: 10,
+    /**
+     * A driver who is shot at, or whose car is hit, flees: for `time` s (after any blast stop),
+     * up to `speed` (80 km/h) on a lane, bends `turn` times as fast as usual, speeding up at
+     * `accel`; through junctions, crossings and people without stopping (still not into the car ahead).
+     */
+    flee: { time: 25, speed: 22.22, turn: 1.6, accel: 4 },
+    /** A car hit by a blast stands this long in shock before it flees (s). */
+    shock: 1,
     /** Indicators blink at this rate (per second) and come on this far before a turn (m). */
     blink: 1.5,
     signalAhead: 30,

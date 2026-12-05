@@ -61,9 +61,19 @@ export interface Impact {
   target: string;
   part?: string;
   pane?: number;
+  /**
+   * Where the bullet really struck and the surface's way out, when that is not the collider's
+   * (a car's box is bigger than the car): the puff comes from there.
+   */
+  point?: THREE.Vector3;
+  normal?: THREE.Vector3;
+  /** The owner leaves the mark itself (a car's marks move with it); the gun leaves none. */
+  ownMark?: boolean;
+  /** Nothing to show: the bullet struck no surface (the empty corner of a car's box). */
+  nothing?: boolean;
 }
 /** Asked about every hit that is not a person; the first answer that is not null counts. */
-export type ImpactResolver = (collider: number, point: THREE.Vector3, direction: THREE.Vector3) => Impact | null;
+export type ImpactResolver = (collider: number, point: THREE.Vector3, direction: THREE.Vector3, gun: Gun) => Impact | null;
 
 interface Puff {
   mesh: THREE.Group;
@@ -245,12 +255,15 @@ export class GunModule implements GameModule {
   }
 
   private impact(world: World, hit: Target, direction: THREE.Vector3, from: THREE.Vector3): void {
-    const { point, normal, person } = hit;
+    const { person } = hit;
+    let { point, normal } = hit;
     const half = world.city.ground.size / 2;
     const edge = Math.max(Math.abs(point.x), Math.abs(point.z)) > half - 0.01 && point.y > 0.01;
     let resolved: Impact | null = null;
     if (!person && hit.collider !== null)
-      for (const r of this.resolvers) if ((resolved = r(hit.collider, point, direction))) break;
+      for (const r of this.resolvers) if ((resolved = r(hit.collider, point, direction, this.id))) break;
+    if (resolved?.point) point = resolved.point;
+    if (resolved?.normal) normal = resolved.normal;
     const target = person ? person.person.id : (resolved?.target ?? (edge ? 'wall' : 'ground'));
     this.hits.push({
       target,
@@ -267,9 +280,9 @@ export class GunModule implements GameModule {
     if (person) return this.people.shoot(person, direction, from, this.id);
     if (target === 'wall' && !resolved) return;
     // Glass breaks (the building module does that); it keeps no mark.
-    if (resolved?.part === 'glass') return;
+    if (resolved?.part === 'glass' || resolved?.nothing) return;
     this.puff(point, normal, this.dustMaterial);
-    this.mark(point, normal);
+    if (!resolved?.ownMark) this.mark(point, normal);
   }
 
   /** How many marks may stay (from the detail level). */

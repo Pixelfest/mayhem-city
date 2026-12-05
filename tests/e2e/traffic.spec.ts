@@ -79,7 +79,7 @@ test('zebra: the car stops before you on the crossing and drives on once you ste
   expect(errors).toEqual([]);
 });
 
-test('a rocket going off near a car makes it stop and stand; cars further off drive on', async ({ page }) => {
+test('a rocket going off near a car hurts it and its driver flees; cars further off drive on', async ({ page }) => {
   const errors = await open(page, 'junction');
   const r = await page.evaluate(() => {
     const mc = window.mc!;
@@ -92,8 +92,10 @@ test('a rocket going off near a car makes it stop and stand; cars further off dr
     const far = cars.filter((c) => Math.hypot(c.x - near.x, c.z - near.z) > 30);
     return { hit, far };
   });
-  expect(r.hit.state).toBe('stunned');
-  expect(r.hit.speed).toBe(0);
+  // A short shock, then away as fast as it can.
+  expect(r.hit.state).toBe('flee');
+  expect(r.hit.health).toBeLessThan(100);
+  expect(r.hit.broken).toBe(r.hit.panes);
   expect(r.far.length).toBeGreaterThan(0);
   expect(r.far.some((c) => c.state !== 'stunned')).toBe(true);
   expect(errors).toEqual([]);

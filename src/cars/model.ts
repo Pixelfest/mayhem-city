@@ -292,7 +292,8 @@ function buildParts(d: CarDesign, s: CarSettings): CarPart[] {
   if (d.splitRear) glass.push(slopeGlass(d, rearTopOnBody, rearFoot, rearOut, s.frame, -1, -0.04, c.glass), slopeGlass(d, rearTopOnBody, rearFoot, rearOut, s.frame, 0.04, 1, c.glass));
   else glass.push(slopeGlass(d, rearTopOnBody, rearFoot, rearOut, s.frame, -1, 1, c.glass));
   glass.push(...sideGlass(d, prof, s));
-  parts.push({ name: 'glass', geometry: mergeGeometries(glass), painted: false });
+  // One group per pane (windscreen, rear window, each side window), so a pane can break alone.
+  parts.push({ name: 'glass', geometry: mergeGeometries(glass, true), painted: false });
 
   // Load bed: side walls, tailgate and a black floor.
   if (d.bed) {
@@ -407,13 +408,39 @@ export function buildCar(d: CarDesign, s: CarSettings): CarModel {
  * A model's body in one geometry (every part but the wheels) and its wheel, made to share one
  * BatchedMesh: no index, and a `paintMask` attribute, 1 where the car's paint goes, else 0.
  */
-export function carGeometries(model: CarModel): { body: THREE.BufferGeometry; wheel: THREE.BufferGeometry } {
+export function carGeometries(model: CarModel): { body: THREE.BufferGeometry; wheel: THREE.BufferGeometry; ranges: PartRange[] } {
   const masked = (g: THREE.BufferGeometry, paint: number) => {
     const out = g.index ? g.toNonIndexed() : g.clone();
     for (const name of Object.keys(out.attributes)) if (!['position', 'normal', 'color'].includes(name)) out.deleteAttribute(name);
     out.setAttribute('paintMask', new THREE.Float32BufferAttribute(new Float32Array(out.attributes.position.count).fill(paint), 1));
     return out;
   };
-  const body = mergeGeometries(model.parts.filter((p) => !p.name.startsWith('wheel-')).map((p) => masked(p.geometry, p.painted ? 1 : 0)));
-  return { body, wheel: masked(model.wheel, 0) };
+  const parts = model.parts.filter((p) => !p.name.startsWith('wheel-'));
+  const ranges: PartRange[] = [];
+  let at = 0;
+  let pane = 0;
+  for (const p of parts) {
+    const count = p.geometry.attributes.position.count;
+    // Glass: one range per pane (its merge groups count vertices too, the geometry has no index).
+    if (p.name === 'glass' && p.geometry.groups.length) for (const g of p.geometry.groups) ranges.push({ name: 'glass', pane: pane++, start: at + g.start, count: g.count });
+    else ranges.push({ name: p.name, pane: -1, start: at, count });
+    at += count;
+  }
+  const body = mergeGeometries(parts.map((p) => masked(p.geometry, p.painted ? 1 : 0)));
+  body.clearGroups();
+  return { body, wheel: masked(model.wheel, 0), ranges };
+}
+
+/** Where a part (or one glass pane) is in the body geometry of `carGeometries`: vertices `start` to `start + count`. */
+export interface PartRange {
+  name: CarPartName;
+  /** Which glass pane, counted from 0; -1 for other parts. */
+  pane: number;
+  start: number;
+  count: number;
+}
+
+/** The range a vertex of the body geometry belongs to. */
+export function partAt(ranges: readonly PartRange[], vertex: number): PartRange | null {
+  return ranges.find((r) => vertex >= r.start && vertex < r.start + r.count) ?? null;
 }

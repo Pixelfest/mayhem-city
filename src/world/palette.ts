@@ -49,6 +49,11 @@ export const PALETTE = {
     /** Lights when they are on: brake lights and blinking indicators. */
     brakeOn: 0xff3b2a,
     indicatorOn: 0xffa21c,
+    /** Damage: a bullet hole, a broken window (black for now), the smoke of a hurt engine and of a fire. */
+    hole: 0x0e0e0f,
+    brokenGlass: 0x0a0b0c,
+    smoke: 0x5a5856,
+    soot: 0x262422,
   },
   weapon: { olive: 0x4d5636, wood: 0x7a4a28, black: 0x1d1f22, steel: 0x33363b, bluing: 0x26282c, orange: 0x8a4a22 },
   /** Fire from the white-hot middle outwards, and what it leaves behind. */

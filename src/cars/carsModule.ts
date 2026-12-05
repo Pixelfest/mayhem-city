@@ -16,7 +16,11 @@ import type { PlayerModule } from '../player/player';
 import type { RoadsModule } from '../world/roads/roadsModule';
 import { ROAD_SETTINGS } from '../world/roads/settings';
 import { buildLanes, nearestLane, type LaneGraph } from './lanes';
-import { buildCar, carGeometries, type CarModel, type LightBox } from './model';
+import type { DetailSettings } from '../core/detail';
+import type { BlastForce } from '../people/casualties';
+import { canBeWounded, type Gun } from '../people/damage';
+import type { Impact } from '../weapon/gun';
+import { buildCar, carGeometries, partAt, type CarModel, type LightBox, type PartRange } from './model';
 import { CAR_SETTINGS, type CarSettings } from './settings';
 import { Traffic, type Driver } from './traffic';
 
@@ -35,7 +39,53 @@ export interface Car {
   /** Its collider: fixed when parked, a kinematic body's when driving. */
   collider: number;
   body: RAPIER.RigidBody | null;
+  damage: CarDamage;
 }
+
+/** What has happened to a car. */
+export interface CarDamage {
+  health: number;
+  /** Bullets that struck it. */
+  hits: number;
+  /** Its broken glass panes (model.ts `PartRange.pane`). */
+  broken: Set<number>;
+  /** On fire: seconds until it blows up; null when not burning. */
+  burning: number | null;
+  /** Blown to pieces: gone from the street. */
+  wrecked: boolean;
+  /** Its own meshes, once it is damaged (see `Own`). */
+  own: Own | null;
+  /** Smoke and flames owed (fractions of a puff carried over to the next step). */
+  owed: { smoke: number; flames: number; soot: number };
+}
+
+/**
+ * A damaged car leaves the batch for meshes of its own: a copy of its body (paint in the vertex
+ * colours) whose broken windows turn black, four wheels, and its bullet holes, which then move with it.
+ */
+interface Own {
+  group: THREE.Group;
+  body: THREE.Mesh;
+  wheels: THREE.Mesh[];
+}
+
+/** What each style's body is made of: its geometry (for the batch and for copies), its parts, and a picker for bullets. */
+interface Shape {
+  body: THREE.BufferGeometry;
+  wheel: THREE.BufferGeometry;
+  ranges: PartRange[];
+  /** Body and wheels in one geometry, drawn nowhere: bullets are cast against it. Vertices past `body` are wheels. */
+  picker: THREE.Mesh;
+}
+
+/** What else the cars need from the game: smoke and flames (the blast module's) and an explosion. */
+export interface CarEffects {
+  smoke(at: THREE.Vector3, velocity: THREE.Vector3, size: number, life: number, color: number): void;
+  flame(at: THREE.Vector3, velocity: THREE.Vector3, size: number, life: number, color: number): void;
+  explode(at: THREE.Vector3): void;
+}
+
+const UP = new THREE.Vector3(0, 1, 0);
 
 /** Where a car is in the batch: its body and its four wheels (fl, fr, rl, rr). */
 interface Drawn {
@@ -80,7 +130,7 @@ function pick<K extends string>(weights: Record<K, number>, rng: Rng): K {
  * nearest free bay; plus any the city file places by hand. Each style is built once (model.ts)
  * and drawn as InstancedMeshes (painted parts, the rest, the wheels); brake lights and indicators
  * that are on are one more InstancedMesh for all cars. Parked cars have fixed box colliders,
- * driving ones kinematic boxes that follow them. Damage comes later.
+ * driving ones kinematic boxes that follow them. Damage: holes, broken glass, fire, blowing up and running people over (docs/cars.md#damage).
  */
 export class CarsModule implements GameModule {
   readonly id = 'cars';
@@ -102,6 +152,24 @@ export class CarsModule implements GameModule {
   private world!: World;
   private ground = 0;
   private readonly people: { x: number; z: number }[] = [];
+  private drawnOf = new Map<Car, Drawn>();
+  private readonly shapes = new Map<CarStyle, Shape>();
+  /** Bullet holes on cars, oldest first, at most `maxMarks`. */
+  private readonly marks: { car: Car; mesh: THREE.Mesh }[] = [];
+  private maxMarks = 60;
+  private markGeometry!: THREE.BufferGeometry;
+  private markMaterial!: THREE.MeshBasicMaterial;
+  /** The material of damaged cars' own meshes (paint in the vertex colours). */
+  private readonly ownMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.6, metalness: 0.1 });
+  private readonly pickMaterial = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
+  private damageRng!: Rng;
+  private buildings: BuildingsModule | null = null;
+  /** Smoke, flames and explosions: set by the game (the blast module comes after the cars). */
+  effects: CarEffects | null = null;
+  /** People run over, cars blown up, pieces thrown. */
+  ranOver = 0;
+  blownUp = 0;
+  pieces = 0;
 
   constructor(
     private readonly crowd: PeopleModule | null = null,
@@ -111,6 +179,11 @@ export class CarsModule implements GameModule {
   init(world: World): void {
     this.world = world;
     this.settings = mergeSettings(CAR_SETTINGS, world.city.settings?.cars, 'settings.cars');
+    this.damageRng = world.rng.fork('car-damage');
+    this.buildings = world.modules.find((m): m is BuildingsModule => m.id === 'buildings') ?? null;
+    const dmg = this.settings.damage;
+    this.markGeometry = new THREE.CircleGeometry(dmg.holeSize, 7).rotateX(-Math.PI / 2);
+    this.markMaterial = new THREE.MeshBasicMaterial({ color: dmg.colours.hole });
     this.group.name = 'cars';
     world.scene.add(this.group);
     const town = world.modules.find((m): m is RoadsModule => m.id === 'roads')?.town ?? null;
@@ -281,7 +354,7 @@ export class CarsModule implements GameModule {
     const h = (d.height - d.clearance) / 2;
     const q = new THREE.Quaternion().setFromAxisAngle(THREE.Object3D.DEFAULT_UP, facingToYaw(facing));
     const collider = this.world.physics.createCollider(RAPIER.ColliderDesc.cuboid(m.width / 2, h, m.length / 2).setTranslation(x, y + d.clearance + h, z).setRotation(q), body);
-    const car: Car = { id, style, paint, colour, x, y, z, facing, driver: null, collider: collider.handle, body: null };
+    const car: Car = { id, style, paint, colour, x, y, z, facing, driver: null, collider: collider.handle, body: null, damage: this.freshDamage() };
     this.cars.push(car);
     this.byCollider.set(collider.handle, car);
   }
@@ -292,10 +365,14 @@ export class CarsModule implements GameModule {
     const h = (d.height - d.clearance) / 2;
     const body = this.world.physics.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(driver.x, d.clearance + h, driver.z));
     const collider = this.world.physics.createCollider(RAPIER.ColliderDesc.cuboid(m.width / 2, h, m.length / 2), body);
-    const car: Car = { id, style, paint, colour, x: driver.x, y: 0, z: driver.z, facing: 0, driver, collider: collider.handle, body };
+    const car: Car = { id, style, paint, colour, x: driver.x, y: 0, z: driver.z, facing: 0, driver, collider: collider.handle, body, damage: this.freshDamage() };
     this.cars.push(car);
     this.byCollider.set(collider.handle, car);
     this.follow(car, true);
+  }
+
+  private freshDamage(): CarDamage {
+    return { health: this.settings.damage.health, hits: 0, broken: new Set(), burning: null, wrecked: false, own: null, owed: { smoke: 0, flames: 0, soot: 0 } };
   }
 
   private fixedBodyRef: RAPIER.RigidBody | null = null;
@@ -329,25 +406,410 @@ export class CarsModule implements GameModule {
     return c === undefined || !this.traffic || this.traffic.mayCross(c);
   }
 
-  /** A blast: cars close by stop and stand still for a while. */
+  /**
+   * A blast: cars close by stop and stand still for a while. Those it reaches are hurt (the closer,
+   * the harder), lose their windows, and their drivers flee after a moment; the closest blow up.
+   */
   blast(at: THREE.Vector3): void {
     this.traffic?.blast(at.x, at.z);
+    const b = this.settings.damage.blast;
+    for (const car of this.cars) {
+      const dm = car.damage;
+      if (dm.wrecked) continue;
+      const d = this.distanceToCar(car, at);
+      if (d > b.reach) continue;
+      if (d < b.glass) for (const r of this.shape(car.style).ranges) if (r.pane >= 0) this.breakPane(car, r.pane);
+      if (d < b.wreck) {
+        dm.health = 0;
+        // Shorter than a fire: the next car in a row goes off soon after.
+        const fuse = this.damageRng.range(...b.fuse);
+        dm.burning = dm.burning === null ? fuse : Math.min(dm.burning, fuse);
+        this.stall(car);
+        continue;
+      }
+      this.hurt(car, b.power * (1 - d / b.reach));
+      if (car.driver && dm.burning === null && this.traffic) {
+        car.driver.stun = Math.min(car.driver.stun, this.settings.traffic.shock);
+        this.traffic.panic(car.driver);
+      }
+    }
   }
 
-  /** What a bullet hit, when it was a car. */
-  resolve(collider: number): { target: string } | null {
+  /** From a point to the nearest part of a car's box (0 inside). */
+  private distanceToCar(car: Car, at: THREE.Vector3): number {
+    const m = this.model(car.style);
+    const design = this.settings.models[car.style];
+    const local = at.clone().applyMatrix4(this.matrixOf(car, new THREE.Matrix4()).invert());
+    const dx = Math.max(0, Math.abs(local.x) - m.width / 2);
+    const dz = Math.max(0, Math.abs(local.z) - m.length / 2);
+    const dy = Math.max(0, -local.y, local.y - design.height);
+    return Math.hypot(dx, dy, dz);
+  }
+
+  /**
+   * What a bullet hit, when it was a car. The collider is a box, so the shot is followed on into
+   * the car's real shape: glass breaks, the body takes a hole (that moves with the car) and
+   * damage, and the driver flees. Through the empty corner of the box it hits nothing.
+   */
+  resolve(collider: number, point: THREE.Vector3, direction: THREE.Vector3, gun: Gun): Impact | null {
     const car = this.byCollider.get(collider);
-    return car ? { target: car.id } : null;
+    if (!car) return null;
+    if (car.damage.wrecked) return { target: car.id, nothing: true };
+    const hit = this.pick(car, point, direction);
+    if (car.driver && car.damage.burning === null) this.traffic?.panic(car.driver);
+    if (!hit) return { target: car.id, part: 'none', nothing: true };
+    const { range, at, normal } = hit;
+    if (!range) return { target: car.id, part: 'wheel', point: at, normal, ownMark: true };
+    if (range.pane >= 0) {
+      this.breakPane(car, range.pane);
+      return { target: car.id, part: 'glass', pane: range.pane, point: at, normal };
+    }
+    car.damage.hits++;
+    this.mark(car, at, normal);
+    this.hurt(car, this.settings.damage.bullet[gun]);
+    return { target: car.id, part: range.name, point: at, normal, ownMark: true };
+  }
+
+  /**
+   * A spot to aim at on the side of a car that faces `from`, as it stands now: the middle of a
+   * front door, or of its front side window. For tests.
+   */
+  spotOn(id: string, part: 'door' | 'window', from: THREE.Vector3): THREE.Vector3 {
+    const car = this.cars.find((c) => c.id === id);
+    if (!car) throw new Error(`no car "${id}"`);
+    const d = this.settings.models[car.style];
+    const model = this.model(car.style);
+    const m = this.matrixOf(car, new THREE.Matrix4());
+    const local = from.clone().applyMatrix4(m.clone().invert());
+    const side = local.x >= 0 ? 1 : -1;
+    // Build frame x (from the front bumper) to the model's z (front at -z).
+    const front = d.pillars.length ? (d.roofFront + d.pillars[0][0]) / 2 : (d.roofFront + d.glassTo) / 2;
+    const y = part === 'door' ? (d.clearance + d.belt) / 2 : (d.belt + (d.glassTop ?? d.height)) / 2;
+    // Above the belt the side leans in (tumblehome).
+    const lean = part === 'door' ? 0 : (d.tumblehome * (y - d.belt)) / (d.height - d.belt);
+    return new THREE.Vector3(side * (model.width / 2 - lean), y, front - model.length / 2).applyMatrix4(m);
+  }
+
+  /** How many bullet holes may stay (from the detail level). */
+  applyDetail(detail: DetailSettings): void {
+    this.maxMarks = detail.maxMarks;
+    this.trimMarks();
   }
 
   update(dt: number): void {
+    this.burnAndSmoke(dt);
     if (!this.traffic || !this.traffic.drivers.length) return;
     this.people.length = 0;
     for (const p of this.crowd?.people ?? []) if (!p.away && !p.gone) this.people.push({ x: p.mesh.position.x, z: p.mesh.position.z });
     if (this.player) this.people.push({ x: this.player.position.x, z: this.player.position.z });
     this.traffic.step(dt, this.people);
-    for (const car of this.cars) if (car.driver) this.follow(car);
+    for (const car of this.cars) if (car.driver && !car.damage.wrecked) this.follow(car);
+    this.runOver();
     this.sync();
+  }
+
+  // ---- Damage ----
+
+  /** A style's body geometry, its parts and its picker, made on first use. */
+  private shape(style: CarStyle): Shape {
+    let shape = this.shapes.get(style);
+    if (shape) return shape;
+    const model = this.model(style);
+    const { body, wheel, ranges } = carGeometries(model);
+    // The picker: the body and the four wheels where they stand, positions only.
+    const parts = [body, ...model.wheels.map((w) => wheel.clone().translate(w.x, w.y, w.z))];
+    const count = parts.reduce((n, g) => n + g.attributes.position.count, 0);
+    const position = new Float32Array(count * 3);
+    let at = 0;
+    for (const g of parts) {
+      position.set(g.attributes.position.array as Float32Array, at);
+      at += g.attributes.position.array.length;
+    }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.BufferAttribute(position, 3));
+    geometry.computeBoundingSphere();
+    const picker = new THREE.Mesh(geometry, this.pickMaterial);
+    picker.matrixAutoUpdate = false;
+    shape = { body, wheel, ranges, picker };
+    this.shapes.set(style, shape);
+    return shape;
+  }
+
+  /** The car as it is drawn now: where it stands and which way it faces. */
+  private matrixOf(car: Car, out: THREE.Matrix4): THREE.Matrix4 {
+    const q = new THREE.Quaternion().setFromAxisAngle(UP, facingToYaw(car.facing));
+    return out.compose(new THREE.Vector3(car.x, car.driver ? ROAD_SETTINGS.asphaltY : car.y, car.z), q, new THREE.Vector3(1, 1, 1));
+  }
+
+  private readonly raycaster = new THREE.Raycaster();
+
+  /** Where a shot that met the car's box strikes its real shape: the part (null: a wheel), the point and the surface's way out. */
+  private pick(car: Car, point: THREE.Vector3, direction: THREE.Vector3): { range: PartRange | null; at: THREE.Vector3; normal: THREE.Vector3 } | null {
+    const shape = this.shape(car.style);
+    const m = this.matrixOf(car, new THREE.Matrix4());
+    shape.picker.matrixWorld.copy(m);
+    // From a little before the box (mirrors stick out of it) through the whole car.
+    const back = this.settings.mirror.reach + 0.1;
+    const model = this.model(car.style);
+    this.raycaster.set(point.clone().addScaledVector(direction, -back), direction);
+    this.raycaster.far = back + Math.hypot(model.length, model.width, model.height);
+    const hits = this.raycaster.intersectObject(shape.picker, false);
+    const first = hits[0];
+    if (!first || !first.face) return null;
+    const vertex = first.face.a;
+    const range = vertex < shape.body.attributes.position.count ? partAt(shape.ranges, vertex) : null;
+    const q = new THREE.Quaternion().setFromAxisAngle(UP, facingToYaw(car.facing));
+    const normal = first.face.normal.clone().applyQuaternion(q);
+    if (normal.dot(direction) > 0) normal.negate();
+    return { range, at: first.point.clone(), normal };
+  }
+
+  /** The car's own meshes (out of the batch), made on its first damage. */
+  private own(car: Car): Own {
+    const dm = car.damage;
+    if (dm.own) return dm.own;
+    const shape = this.shape(car.style);
+    // Its own copy of the body, the paint put into the colours where the mask says so.
+    const geo = shape.body.clone();
+    const colour = geo.attributes.color as THREE.BufferAttribute;
+    const mask = geo.attributes.paintMask as THREE.BufferAttribute;
+    const paint = new THREE.Color(car.colour);
+    for (let i = 0; i < colour.count; i++)
+      if (mask.getX(i) > 0.5) colour.setXYZ(i, colour.getX(i) * paint.r, colour.getY(i) * paint.g, colour.getZ(i) * paint.b);
+    geo.deleteAttribute('paintMask');
+    const group = new THREE.Group();
+    group.name = `car-${car.id}`;
+    group.matrixAutoUpdate = false;
+    const body = new THREE.Mesh(geo, this.ownMaterial);
+    const wheels = [0, 1, 2, 3].map(() => {
+      const w = new THREE.Mesh(shape.wheel, this.ownMaterial);
+      w.matrixAutoUpdate = false;
+      return w;
+    });
+    for (const mesh of [body, ...wheels]) {
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+    }
+    group.add(body, ...wheels);
+    this.group.add(group);
+    dm.own = { group, body, wheels };
+    const drawn = this.drawnOf.get(car);
+    if (drawn && this.batch) for (const id of [drawn.body, ...drawn.wheels]) this.batch.setVisibleAt(id, false);
+    this.place(car);
+    return dm.own;
+  }
+
+  /** Puts one car (in the batch, or its own meshes) where it is now. */
+  private place(car: Car): void {
+    const drawn = this.drawnOf.get(car);
+    if (drawn) this.syncOne(drawn, false, null);
+  }
+
+  /** A pane breaks: black for now. */
+  private breakPane(car: Car, pane: number): void {
+    const dm = car.damage;
+    if (dm.broken.has(pane) || dm.wrecked) return;
+    dm.broken.add(pane);
+    const range = this.shape(car.style).ranges.find((r) => r.pane === pane);
+    if (!range) return;
+    const colour = this.own(car).body.geometry.attributes.color as THREE.BufferAttribute;
+    const black = new THREE.Color(this.settings.damage.colours.brokenGlass);
+    for (let i = range.start; i < range.start + range.count; i++) colour.setXYZ(i, black.r, black.g, black.b);
+    colour.needsUpdate = true;
+  }
+
+  /** A bullet hole where it struck, on the car's own meshes, so it goes where the car goes. */
+  private mark(car: Car, at: THREE.Vector3, normal: THREE.Vector3): void {
+    const own = this.own(car);
+    const inverse = this.matrixOf(car, new THREE.Matrix4()).invert();
+    const q = new THREE.Quaternion().setFromAxisAngle(UP, -facingToYaw(car.facing));
+    const n = normal.clone().applyQuaternion(q);
+    const mesh = new THREE.Mesh(this.markGeometry, this.markMaterial);
+    mesh.name = 'hole';
+    mesh.quaternion.setFromUnitVectors(UP, n);
+    // Just proud of the paint, so it is not lost in it.
+    mesh.position.copy(at).applyMatrix4(inverse).addScaledVector(n, 0.006);
+    own.group.add(mesh);
+    this.marks.push({ car, mesh });
+    this.trimMarks();
+  }
+
+  private trimMarks(): void {
+    while (this.marks.length > this.maxMarks) this.marks.shift()!.mesh.removeFromParent();
+  }
+
+  /** Takes health; at none it catches fire. */
+  private hurt(car: Car, amount: number): void {
+    const dm = car.damage;
+    if (dm.wrecked) return;
+    dm.health = Math.max(0, dm.health - amount);
+    if (dm.health > 0 || dm.burning !== null) return;
+    dm.burning = this.damageRng.range(...this.settings.damage.burn.time);
+    this.stall(car);
+  }
+
+  /** It burns: the driver stops where they are and goes nowhere any more. */
+  private stall(car: Car): void {
+    const d = car.driver;
+    if (!d) return;
+    d.flee = 0;
+    d.stun = Infinity;
+  }
+
+  /** Damaged engines smoke; burning cars burn and, when their time is up, blow up. */
+  private burnAndSmoke(dt: number): void {
+    const s = this.settings.damage;
+    const fx = this.effects;
+    const r = this.damageRng;
+    const owe = (dm: CarDamage, key: keyof CarDamage['owed'], rate: number) => {
+      dm.owed[key] += rate * dt;
+      const n = Math.floor(dm.owed[key]);
+      dm.owed[key] -= n;
+      return n;
+    };
+    for (const car of this.cars) {
+      const dm = car.damage;
+      if (dm.wrecked || (dm.burning === null && dm.health >= s.smokeBelow)) continue;
+      const m = this.matrixOf(car, new THREE.Matrix4());
+      const model = this.model(car.style);
+      const design = this.settings.models[car.style];
+      // The bonnet: just behind the front, at the nose's height.
+      const bonnet = new THREE.Vector3(0, design.noseHeight, -model.length / 2 + design.frontOverhang * s.bonnet).applyMatrix4(m);
+      const middle = new THREE.Vector3(0, design.height * s.middle, 0).applyMatrix4(m);
+      if (dm.burning === null) {
+        const { spread, drift } = s.smoke;
+        for (let i = owe(dm, 'smoke', s.smoke.rate * (1 - dm.health / s.smokeBelow)); i > 0; i--)
+          fx?.smoke(bonnet.clone().add(new THREE.Vector3(r.range(-spread, spread), 0, r.range(-spread, spread))), new THREE.Vector3(r.range(-drift, drift), r.range(...s.smoke.rise), r.range(-drift, drift)), r.range(...s.smoke.size), r.range(...s.smoke.life), s.smoke.color);
+        continue;
+      }
+      const b = s.burn;
+      // Anywhere over the car (spread along the world's axes: near enough, seen through the smoke).
+      const x = (model.width / 2) * b.across;
+      const z = (model.length / 2) * b.along;
+      const inside = (from: THREE.Vector3) => from.clone().add(new THREE.Vector3(r.range(-x, x), r.range(0, b.above), r.range(-z, z)));
+      const sideways = () => r.range(-b.drift, b.drift);
+      for (let i = owe(dm, 'flames', b.flames); i > 0; i--)
+        fx?.flame(inside(r.chance(0.5) ? bonnet : middle), new THREE.Vector3(sideways(), r.range(...b.flameRise), sideways()), r.range(...b.flameSize), r.range(...b.flameLife), r.pick(b.flameColors));
+      for (let i = owe(dm, 'soot', b.smoke); i > 0; i--)
+        fx?.smoke(inside(middle).setY(middle.y + b.above), new THREE.Vector3(sideways(), r.range(...b.smokeRise), sideways()), r.range(...b.smokeSize), r.range(...b.smokeLife), b.smokeColor);
+      dm.burning -= dt;
+      if (dm.burning <= 0) this.blowUp(car);
+    }
+  }
+
+  /** It blows up: an explosion where it stood, its body and wheels thrown about in pieces, and it is gone. */
+  private blowUp(car: Car): void {
+    const dm = car.damage;
+    const s = this.settings.damage.pieces;
+    const r = this.damageRng;
+    const m = this.matrixOf(car, new THREE.Matrix4());
+    const model = this.model(car.style);
+    const design = this.settings.models[car.style];
+    const shape = this.shape(car.style);
+    const own = this.own(car);
+    const centre = new THREE.Vector3(0, design.height / 2, 0).applyMatrix4(m);
+    dm.wrecked = true;
+    dm.burning = null;
+    this.blownUp++;
+
+    // Off the street: collider, body, driver, meshes and holes.
+    this.byCollider.delete(car.collider);
+    const collider = this.world.physics.getCollider(car.collider);
+    if (collider) this.world.physics.removeCollider(collider, false);
+    if (car.body) this.world.physics.removeRigidBody(car.body);
+    car.body = null;
+    if (car.driver) this.traffic?.remove(car.driver);
+    own.group.removeFromParent();
+    for (let i = this.marks.length - 1; i >= 0; i--) if (this.marks[i].car === car) this.marks.splice(i, 1);
+
+    // The body in pieces: its triangles sorted into boxes by where they are; no glass.
+    const geo = own.body.geometry;
+    const pos = geo.attributes.position as THREE.BufferAttribute;
+    const col = geo.attributes.color as THREE.BufferAttribute;
+    const glass = shape.ranges.filter((x) => x.pane >= 0);
+    const cells = s.along * s.across * s.high;
+    const lists: { pos: number[]; col: number[] }[] = Array.from({ length: cells }, () => ({ pos: [], col: [] }));
+    const a = new THREE.Vector3();
+    const c = new THREE.Vector3();
+    const cell = (v: number, size: number, n: number) => Math.min(n - 1, Math.max(0, Math.floor((v / size + 0.5) * n)));
+    for (let t = 0; t < pos.count; t += 3) {
+      if (glass.some((g) => t >= g.start && t < g.start + g.count)) continue;
+      c.set(0, 0, 0);
+      for (let k = 0; k < 3; k++) c.add(a.fromBufferAttribute(pos, t + k));
+      c.divideScalar(3);
+      const index = (cell(c.z, model.length, s.along) * s.across + cell(c.x, model.width, s.across)) * s.high + cell(c.y - design.height / 2, design.height, s.high);
+      for (let k = 0; k < 3; k++) {
+        a.fromBufferAttribute(pos, t + k).applyMatrix4(m);
+        lists[index].pos.push(a.x, a.y, a.z);
+        lists[index].col.push(col.getX(t + k) * s.char, col.getY(t + k) * s.char, col.getZ(t + k) * s.char);
+      }
+    }
+    const wheel = shape.wheel.attributes.position as THREE.BufferAttribute;
+    const wheelColour = shape.wheel.attributes.color as THREE.BufferAttribute;
+    for (const at of model.wheels) {
+      const list = { pos: [] as number[], col: [] as number[] };
+      for (let i = 0; i < wheel.count; i++) {
+        a.fromBufferAttribute(wheel, i).add(at).applyMatrix4(m);
+        list.pos.push(a.x, a.y, a.z);
+        list.col.push(wheelColour.getX(i) * s.char, wheelColour.getY(i) * s.char, wheelColour.getZ(i) * s.char);
+      }
+      lists.push(list);
+    }
+    for (const list of lists) {
+      if (!list.pos.length) continue;
+      const box = new THREE.Box3().setFromArray(list.pos);
+      const middle = box.getCenter(new THREE.Vector3());
+      const away = middle.clone().sub(centre).setY(0);
+      if (away.lengthSq() < 1e-4) away.set(r.range(-1, 1), 0, r.range(-1, 1));
+      const velocity = away.normalize().multiplyScalar(r.range(...s.speed));
+      velocity.y = r.range(...s.lift);
+      const spin = new THREE.Vector3(r.range(-s.spin, s.spin), r.range(-s.spin, s.spin), r.range(-s.spin, s.spin));
+      this.buildings?.throwPiece(new Float32Array(list.pos), new Float32Array(list.col), false, velocity, spin);
+      this.pieces++;
+    }
+    this.effects?.explode(centre);
+  }
+
+  /** Fleeing cars do not stop for people: those in the way are knocked down, or killed when it is fast. */
+  private runOver(): void {
+    const crowd = this.crowd;
+    if (!crowd || !this.traffic) return;
+    const s = this.settings.damage.runOver;
+    for (const car of this.cars) {
+      const d = car.driver;
+      if (!d || d.gone || !this.traffic.fleeing(d) || d.v < s.from) continue;
+      const m = this.model(car.style);
+      const halfL = m.length / 2 + s.margin;
+      const halfW = m.width / 2 + s.margin;
+      const [hx, hz] = d.heading;
+      for (const person of crowd.people) {
+        if (person.away || person.gone) continue;
+        const { position } = person.mesh;
+        const rx = position.x - d.x;
+        const rz = position.z - d.z;
+        if (Math.abs(rx * hx + rz * hz) > halfL || Math.abs(rx * -hz + rz * hx) > halfW) continue;
+        const casualty = crowd.casualties.all.get(person);
+        const action = casualty?.action;
+        if (action === 'dead' || action === 'die' || action === 'fall' || action === 'crawl') continue;
+        // Behind them, on the car's way: they are thrown along it.
+        const from = new THREE.Vector3(position.x - hx, position.y, position.z - hz);
+        const force: BlastForce = {
+          knockdownDie: d.v >= s.kill ? 1 : s.slowDie,
+          dismemberLimbs: [0, 0],
+          throw: s.throw,
+          limbSpeed: s.limbSpeed,
+          calm: s.calm,
+          stopping: s.stopping,
+          blood: { blast: s.blood, rubble: s.blood },
+        };
+        if (!canBeWounded(person.kind)) {
+          crowd.casualties.panic(person, from, Math.atan2(-rx, -rz), force);
+          continue;
+        }
+        crowd.blast(person, 'knockdown', from, force);
+        this.ranOver++;
+      }
+    }
   }
 
   // ---- Drawing ----
@@ -355,7 +817,7 @@ export class CarsModule implements GameModule {
   private draw(): void {
     if (this.cars.length) {
       const used = CAR_STYLES.filter((style) => this.cars.some((c) => c.style === style));
-      const geos = new Map(used.map((style) => [style, carGeometries(this.model(style))]));
+      const geos = new Map(used.map((style) => [style, this.shape(style)]));
       let vertices = 0;
       for (const g of geos.values()) vertices += g.body.attributes.position.count + g.wheel.attributes.position.count;
       const batch = (this.batch = new THREE.BatchedMesh(this.cars.length * 5, vertices, 0, paintMaterial()));
@@ -378,10 +840,7 @@ export class CarsModule implements GameModule {
         });
         return { car, model: this.model(car.style), body, wheels };
       });
-      for (const g of geos.values()) {
-        g.body.dispose();
-        g.wheel.dispose();
-      }
+      this.drawnOf = new Map(this.drawn.map((x) => [x.car, x]));
       this.group.add(batch);
     }
     const drivers = this.cars.filter((c) => c.driver).length;
@@ -405,42 +864,52 @@ export class CarsModule implements GameModule {
 
   /** Puts every car, its wheels and the lights that are on where they are now. */
   private sync(all = false): void {
-    const { m, w, q, e, v, one } = this;
-    const batch = this.batch;
-    if (!batch) return;
-    let lit = 0;
+    if (!this.batch) return;
     const blinkOn = this.traffic ? Math.floor(this.traffic.time * this.settings.traffic.blink * 2) % 2 === 0 : false;
-    for (const { car: c, model, body, wheels } of this.drawn) {
-      const d = c.driver;
-      if (!d && !all) continue;
-      q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, facingToYaw(c.facing));
-      m.compose(v.set(c.x, d ? ROAD_SETTINGS.asphaltY : c.y, c.z), q, one);
-      batch.setMatrixAt(body, m);
-      const roll = d ? -d.rolled / this.settings.models[c.style].tyreRadius : 0;
-      model.wheels.forEach((at, k) => {
-        const front = k < 2;
-        const left = k % 2 === 0;
-        // Left wheels are turned round (hub outwards); their roll then turns the other way.
-        e.set(left ? -roll : roll, (front && d ? -d.steer : 0) + (left ? Math.PI : 0), 0, 'YXZ');
-        w.compose(at, q.setFromEuler(e), one);
-        batch.setMatrixAt(wheels[k], w.premultiply(m));
-      });
-      if (!d || !this.signals) continue;
-      const boxes: LightBox[] = [];
-      if (d.braking) boxes.push(...model.signals.brake);
-      if (d.signal !== 0 && blinkOn) boxes.push(...(d.signal < 0 ? model.signals.left : model.signals.right));
-      for (const b of boxes) {
-        w.compose(b.centre, q.identity(), b.size);
-        this.signals.setMatrixAt(lit, w.premultiply(m));
-        this.signals.setColorAt(lit, this.colour.setHex(model.signals.brake.includes(b) ? this.settings.colours.brakeOn : this.settings.colours.indicatorOn));
-        lit++;
-      }
-    }
+    const lights = { lit: 0 };
+    for (const drawn of this.drawn) if (drawn.car.driver || all) this.syncOne(drawn, blinkOn, lights);
     if (this.signals) {
-      this.signals.count = lit;
+      this.signals.count = lights.lit;
       this.signals.instanceMatrix.needsUpdate = true;
       if (this.signals.instanceColor) this.signals.instanceColor.needsUpdate = true;
       this.signals.computeBoundingSphere();
+    }
+  }
+
+  /** One car: its body and wheels (in the batch, or its own meshes) and its lights that are on. */
+  private syncOne({ car: c, model, body, wheels }: Drawn, blinkOn: boolean, lights: { lit: number } | null): void {
+    const { m, w, q, e, v, one } = this;
+    const batch = this.batch!;
+    const d = c.driver;
+    const own = c.damage.own;
+    if (c.damage.wrecked) return;
+    q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, facingToYaw(c.facing));
+    m.compose(v.set(c.x, d ? ROAD_SETTINGS.asphaltY : c.y, c.z), q, one);
+    if (own) {
+      own.group.matrix.copy(m);
+      own.group.matrixWorldNeedsUpdate = true;
+    } else batch.setMatrixAt(body, m);
+    const roll = d ? -d.rolled / this.settings.models[c.style].tyreRadius : 0;
+    model.wheels.forEach((at, k) => {
+      const front = k < 2;
+      const left = k % 2 === 0;
+      // Left wheels are turned round (hub outwards); their roll then turns the other way.
+      e.set(left ? -roll : roll, (front && d ? -d.steer : 0) + (left ? Math.PI : 0), 0, 'YXZ');
+      w.compose(at, q.setFromEuler(e), one);
+      if (own) own.wheels[k].matrix.copy(w);
+      else batch.setMatrixAt(wheels[k], w.premultiply(m));
+    });
+    if (!d || !this.signals || !lights || d.gone) return;
+    q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, facingToYaw(c.facing));
+    const boxes: LightBox[] = [];
+    if (d.braking) boxes.push(...model.signals.brake);
+    if (d.signal !== 0 && blinkOn) boxes.push(...(d.signal < 0 ? model.signals.left : model.signals.right));
+    for (const b of boxes) {
+      if (lights.lit >= this.signals.instanceMatrix.count) break;
+      w.compose(b.centre, q.identity(), b.size);
+      this.signals.setMatrixAt(lights.lit, w.premultiply(m));
+      this.signals.setColorAt(lights.lit, this.colour.setHex(model.signals.brake.includes(b) ? this.settings.colours.brakeOn : this.settings.colours.indicatorOn));
+      lights.lit++;
     }
   }
 
@@ -457,8 +926,17 @@ export class CarsModule implements GameModule {
         z: round(c.z, 3),
         facing: round(c.facing, 1),
         driving: !!d,
-        speed: d ? round(d.v, 3) : 0,
-        state: d ? d.state : ('parked' as const),
+        speed: d && !d.gone ? round(d.v, 3) : 0,
+        state: c.damage.wrecked ? ('wrecked' as const) : c.damage.burning !== null ? ('burning' as const) : d ? d.state : ('parked' as const),
+        health: round(c.damage.health, 1),
+        hits: c.damage.hits,
+        broken: c.damage.broken.size,
+        panes: this.shape(c.style).ranges.filter((r) => r.pane >= 0).length,
+        /** Its bullet holes where they are now, in the world. */
+        holes: this.marks.filter((x) => x.car === c).map(({ mesh }) => {
+          const p = mesh.getWorldPosition(new THREE.Vector3());
+          return { x: round(p.x, 3), y: round(p.y, 3), z: round(p.z, 3) };
+        }),
         cause: d ? d.cause : null,
         signal: d ? d.signal : 0,
         braking: d ? d.braking : false,
@@ -478,6 +956,13 @@ export class CarsModule implements GameModule {
       unplaced: this.unplaced,
       moving: list.filter((c) => c.driving && c.speed > 0.1).length,
       waiting: list.filter((c) => c.state === 'yield').length,
+      fleeing: list.filter((c) => c.state === 'flee').length,
+      damaged: this.cars.filter((c) => c.damage.own).length,
+      burning: list.filter((c) => c.state === 'burning').length,
+      wrecked: this.blownUp,
+      pieces: this.pieces,
+      ranOver: this.ranOver,
+      holes: this.marks.length,
       classes: count((c) => carClass(c.style)),
       paints: count((c) => c.paint),
       cars: this.cars.map((c) => ({ id: c.id, style: c.style, class: carClass(c.style), x: round(c.x, 3), z: round(c.z, 3), facing: round(c.facing, 1), length: round(m(c).length, 3), width: m(c).width, height: m(c).height })),

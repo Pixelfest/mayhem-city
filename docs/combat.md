@@ -48,9 +48,11 @@ works the charging handle after an empty one) only draw.
   click without a drag counts (dragging looks around). The capturing click does nothing.
 - `snapshot().pistol` and `snapshot().rifle` (rounds, reloading, shots, spread, bullets, hits).
   `hits` names the person (and `zone`), `ground`, `wall` (the invisible field
-  edge), or what a module's resolver says (a building's id with `part` and `pane`, `tree`).
-  Destruction of other things adds a resolver (`GunModule.resolvers`, on both guns). Marks lie flat on any
-  surface.
+  edge), or what a module's resolver says (a building's id with `part` and `pane`, `tree`, a
+  car's id with `part`). Destruction of other things adds a resolver (`GunModule.resolvers`, on
+  both guns; it is told which gun fired). A resolver may move the hit to where the bullet really
+  struck (`point`, `normal`), say it struck nothing (`nothing`), or leave the mark itself
+  (`ownMark`: a car's holes move with it, see [Cars](cars.md#damage)). Marks lie flat on any surface.
 - Tests: `mc.weapon('rifle')`, `mc.aim(facing, pitch)`, `mc.fire()` (one pull), `mc.hold()` /
   `mc.release()`, `mc.reload()`, then step. Scenario `shooting-range` has people at 5, 10, 20 and
   40 m. Rays only see bodies after the first step.

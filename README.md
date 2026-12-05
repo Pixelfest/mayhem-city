@@ -43,7 +43,8 @@ and North Brabant, ten apartment buildings and ten offices, each in its own styl
 `&seed=2` draws other versions, `&style=house-langgevel` a whole row of one style), `foliage` (the trees and bushes),
 `car-styles` (the car options: five saloons, five MPVs, four pickups, three vans),
 `town-traffic` (a small town with cars driving and parked; `&cars=`), `junction` (four cars at a
-crossroads at once), `zebra` (a car stops for you on a zebra crossing),
+crossroads at once), `zebra` (a car stops for you on a zebra crossing), `car-damage` (shoot a
+car and it flees, running down people in its lane; rocket the parked ones into pieces),
 `crowd-300`, `crowd-600`, `crowd-4000`.
 `&personStyle=` gives everyone that model fits, you included: `classic`, `jointed`, `soft`,
 `cartoon` (men), `casual`, `dress`, `sporty` (women), `hoodie`, `tunic`, `jacket` (neutral),

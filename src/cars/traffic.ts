@@ -14,7 +14,7 @@ import type { Rng } from '../core/rng';
 import { pointAt, rightOf, type LaneGraph, type Segment } from './lanes';
 import type { CarSettings } from './settings';
 
-export type DriverState = 'drive' | 'yield' | 'stopped' | 'pass' | 'stunned';
+export type DriverState = 'drive' | 'yield' | 'stopped' | 'pass' | 'stunned' | 'flee';
 
 export interface Driver {
   index: number;
@@ -39,6 +39,13 @@ export interface Driver {
   blocked: number;
   /** Seconds left standing still after a blast. */
   stun: number;
+  /**
+   * Seconds left fleeing (after any stun): up to `flee.speed`, through junctions and crossings
+   * without stopping, and through people.
+   */
+  flee: number;
+  /** Off the road for good (blown up): no longer drives, and nobody waits for it. */
+  gone: boolean;
   state: DriverState;
   /** What it brakes for: `car`, `person`, `crossing`, `junction`, `turn` (slowing for a bend) or `free`. */
   cause: string;
@@ -102,6 +109,8 @@ export class Traffic {
       wait: 0,
       blocked: 0,
       stun: 0,
+      flee: 0,
+      gone: false,
       state: 'drive',
       cause: 'free',
       signal: 0,
@@ -125,6 +134,28 @@ export class Traffic {
     for (const d of this.drivers) if (Math.hypot(d.x - x, d.z - z) < t.blastReach) d.stun = t.blastStop;
   }
 
+  /** Hit or shaken: drive away as fast as it can for `flee.time` seconds (after any stun). */
+  panic(d: Driver): void {
+    if (!d.gone) d.flee = this.s.traffic.flee.time;
+  }
+
+  /** Whether it is fleeing now (not standing stunned first). */
+  fleeing(d: Driver): boolean {
+    return d.flee > 0 && d.stun <= 0 && !d.gone;
+  }
+
+  /** Off the road for good: it lets go of any junction it holds and nobody waits for it. */
+  remove(d: Driver): void {
+    d.gone = true;
+    d.v = 0;
+    d.acc = 0;
+    d.braking = false;
+    d.signal = 0;
+    d.pass = null;
+    for (const set of this.reserved.values()) set.delete(d);
+    d.committed = null;
+  }
+
   /**
    * Whether a walker may step onto a crossing now: no car is on it, and none comes that could not
    * stop before it. A walker who may, keeps the crossing for a moment (cars wait for them).
@@ -143,8 +174,9 @@ export class Traffic {
   step(dt: number, people: readonly { x: number; z: number }[]): void {
     this.time += dt;
     this.index(people);
-    const acc = this.drivers.map((d) => this.decide(d, dt));
-    this.drivers.forEach((d, i) => this.move(d, acc[i], dt));
+    const on = this.drivers.filter((d) => !d.gone);
+    const acc = on.map((d) => this.decide(d, dt));
+    on.forEach((d, i) => this.move(d, acc[i], dt));
   }
 
   private index(people: readonly { x: number; z: number }[]): void {
@@ -157,9 +189,11 @@ export class Traffic {
     };
     for (const p of people) put({ x: p.x, z: p.z, car: null });
     for (const d of this.drivers)
-      for (const k of [-1, 0, 1]) put({ x: d.x + d.heading[0] * d.halfLength * k * 0.9, z: d.z + d.heading[1] * d.halfLength * k * 0.9, car: d });
+      if (!d.gone)
+        for (const k of [-1, 0, 1]) put({ x: d.x + d.heading[0] * d.halfLength * k * 0.9, z: d.z + d.heading[1] * d.halfLength * k * 0.9, car: d });
     this.bySeg = new Map();
     for (const d of this.drivers) {
+      if (d.gone) continue;
       const list = this.bySeg.get(d.seg);
       if (list) list.push(d);
       else this.bySeg.set(d.seg, [d]);
@@ -218,6 +252,11 @@ export class Traffic {
     const t = this.s.traffic;
     const segs = this.g.segments;
     const v = d.v;
+    const fleeing = this.fleeing(d);
+    if (fleeing) d.flee -= dt;
+    // Fleeing: flat out on a lane and straight over a junction (no caution), a bend taken `flee.turn` times as fast as usual.
+    const limit = (seg: Segment) =>
+      !fleeing ? seg.limit : seg.limit >= t.maxSpeed - 0.01 || (seg.kind === 'link' && seg.turn === 'straight') ? t.flee.speed : seg.limit * t.flee.turn;
     const look = t.lookAhead + (v * v) / (2 * t.brake) + d.halfLength;
     this.extend(d, look + 20);
     const path = [d.seg, ...d.route];
@@ -237,7 +276,7 @@ export class Traffic {
     };
 
     // How fast it may go: this segment's limit, and slow enough for what lies ahead.
-    let v0 = segs[d.seg].limit;
+    let v0 = limit(segs[d.seg]);
     if (d.pass) v0 = Math.min(v0, t.passSpeed);
     let off = -d.s;
     let reach = 0;
@@ -245,12 +284,17 @@ export class Traffic {
       const seg = segs[path[k]];
       if (k > 0) {
         const room = Math.max(0, off - d.halfLength);
-        const allowed = Math.sqrt(seg.limit * seg.limit + 2 * t.brake * room);
+        // Fleeing, it leaves braking for a bend to the last moment.
+        const allowed = Math.sqrt(limit(seg) ** 2 + 2 * (fleeing ? t.emergency : t.brake) * room);
         if (allowed < v0) v0 = allowed;
         // A junction it may not enter yet: stop at the line (and look no further).
         if (seg.kind === 'link' && seg.junction && d.committed !== seg.id) {
           const stop = off - d.halfLength - t.stopRoom;
-          if (stop <= t.decideAt + (v * v) / (2 * t.brake) && this.enter(d, seg)) {
+          // Fleeing, it goes whatever comes (the others see it hold its way and wait). It holds one
+          // junction at a time: a later one it takes once it is through this one.
+          if (fleeing && d.committed !== null) {
+            // Nothing to brake for.
+          } else if (fleeing || (stop <= t.decideAt + (v * v) / (2 * t.brake) && this.enter(d, seg))) {
             d.committed = seg.id;
             this.hold(seg.node).add(d);
           } else {
@@ -270,13 +314,13 @@ export class Traffic {
         const rec = { front, back: end + d.halfLength, v };
         if (list) list.push(rec);
         else this.approaching.set(h.crossing, [rec]);
-        if (front > -0.3 && this.isOccupied(h.crossing)) take(idm(front - 1, 0, 0.05, 0.6), 'crossing');
+        if (!fleeing && front > -0.3 && this.isOccupied(h.crossing)) take(idm(front - 1, 0, 0.05, 0.6), 'crossing');
       }
       off += seg.length;
       reach = off;
       if (off > look) break;
     }
-    const free = t.accel * (1 - (v / Math.max(v0, 0.1)) ** 4);
+    const free = (fleeing ? t.flee.accel : t.accel) * (1 - (v / Math.max(v0, 0.1)) ** 4);
 
     // Cars and people in the lane ahead.
     const end = Math.min(look, reach);
@@ -304,7 +348,7 @@ export class Traffic {
               if (gap < -d.halfLength) continue;
               take(idm(gap, Math.max(0, e.car.v * dot(e.car.heading, h)), t.gapStop, t.gapTime), 'car');
             } else {
-              if (side > d.halfWidth + 0.5) continue;
+              if (fleeing || side > d.halfWidth + 0.5) continue;
               const gap = dd + along - d.halfLength - 0.3;
               if (gap < -0.5) continue;
               personAhead = Math.min(personAhead, gap);
@@ -315,16 +359,16 @@ export class Traffic {
 
     // What it brakes for: the most pressing obstacle when that holds it back, else a bend ahead, else nothing.
     const held = best < -0.3 || free + best < 0.05;
-    d.cause = held && cause !== 'free' ? cause : v0 < segs[d.seg].limit - 0.01 && free < 0.5 ? 'turn' : 'free';
+    d.cause = held && cause !== 'free' ? cause : v0 < limit(segs[d.seg]) - 0.01 && free < 0.5 ? 'turn' : 'free';
     cause = d.cause;
     if (cause === 'person' && v < 0.2) d.blocked += dt;
     else if (cause !== 'person') d.blocked = 0;
-    if (d.blocked >= t.passAfter && !d.pass) this.tryPass(d, personAhead);
+    if (d.blocked >= t.passAfter && !d.pass && !fleeing) this.tryPass(d, personAhead);
     if (d.stun > 0) {
       d.stun -= dt;
       return -t.emergency;
     }
-    return Math.max(-t.emergency, Math.min(t.accel, free + best));
+    return Math.max(-t.emergency, Math.min(fleeing ? t.flee.accel : t.accel, free + best));
   }
 
   private hold(node: string): Set<Driver> {
@@ -434,11 +478,13 @@ export class Traffic {
     d.lateral += shift;
 
     d.wait = d.v < 0.1 ? d.wait + dt : 0;
-    d.state = d.stun > 0 ? 'stunned' : d.pass ? 'pass' : d.cause === 'junction' && d.v < 0.5 ? 'yield' : d.v < 0.1 ? 'stopped' : 'drive';
+    d.state = d.stun > 0 ? 'stunned' : this.fleeing(d) ? 'flee' : d.pass ? 'pass' : d.cause === 'junction' && d.v < 0.5 ? 'yield' : d.v < 0.1 ? 'stopped' : 'drive';
     d.braking = acc < -0.5 || d.v < 0.05;
     // Indicators: before and through a turn, and when pulling out to pass.
     d.signal = 0;
-    if (shift < 0) d.signal = -1;
+    if (this.fleeing(d)) {
+      // No time for indicators.
+    } else if (shift < 0) d.signal = -1;
     else if (shift > 0) d.signal = 1;
     else {
       let off = -d.s;

@@ -1,8 +1,8 @@
 # Cars
 
 Cars (`src/cars/`): the models, the cars of a town (parked and driving) and the traffic rules.
-Damage, parking and pulling out, driving yourself, traffic lights, priority roads, night and
-sound come later.
+Parking and pulling out, driving yourself, traffic lights, priority roads, night and sound come
+later. Damage: see [Damage](#damage) below.
 
 - **Models** (`settings.ts`, `CAR_SETTINGS.models`): one design per style in `CAR_STYLES`
   (`core/city.ts`), named by class and shape, never after a real make. Four classes, each with
@@ -26,7 +26,8 @@ sound come later.
   Separate parts stand proud of it: glass (windscreen, rear window or split van doors, side windows
   cut by the pillars), bumpers, head and rear lights, grille, plates, mirrors, roof rails, sill
   cladding, a pickup's bed walls, light bars (`lightBar`), dark wheel wells, and four 10-sided wheels with hubs. Parts are
-  named (`body`, `glass`, `wheel-fl`, …) so a wreck can later lose them. The model faces north,
+  named (`body`, `glass`, `wheel-fl`, …); `carGeometries` also says where each part, and each
+  glass pane on its own, lies in the body geometry (`PartRange`), so a shot can tell what it hit. The model faces north,
   middle at the origin, wheels on y = 0.
 - **Colour:** painted parts are white in the geometry and take the car's paint as the instance
   colour (`PALETTE.car.paint`, by name); the rest (glass, tyres, trim, lights) have their own
@@ -77,10 +78,59 @@ sound come later.
   of it, and for anyone standing in the lane; after `passAfter` s they pass slowly in the other
   lane when it is clear. A walker asks `mayCross` before stepping out: no while a car could not
   stop in time; yes, and the crossing is kept `claim` s so the car brakes.
-- **Blasts** (`blast.onExplode`): cars within `blastReach` stop hard and stand `blastStop` s.
+- **Blasts** (`blast.onExplode`): cars within `blastReach` stop hard and stand `blastStop` s
+  (those the blast hurts only `shock` s, then they flee; see below).
+- **Fleeing** (`traffic.flee`, `Traffic.panic`): a driver whose car is shot at, or hurt by a
+  blast, drives away for `flee.time` s: up to `flee.speed` (80 km/h) on a lane and straight over a
+  junction, bends `flee.turn` times as fast as usual, speeding up at `flee.accel` and braking for a
+  bend at the last moment (`emergency`). It goes into every junction (the others see it hold its
+  way and wait), and stops for no crossing and no person; only for the car ahead. No indicators.
+  Afterwards it drives by the rules again. `Traffic.remove` takes a car off the road for good (it
+  lets go of its junction; nobody waits for it).
 - Tests: `mc.cars()`, `snapshot().cars`; unit tests in `tests/unit/traffic.test.ts`.
+
+## Damage
+
+`CAR_SETTINGS.damage`, in `carsModule.ts`. Scenario `car-damage`, tests in `tests/e2e/car-damage.spec.ts`.
+
+- **Where a bullet strikes:** a car's collider is one box, bigger than the car (a shot over the
+  bonnet meets the box at roof height). `resolve` follows the shot on into the car's real shape:
+  a ray against a picker mesh per style (body and wheels, never drawn), from a little before the
+  box (mirrors stick out of it). What it meets says the part (`PartRange`); missing everything
+  (the empty corner of the box) the bullet leaves nothing. The gun takes the point and the surface's
+  way out from the answer (`Impact.point`, `normal`), for the puff.
+- **Its own meshes:** on its first damage a car leaves the batch (its instances hidden) for meshes
+  of its own: a copy of its body with the paint put into the vertex colours, and four wheels. A
+  few draw calls per damaged car; untouched cars stay in the one batch.
+- **Bullet holes** are dark discs on the car's own group, in the car's frame (`Impact.ownMark`:
+  the gun leaves none), so they move and turn with it. At most the detail level's `maxMarks`
+  (`applyDetail`), oldest first. None on glass or wheels.
+- **Glass:** a pane that is hit breaks: its triangles in the car's copy turn black (`brokenGlass`;
+  shards and a hole come later). A blast within `blast.glass` m breaks all of them.
+- **Health:** `health` (100); a bullet in the body takes `bullet.pistol` or `bullet.rifle`; a blast
+  within `blast.reach` m of the car's box up to `blast.power`, less the farther. Below `smokeBelow`
+  grey smoke comes from the bonnet, more as it gets worse. At 0 it catches fire (flames and black
+  smoke, through the blast module's particles), its driver stops, and after `burn.time` s it blows up.
+  A blast within `blast.wreck` m sets it off after only `fuse` s, so a row of cars goes up one after another.
+- **Blowing up:** an explosion at its middle (the blast module's, as a rocket's: people, buildings,
+  other cars), and the car is gone (collider, body, driver, meshes, holes). Its body breaks into
+  `pieces.along × across × high` pieces by where its triangles lie (no glass), darkened to
+  `pieces.char`, and its wheels; they are thrown out and up and land as building debris
+  (`BuildingsModule.throwPiece`), within that budget.
+- **Running people over:** only fleeing cars drive into people. Anyone inside the car's box (plus
+  `runOver.margin`) at `runOver.from` m/s or more is knocked down and thrown along its way (the
+  people module's blast knockdown); at `runOver.kill` m/s and over they die, slower `slowDie` of
+  them; those who live lose a hand, a foot or a limb, as when a blast knocks someone down.
+  Children only run.
+- Tests: `mc.shootCar(id, 'door' | 'window', gun)` aims at the side of a car facing you;
+  `mc.cars()` gives each car's `health`, `hits`, `broken` of `panes`, its holes in the world
+  (`holes`) and `state` (`flee`, `burning`, `wrecked`); `snapshot().cars` counts `fleeing`, `damaged`,
+  `burning`, `wrecked`, `pieces`, `ranOver` and `holes`.
+- Not yet: dents, doors and bonnets coming off, flat tyres, a burnt-out shell left standing,
+  parked cars' alarms, cars that do not flee hitting people.
 - A new style: its name in `CAR_STYLES`, its design in `settings.ts`, and a place in the
   `car-styles` city file.
 - Scenarios: `car-styles` (all seventeen in four rows, a man of 1.80 m at the end of each row),
   `town-traffic` (40 lots of traffic), `junction` (four cars at a crossroads at once), `zebra`
-  (a car stops for you on a zebra crossing).
+  (a car stops for you on a zebra crossing), `car-damage` (a car to shoot, people in its lane, two
+  parked cars to blow up).

@@ -179,6 +179,11 @@ export class BlastModule implements GameModule {
     this.soft.emit({ at, velocity, size, life, color, drag: 1.5 });
   }
 
+  /** A flame (a burning car): glowing, rising and shrinking away. */
+  flame(at: THREE.Vector3, velocity: THREE.Vector3, size: number, life: number, color: number): void {
+    this.glow.emit({ at, velocity, drag: 1, life, size, grow: 0.3, color });
+  }
+
   explode({ point, normal, collider }: Explosion): void {
     const s = this.settings;
     this.explosions++;

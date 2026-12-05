@@ -323,6 +323,20 @@ export const SCENARIOS: Scenario[] = [
     },
   },
   {
+    id: 'car-damage',
+    title: 'Car damage',
+    description:
+      'A red car (id car) drives up from the south towards two people standing in its lane; you stand on the sidewalk beside it, two cars parked across the street (parked, parked-2). Shoot the car: bullet holes stay on it as it moves, windows go black, and the driver flees at up to 80 km/h, running down whoever is in the way. Enough hits and it smokes, burns and blows up. A rocket (press 3) at the parked cars blows the nearest to pieces and breaks the windows of the other; close enough, that one goes up too.',
+    city: 'car-damage',
+    setup: (game) => {
+      game.ground.grid.visible = false;
+      game.rig.distance = 45;
+      game.rig.pitch = (45 * Math.PI) / 180;
+      game.rig.target.set(0, 0, 30);
+      game.rig.placeTop();
+    },
+  },
+  {
     id: 'crowd-300',
     title: 'Crowd of 300',
     description: '225 adults (75 men, 75 women, 75 neutral) and 75 children (25 boys, 25 girls, 25 neutral) north of you, about half of them walking on the spot. A speed check.',

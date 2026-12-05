@@ -161,11 +161,18 @@ export class Game {
       gun.resolvers.push(
         (collider, point, direction) => buildings.resolve(collider, point, direction),
         (collider) => foliage.resolve(collider),
-        (collider) => cars.resolve(collider),
+        (collider, point, direction, gun) => cars.resolve(collider, point, direction, gun),
       );
     // After everything it blows up.
     const blast = await world.add(new BlastModule(people, player, buildings, foliage, gore, [pistol, rifle]));
     blast.onExplode.push((at) => cars.blast(at));
+    const up = new THREE.Vector3(0, 1, 0);
+    cars.effects = {
+      smoke: (at, velocity, size, life, color) => blast.smoke(at, velocity, size, life, color),
+      flame: (at, velocity, size, life, color) => blast.flame(at, velocity, size, life, color),
+      explode: (point) => blast.explode({ point, normal: up, collider: null }),
+    };
+    cars.applyDetail(DETAIL[o.detail]);
     blast.applyDetail(DETAIL[o.detail]);
     const launcher = await world.add(new LauncherModule(player, people, blast, buildings));
     pistol.applyDetail(DETAIL[o.detail]);
@@ -550,6 +557,7 @@ export class Game {
     this.world.get<GoreModule>('gore').applyDetail(DETAIL[level]);
     this.buildings.applyDetail(DETAIL[level]);
     this.blast.applyDetail(DETAIL[level]);
+    this.world.get<CarsModule>('cars').applyDetail(DETAIL[level]);
     this.rig.setViewDistance(DETAIL[level].viewDistance);
     this.resize();
   }

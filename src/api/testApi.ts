@@ -61,6 +61,11 @@ export interface MayhemTestApi {
    * gun named (`rifle`: the AK); step to let it happen. Throws when they no longer have it.
    */
   shoot(id: string, zone: Zone, side?: Side, gun?: 'pistol' | 'rifle'): void;
+  /**
+   * Aim at the side of a car that faces you, as it stands now (a front door, or its front side
+   * window), and pull the trigger of the pistol or the gun named; step to let it happen.
+   */
+  shootCar(id: string, part?: 'door' | 'window', gun?: 'pistol' | 'rifle'): void;
   /** Ids of the people you can target, in the order of the city file. */
   targets(): string[];
   /** One person by id, as they are now (position, facing, kind, pose). Throws on an unknown id. */
@@ -215,6 +220,14 @@ export function createTestApi(game: Game): MayhemTestApi {
       if (!best) throw new Error(`"${id}" has no ${zone} ${side}`);
       const target = new THREE.Box3().setFromObject(best).getCenter(new THREE.Vector3());
       const way = target.sub(game.player.eyePosition(new THREE.Vector3()));
+      game.player.yaw = Math.atan2(-way.x, -way.z);
+      game.rig.fpsPitch = Math.atan2(way.y, Math.hypot(way.x, way.z));
+      game.selectWeapon(gun);
+      game[gun].pull();
+    },
+    shootCar(id, part = 'door', gun = 'pistol') {
+      const eye = game.player.eyePosition(new THREE.Vector3());
+      const way = game.world.get<CarsModule>('cars').spotOn(id, part, eye).sub(eye);
       game.player.yaw = Math.atan2(-way.x, -way.z);
       game.rig.fpsPitch = Math.atan2(way.y, Math.hypot(way.x, way.z));
       game.selectWeapon(gun);
