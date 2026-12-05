@@ -257,6 +257,9 @@ export const CAR_SETTINGS = {
   /** Tones of bare steel (designs with `steel`). */
   steel: [PALETTE.car.steel.brushed, PALETTE.car.steel.dark],
   colours: {
+    /** A car burnt out by a nuke: its paint, and its wheels. */
+    burnt: PALETTE.burnt.side,
+    charred: PALETTE.burnt.hollow,
     tyre: PALETTE.car.tyre,
     rim: PALETTE.car.rim,
     trim: PALETTE.car.trim,

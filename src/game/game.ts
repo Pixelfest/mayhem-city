@@ -5,6 +5,7 @@ import { nextTimeScale } from '../core/clock';
 import { DETAIL, saveDetailLevel, type DetailLevel } from '../core/detail';
 import { yawToFacing } from '../core/math';
 import { BlastModule } from '../blast/blastModule';
+import { NukeModule } from '../nuke/nukeModule';
 import { World } from '../core/world';
 import { withStyle } from '../buildings/plan';
 import { BuildingsModule } from '../buildings/buildingsModule';
@@ -27,6 +28,7 @@ import { CameraRig, type Projection, type ViewMode } from './cameraRig';
 import { Hud } from './hud';
 import { PerfMeter, type PerfReport } from './perfMeter';
 import { Input } from './input';
+import { NukePanel } from './nukePanel';
 import { realMs, startLoop } from './loop';
 import { Renderer } from './renderer';
 import { ViewModel, WEAPONS, type Weapon } from './viewModel';
@@ -95,6 +97,7 @@ export class Game {
   private meter: PerfMeter | null = null;
   private peopleDetailDistance: number | undefined;
   private readonly frustum = new THREE.Frustum();
+  readonly nukePanel: NukePanel;
   private readonly viewMatrix = new THREE.Matrix4();
 
   private constructor(
@@ -114,12 +117,18 @@ export class Game {
     readonly rifle: GunModule,
     readonly blast: BlastModule,
     readonly launcher: LauncherModule,
+    readonly nuke: NukeModule,
     private readonly canvas: HTMLCanvasElement,
     public detail: DetailLevel,
   ) {
     this.viewModel = new ViewModel(player.look.skin, player.look.shirt);
     // Both only go up, so their sum changes whenever either does.
     renderer.townShadowVersion = () => buildings.shadowVersion + foliage.shadowVersion;
+    this.nukePanel = new NukePanel(hud.root, world.scene, nuke.settings, {
+      effects: (kt) => nuke.effects(kt),
+      drop: (x, z, kt) => nuke.drop(x, z, kt),
+      cancel: () => nuke.cancel(),
+    });
   }
 
   static async create(o: GameOptions): Promise<Game> {
@@ -175,6 +184,9 @@ export class Game {
     cars.applyDetail(DETAIL[o.detail]);
     blast.applyDetail(DETAIL[o.detail]);
     const launcher = await world.add(new LauncherModule(player, people, blast, buildings));
+    // After the blast module: it throws rubble and smoke with it.
+    const nuke = await world.add(new NukeModule(people, buildings, foliage, cars, blast));
+    nuke.applyDetail(DETAIL[o.detail]);
     pistol.applyDetail(DETAIL[o.detail]);
     rifle.applyDetail(DETAIL[o.detail]);
     people.applyDetail(DETAIL[o.detail]);
@@ -187,7 +199,7 @@ export class Game {
     let game: Game | null = null;
     const hud = new Hud(o.hudRoot, (level) => game?.setDetail(level));
     const input = new Input(o.canvas, (code) => game?.onKey(code), (button, kind) => game?.onButton(button, kind));
-    game = new Game(scenario, world, renderer, rig, hud, input, player, people, ground, roads, buildings, foliage, pistol, rifle, blast, launcher, o.canvas, o.detail);
+    game = new Game(scenario, world, renderer, rig, hud, input, player, people, ground, roads, buildings, foliage, pistol, rifle, blast, launcher, nuke, o.canvas, o.detail);
 
     game.peopleDetailDistance = o.peopleDetailDistance;
     world.clock.paused = !!o.paused;
@@ -208,7 +220,7 @@ export class Game {
     document.addEventListener('pointerlockchange', () => (created.captureRefused = false));
     // Top view: a double-click takes you there.
     o.canvas.addEventListener('dblclick', (e) => {
-      if (e.button !== 0 || rig.mode !== 'top') return;
+      if (e.button !== 0 || rig.mode !== 'top' || created.nukePanel.picking) return;
       created.enterFromScreen(e.clientX, e.clientY);
     });
     window.addEventListener('resize', () => game?.resize());
@@ -278,15 +290,32 @@ export class Game {
     const meter = this.meter;
     meter?.drawBegin();
     this.player.mesh.visible = this.rig.mode !== 'fps';
+    // Only what you see shakes: your aim stays where it was.
+    const shake = addShakes(this.blast.shake(), this.nuke.shake());
     if (this.rig.mode === 'fps') {
       this.rig.followPlayer(this.player);
-      // Only what you see shakes: your aim stays where it was.
-      const shake = this.blast.shake();
       if (shake) {
         const { rotation } = this.rig.perspective;
         rotation.set(rotation.x + shake.pitch, rotation.y + shake.yaw, shake.roll, 'YXZ');
       }
+    } else {
+      // The top view shakes too (a nuke): from where it would be without the shake.
+      this.rig.placeTop();
+      if (shake)
+        for (const cam of [this.rig.perspective, this.rig.orthographic]) {
+          cam.rotateX(shake.pitch * 0.5);
+          cam.rotateY(shake.yaw * 0.5);
+          cam.rotateZ(shake.roll * 0.5);
+        }
     }
+    this.renderer.setGlow(this.nuke.glow());
+    this.renderer.setRipple(this.nuke.ripple());
+    this.nukePanel.update({
+      top: this.rig.mode === 'top',
+      countdown: this.nuke.countdown,
+      pointer: this.rig.mode === 'top' && this.input.pointer ? this.groundAt(this.input.pointer.x, this.input.pointer.y) : null,
+      flash: this.nuke.flash(),
+    });
     const camera = this.rig.camera;
     // In the top view the haze starts at what you look at, so zooming out does not fade the town away.
     // First, because it moves the near and far planes, which decide what the camera sees.
@@ -367,6 +396,12 @@ export class Game {
   onButton(button: number, kind: 'press' | 'click' | 'release'): void {
     if (kind === 'release') {
       if (button === 0) this.release();
+      return;
+    }
+    // Top view: a click (not a drag) while choosing a target drops the nuke there.
+    if (this.rig.mode === 'top' && button === 0 && kind === 'click' && this.nukePanel.picking && this.input.pointer) {
+      const at = this.groundAt(this.input.pointer.x, this.input.pointer.y);
+      if (at) this.nukePanel.place(at);
       return;
     }
     if (this.rig.mode !== 'fps') return;
@@ -451,6 +486,10 @@ export class Game {
       case 'Escape':
         // Browsers release the mouse on Esc themselves; this covers views that pass the key on.
         if (this.input.pointerLocked) document.exitPointerLock();
+        this.nukePanel.escape();
+        break;
+      case 'KeyN':
+        if (this.rig.mode === 'top') this.nukePanel.toggle();
         break;
       case 'Digit1':
         if (this.rig.mode === 'fps') this.selectWeapon('pistol');
@@ -509,8 +548,8 @@ export class Game {
     this.render();
   }
 
-  /** Go to what is under a spot on the page (client pixels) in the top view. */
-  private enterFromScreen(clientX: number, clientY: number): void {
+  /** The ray from the camera through a spot on the page (client pixels). */
+  private rayAt(clientX: number, clientY: number): THREE.Ray {
     const r = this.canvas.getBoundingClientRect();
     const at = new THREE.Vector2(((clientX - r.left) / r.width) * 2 - 1, 1 - ((clientY - r.top) / r.height) * 2);
     const caster = new THREE.Raycaster();
@@ -519,9 +558,20 @@ export class Game {
     const { ray } = caster;
     // The orthographic ray starts at the camera, which a tall building can stick out behind.
     if (this.rig.camera === this.rig.orthographic) ray.origin.addScaledVector(ray.direction, -500);
+    return ray;
+  }
+
+  /** The point on the ground (y 0) under a spot on the page, or null (above the horizon). */
+  private groundAt(clientX: number, clientY: number): THREE.Vector3 | null {
+    return this.rayAt(clientX, clientY).intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), new THREE.Vector3());
+  }
+
+  /** Go to what is under a spot on the page (client pixels) in the top view. */
+  private enterFromScreen(clientX: number, clientY: number): void {
+    const ray = this.rayAt(clientX, clientY);
     const building = this.buildings.along(this.world, ray);
     if (building) return this.enter(building.plan, building.point.x, building.point.z);
-    const ground = ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), new THREE.Vector3());
+    const ground = this.groundAt(clientX, clientY);
     if (ground) this.enter(null, ground.x, ground.z);
   }
 
@@ -558,6 +608,7 @@ export class Game {
     this.buildings.applyDetail(DETAIL[level]);
     this.blast.applyDetail(DETAIL[level]);
     this.world.get<CarsModule>('cars').applyDetail(DETAIL[level]);
+    this.nuke.applyDetail(DETAIL[level]);
     this.rig.setViewDistance(DETAIL[level].viewDistance);
     this.resize();
   }
@@ -576,4 +627,12 @@ export class Game {
     console.error(err);
     this.hud.showError(msg.split('\n')[0]);
   }
+}
+
+type Shake = { pitch: number; yaw: number; roll: number } | null;
+
+/** Two shakes at once: they add up. */
+function addShakes(a: Shake, b: Shake): Shake {
+  if (!a || !b) return a ?? b;
+  return { pitch: a.pitch + b.pitch, yaw: a.yaw + b.yaw, roll: a.roll + b.roll };
 }

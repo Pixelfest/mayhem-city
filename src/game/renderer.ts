@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { DetailSettings } from '../core/detail';
 import { TOWN_SHADOW_LAYER } from '../core/layers';
+import { ShockRipple, type Ripple } from './shockRipple';
 import { AmbientOcclusion } from './ambientOcclusion';
 import { patchSunShadows, placeSun, placeTownSun } from './shadows';
 
@@ -14,6 +15,9 @@ const SUN_OFFSET = new THREE.Vector3(30, 55, 20);
 const TOWN_REDRAW_FRAMES = 20;
 
 /** The WebGL renderer, sky, fog and lights, set up for a detail level. */
+/** A ripple nowhere near anything. */
+const FAR_RIPPLE: Ripple = { x: 0, y: 0, z: 0, front: -1e6, push: 0, width: 1, light: 0 };
+
 export class Renderer {
   readonly gl: THREE.WebGLRenderer;
   readonly sun = new THREE.DirectionalLight(0xfff4e0, 2.4);
@@ -28,6 +32,9 @@ export class Renderer {
   private detail: DetailSettings;
   /** Made when a detail level first asks for ambient occlusion. */
   private ao: AmbientOcclusion | null = null;
+  /** A nuke's shockwave rippling through the picture this frame (`setRipple`), and the pass that does it. */
+  private ripple: Ripple | null = null;
+  private rippler: ShockRipple | null = null;
   /** The town shadow: the version it shows, frames since it was drawn, and whether its camera is fitted. */
   private town = { version: -1, frames: Infinity, fitted: false };
 
@@ -55,6 +62,14 @@ export class Renderer {
 
   /** Where the sun shines from. */
   readonly sunDirection = SUN_OFFSET.clone().normalize();
+  /** The lights' own strength, for `setGlow`. */
+  private readonly lightBase = { sun: this.sun.intensity, hemi: this.hemi.intensity };
+
+  /** Everything lit this many times brighter (a nuke's flash); 1 is as always. */
+  setGlow(k: number): void {
+    this.sun.intensity = this.lightBase.sun * k;
+    this.hemi.intensity = this.lightBase.hemi * k;
+  }
 
   applyDetail(detail: DetailSettings): void {
     const shadowsChanged = detail.shadows !== this.detail.shadows || detail.shadowMapSize !== this.detail.shadowMapSize || detail.townShadowMapSize !== this.detail.townShadowMapSize;
@@ -172,6 +187,11 @@ export class Renderer {
     }
   }
 
+  /** A shockwave to ripple through the picture from now on, or null for none. */
+  setRipple(r: Ripple | null): void {
+    this.ripple = r;
+  }
+
   /**
    * Draw the world, then `overlay` (the gun in your hands) on top of all of it. Shadows cover the
    * square around `focus`, moved ahead in the camera's direction when `ahead` (first person).
@@ -181,13 +201,27 @@ export class Renderer {
     placeSun(this.sun, this.sunDirection, focus, forward, this.detail.shadowRange, this.shadowMapSize);
     this.updateTownShadow();
     this.gl.info.reset();
+    // The first frame on a level with the ripple draws it once, far out of sight, so its shader
+    // and target are ready before a blast needs them.
+    const ripple = this.ripple ?? (this.rippler ? null : FAR_RIPPLE);
+    if (ripple) {
+      this.rippler ??= new ShockRipple();
+      this.rippler.fit(this.gl, this.detail.antialias);
+    }
+    const out = ripple ? this.rippler!.target : null;
+    let depth: THREE.Texture | null = null;
     if (this.detail.ambientOcclusion > 0) {
       if (!this.ao) {
         this.ao = new AmbientOcclusion(this.gl, this.scene, camera);
         this.ao.configure(this.detail.ambientOcclusion, this.detail.aoResolution, this.detail.antialias);
       }
-      this.ao.render(camera);
-    } else this.gl.render(this.scene, camera);
+      depth = this.ao.render(camera, out);
+    } else {
+      this.gl.setRenderTarget(out);
+      this.gl.render(this.scene, camera);
+      this.gl.setRenderTarget(null);
+    }
+    if (ripple) this.rippler!.render(this.gl, camera, ripple, depth);
     if (!overlay) return;
     this.gl.autoClear = false;
     this.gl.clearDepth();
@@ -197,6 +231,7 @@ export class Renderer {
 
   dispose(): void {
     this.ao?.dispose();
+    this.rippler?.dispose();
     this.gl.dispose();
   }
 }

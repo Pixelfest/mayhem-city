@@ -87,7 +87,8 @@ for the graphics card:
 
 ## Not built
 
-Sound, fire spreading from plant to plant or to buildings.
+Sound, fire spreading from plant to plant or to buildings. (The nuke, a much bigger blast with
+its own shockwave and cloud, is in [The nuke](nuke.md).)
 
 ## Tests
 

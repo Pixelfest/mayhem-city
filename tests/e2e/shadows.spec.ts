@@ -49,12 +49,16 @@ test('town shadow: one map over the whole town, drawn again only after something
   expect(errors).toEqual([]);
 });
 
-test('low detail: no shadow maps at all', async ({ page }) => {
+test('low detail: the same shadows, from smaller maps', async ({ page }) => {
   const errors = await boot(page, 'scenario=empty&paused=1&detail=low');
   await frames(page, 2);
-  const s = await page.evaluate(() => window.mc!.shadows());
-  expect(s.near.size).toBe(0);
-  expect(s.town.size).toBe(0);
+  const low = await page.evaluate(() => window.mc!.shadows());
+  await page.evaluate(() => window.mc!.detail('high'));
+  await frames(page, 2);
+  const high = await page.evaluate(() => window.mc!.shadows());
+  expect(low.near.size).toBeGreaterThan(0);
+  expect(low.town.size).toBeGreaterThan(0);
+  expect(low.near.size).toBeLessThan(high.near.size);
   expect(errors).toEqual([]);
 });
 
@@ -99,7 +103,7 @@ test('ambient occlusion: on at high; at strength 0 it looks just as without it',
   expect(errors).toEqual([]);
 });
 
-test('ambient occlusion: none at low', async ({ page }) => {
+test('ambient occlusion: on at low too (detail levels change amounts, not the picture)', async ({ page }) => {
   await boot(page, 'scenario=empty&paused=1&detail=low');
-  expect((await page.evaluate(() => window.mc!.ambientOcclusion())).active).toBe(false);
+  expect((await page.evaluate(() => window.mc!.ambientOcclusion())).active).toBe(true);
 });

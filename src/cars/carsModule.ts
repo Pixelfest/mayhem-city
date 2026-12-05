@@ -40,6 +40,8 @@ export interface Car {
   collider: number;
   body: RAPIER.RigidBody | null;
   damage: CarDamage;
+  /** Caught by a nuke: burnt out (stands for good), or gone altogether. */
+  nuked?: 'burnt' | 'gone';
 }
 
 /** What has happened to a car. */
@@ -415,7 +417,7 @@ export class CarsModule implements GameModule {
     const b = this.settings.damage.blast;
     for (const car of this.cars) {
       const dm = car.damage;
-      if (dm.wrecked) continue;
+      if (dm.wrecked || car.nuked) continue;
       const d = this.distanceToCar(car, at);
       if (d > b.reach) continue;
       if (d < b.glass) for (const r of this.shape(car.style).ranges) if (r.pane >= 0) this.breakPane(car, r.pane);
@@ -447,6 +449,56 @@ export class CarsModule implements GameModule {
   }
 
   /**
+   * A nuke's shockwave passes the cars between `from` and `to` m of (x, z): every one stops for
+   * good, those within `vaporise` m are gone (not drawn, nothing to bump into), the others burnt out.
+   * Returns how many it caught.
+   */
+  nuke(x: number, z: number, from: number, to: number, vaporise: number): number {
+    const batch = this.batch;
+    let caught = 0;
+    const burnt = new THREE.Color(this.settings.colours.burnt);
+    const charred = new THREE.Color(this.settings.colours.charred);
+    for (const d of this.drawn) {
+      const car = d.car;
+      const distance = Math.hypot(car.x - x, car.z - z);
+      if (distance < from || distance >= to || car.nuked === 'gone' || car.damage.wrecked) continue;
+      caught++;
+      if (car.driver) car.driver.stun = Infinity;
+      // Past its own fire: a nuked car is done, and does not blow up after.
+      car.damage.burning = null;
+      const own = car.damage.own;
+      if (distance < vaporise) {
+        car.nuked = 'gone';
+        if (own) own.group.visible = false;
+        if (car.collider >= 0) {
+          this.world.physics.removeCollider(this.world.physics.getCollider(car.collider), false);
+          this.byCollider.delete(car.collider);
+          car.collider = -1;
+        }
+        for (const id of [d.body, ...d.wheels]) batch?.setVisibleAt(id, false);
+      } else if (!car.nuked) {
+        car.nuked = 'burnt';
+        batch?.setColorAt(d.body, burnt);
+        for (const w of d.wheels) batch?.setColorAt(w, charred);
+        if (own) this.burnOut(own, burnt, charred);
+      }
+    }
+    return caught;
+  }
+
+  /** A damaged car's own meshes, burnt out: the body all one colour, the wheels another. */
+  private burnOut(own: Own, body: THREE.Color, wheels: THREE.Color): void {
+    const colour = own.body.geometry.attributes.color as THREE.BufferAttribute;
+    for (let i = 0; i < colour.count; i++) colour.setXYZ(i, body.r, body.g, body.b);
+    colour.needsUpdate = true;
+    // The wheels share one geometry with every other damaged car's: a plain material instead.
+    const material = this.ownMaterial.clone();
+    material.vertexColors = false;
+    material.color.copy(wheels);
+    for (const w of own.wheels) w.material = material;
+  }
+
+  /**
    * What a bullet hit, when it was a car. The collider is a box, so the shot is followed on into
    * the car's real shape: glass breaks, the body takes a hole (that moves with the car) and
    * damage, and the driver flees. Through the empty corner of the box it hits nothing.
@@ -455,6 +507,8 @@ export class CarsModule implements GameModule {
     const car = this.byCollider.get(collider);
     if (!car) return null;
     if (car.damage.wrecked) return { target: car.id, nothing: true };
+    // Burnt out by a nuke: a shell, the gun marks it as it would a wall.
+    if (car.nuked) return { target: car.id };
     const hit = this.pick(car, point, direction);
     if (car.driver && car.damage.burning === null) this.traffic?.panic(car.driver);
     if (!hit) return { target: car.id, part: 'none', nothing: true };
@@ -965,6 +1019,8 @@ export class CarsModule implements GameModule {
       holes: this.marks.length,
       classes: count((c) => carClass(c.style)),
       paints: count((c) => c.paint),
+      /** Burnt out or gone (a nuke). */
+      nuked: this.cars.filter((c) => c.nuked).length,
       cars: this.cars.map((c) => ({ id: c.id, style: c.style, class: carClass(c.style), x: round(c.x, 3), z: round(c.z, 3), facing: round(c.facing, 1), length: round(m(c).length, 3), width: m(c).width, height: m(c).height })),
     };
   }

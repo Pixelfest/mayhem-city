@@ -125,7 +125,8 @@ later. Damage: see [Damage](#damage) below.
 - Tests: `mc.shootCar(id, 'door' | 'window', gun)` aims at the side of a car facing you;
   `mc.cars()` gives each car's `health`, `hits`, `broken` of `panes`, its holes in the world
   (`holes`) and `state` (`flee`, `burning`, `wrecked`); `snapshot().cars` counts `fleeing`, `damaged`,
-  `burning`, `wrecked`, `pieces`, `ranOver` and `holes`.
+  `burning`, `wrecked` (blown up), `pieces`, `ranOver` and `holes`, and `nuked` (burnt out or gone by a
+  nuke: those take no more damage, and a damaged car caught by one burns out too).
 - Not yet: dents, doors and bonnets coming off, flat tyres, a burnt-out shell left standing,
   parked cars' alarms, cars that do not flee hitting people.
 - A new style: its name in `CAR_STYLES`, its design in `settings.ts`, and a place in the

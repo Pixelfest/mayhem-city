@@ -9,7 +9,7 @@ import type { Rng } from '../core/rng';
 import { mergeSettings } from '../core/settings';
 import type { World } from '../core/world';
 import { chunkOf, Debris, pieceFromTriangles, pieceOf, type Block, type Floor } from './debris';
-import { near } from './fracture';
+import { near, type Part } from './fracture';
 import { Fracturer } from './fracturer';
 import { GlassDebris } from './glass';
 import { Wreck } from './wreck';
@@ -58,6 +58,8 @@ interface Built {
   ranges: [[number, number], [number, number]];
   /** Once hit: its parts. */
   wreck: Wreck | null;
+  /** Wiped out whole (a nuke's core): nothing of it is left. */
+  gone: boolean;
 }
 
 /** Something that damages buildings: an explosion of some size, at a point. */
@@ -81,7 +83,7 @@ export interface Blown {
 
 interface Chunk {
   key: string;
-  /** The triangles of `base` and `detail`, kept so a building can be taken out of them when it is hit. */
+  /** The triangles of `base` and `detail` as they were made (a building's are read back by `triangles`). */
   shells: [Mesher, Mesher];
   base: THREE.Mesh;
   detail: THREE.Mesh;
@@ -92,6 +94,10 @@ interface Chunk {
 
 /** Room for the most glass shards any detail level allows. */
 const MAX_SHARD_SLOTS = 10000;
+/** `breakAt` of a pane that has not broken. */
+const NEVER = 1e9;
+/** A pane's matrix once it is gone: nothing to draw. */
+const NOTHING = new THREE.Matrix4().makeScale(0, 0, 0);
 
 /**
  * Buildings and what else stands on the lots (gardens, parks, car parks), from `plan.ts`. Shells
@@ -110,8 +116,14 @@ export class BuildingsModule implements GameModule {
   readonly buildings: Built[] = [];
   private readonly chunks: Chunk[] = [];
   private readonly byCollider = new Map<number, Built>();
+  private readonly byId = new Map<string, Built>();
+  /** Buildings wiped out whole, and cut down to ruins. */
+  private vaporised = 0;
+  private ruined = 0;
   private readonly material = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.92 });
   private readonly glassMaterial = new THREE.MeshStandardMaterial({ roughness: 0.25, metalness: 0.2 });
+  /** The glass shader's clock (the simulation's) and how a breaking pane looks (`glassLook`). */
+  private readonly glassUniforms = { uTime: { value: 0 }, uBroken: { value: new THREE.Color() }, uGlint: { value: new THREE.Color() }, uGlintTime: { value: 0.4 } };
   private glass: GlassDebris | null = null;
   private maxShards = 0;
   private broken = 0;
@@ -120,7 +132,6 @@ export class BuildingsModule implements GameModule {
   private rng!: Rng;
   private ground = 0;
   private world!: World;
-  private body!: RAPIER.RigidBody;
   private fracturer: Fracturer | null = null;
   private debris: Debris | null = null;
   private readonly wrecks: Wreck[] = [];
@@ -182,7 +193,6 @@ export class BuildingsModule implements GameModule {
 
     // Shells per chunk.
     const groups = new Map<string, { base: Mesher; detail: Mesher; panes: PaneRef[]; built: Built[] }>();
-    const body = (this.body = world.physics.createRigidBody(RAPIER.RigidBodyDesc.fixed()));
     for (const lot of this.lots) {
       const plan = lot.building;
       if (!plan) continue;
@@ -198,7 +208,8 @@ export class BuildingsModule implements GameModule {
       append(g.detail, parts.detail);
       const top = this.ground + topOf(plan, s);
       const box = new THREE.Box3().setFromPoints(plan.footprint.outline.flatMap(([x, z]) => [new THREE.Vector3(x, this.ground, z), new THREE.Vector3(x, top + (parts.roof ? s.damage.ridge : 0), z)]));
-      const built: Built = { plan, panes: [], colliders: [], box, chunk: null, ranges, wreck: null };
+      const built: Built = { plan, panes: [], colliders: [], box, chunk: null, ranges, wreck: null, gone: false };
+      this.byId.set(plan.id, built);
       for (const p of parts.panes) {
         const ref = { ...p, chunk: null as unknown as Chunk, slot: g.panes.length, broken: false, gone: false };
         g.panes.push(ref);
@@ -206,10 +217,12 @@ export class BuildingsModule implements GameModule {
       }
       g.built.push(built);
       this.buildings.push(built);
-      // Colliders: each convex part from the ground to the top of the walls (and parapet).
+      // Colliders: each convex part from the ground to the top of the walls (and parapet). No
+      // body: on one shared fixed body, adding or taking away any collider made Rapier move all
+      // of them in its broad phase that step (tens of ms with a nuke's broken buildings).
       const solid = (desc: RAPIER.ColliderDesc | null) => {
         if (!desc) return;
-        const handle = world.physics.createCollider(desc, body).handle;
+        const handle = world.physics.createCollider(desc).handle;
         this.byCollider.set(handle, built);
         built.colliders.push(handle);
       };
@@ -219,6 +232,7 @@ export class BuildingsModule implements GameModule {
     }
     const unit = new THREE.PlaneGeometry(1, 1);
     const m = new THREE.Matrix4();
+    this.glassLook();
     for (const [key, g] of groups) {
       const base = new THREE.Mesh(g.base.geometry(), this.material);
       base.name = `buildings-${key}`;
@@ -227,7 +241,10 @@ export class BuildingsModule implements GameModule {
       const detail = new THREE.Mesh(g.detail.geometry(), this.material);
       detail.name = `building-details-${key}`;
       detail.receiveShadow = true;
-      const glass = new THREE.InstancedMesh(unit, this.glassMaterial, Math.max(1, g.panes.length));
+      // Each pane has its own geometry copy only for `breakAt`: when it broke (simulation time).
+      const paneGeometry = unit.clone();
+      paneGeometry.setAttribute('breakAt', new THREE.InstancedBufferAttribute(new Float32Array(Math.max(1, g.panes.length)).fill(NEVER), 1));
+      const glass = new THREE.InstancedMesh(paneGeometry, this.glassMaterial, Math.max(1, g.panes.length));
       glass.name = `glass-${key}`;
       glass.count = g.panes.length;
       glass.receiveShadow = true;
@@ -249,7 +266,7 @@ export class BuildingsModule implements GameModule {
     const down = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 });
     this.glass = new GlassDebris(this.group, s.breaking, this.rng.fork('glass'), (x, y, z) => {
       down.origin = { x, y: Math.max(y, this.ground + 0.5), z };
-      const hit = world.physics.castRay(down, 200, true, undefined, undefined, undefined, undefined, (c) => !this.byCollider.has(c.handle) && c.parent()?.isFixed() === true);
+      const hit = world.physics.castRay(down, 200, true, undefined, undefined, undefined, undefined, (c) => !this.byCollider.has(c.handle) && (c.parent()?.isFixed() ?? true));
       return hit ? down.origin.y - hit.timeOfImpact : 0;
     }, MAX_SHARD_SLOTS);
     this.glass.setBudget(this.maxShards);
@@ -276,6 +293,7 @@ export class BuildingsModule implements GameModule {
 
   /** Near chunks show their frames and sills; flying rubble is drawn where it is. Once per drawn frame. */
   sync(eye: THREE.Vector3, distance: number): void {
+    if (this.world) this.glassUniforms.uTime.value = this.world.clock.time; // (no world: a town without buildings)
     this.debris?.sync();
     for (const c of this.chunks) c.detail.visible = c.centre.distanceTo(eye) - c.radius < distance;
   }
@@ -308,8 +326,7 @@ export class BuildingsModule implements GameModule {
   breakPane(p: PaneRef, hit?: THREE.Vector3, direction?: THREE.Vector3, options?: { density?: number; remnants?: boolean }): void {
     p.broken = true;
     this.broken++;
-    p.chunk.glass.setColorAt(p.slot, new THREE.Color(this.settings.brokenGlass));
-    p.chunk.glass.instanceColor!.needsUpdate = true;
+    this.markBroken(p);
     this.glass?.shatter(p, hit, direction, options);
   }
 
@@ -364,7 +381,7 @@ export class BuildingsModule implements GameModule {
     if (!this.fracturer) return;
     const at = new THREE.Vector3(x, 0, z);
     const near = this.buildings
-      .filter((b) => !b.wreck)
+      .filter((b) => !b.wreck && !b.gone)
       .map((b) => ({ b, d: b.box.distanceToPoint(at.setY(b.box.min.y)) }))
       .sort((p, q) => p.d - q.d)
       .slice(0, PREFETCH_MOST);
@@ -381,6 +398,7 @@ export class BuildingsModule implements GameModule {
     const reach = d.radius * s.crack;
     const removed: Blown['removed'] = [];
     for (const built of this.buildings) {
+      if (built.gone) continue;
       const off = built.box.distanceToPoint(d.point);
       if (off > reach) continue;
       // A building only cracking stays whole until something actually breaks off it.
@@ -417,6 +435,195 @@ export class BuildingsModule implements GameModule {
     return { centre: d.point.clone(), normal: d.normal.clone(), radius: d.radius, removed };
   }
 
+  /** The buildings still there whose middle is within `radius` of (x, z), nearest first, with how far their middle is. */
+  within(x: number, z: number, radius: number): { id: string; distance: number }[] {
+    const c = new THREE.Vector3();
+    return this.buildings
+      .filter((b) => !b.gone)
+      .map((b) => {
+        b.box.getCenter(c);
+        return { id: b.plan.id, distance: Math.hypot(c.x - x, c.z - z) };
+      })
+      .filter((b) => b.distance <= radius)
+      .sort((a, b) => a.distance - b.distance);
+  }
+
+
+  /**
+   * A copy of a building's triangles as they are now (world coordinates, a colour per corner):
+   * its shell (`detailFrom`: where its details, many small triangles, start), or the standing parts
+   * of a wreck. Null when it is gone.
+   */
+  triangles(id: string): { position: Float32Array; color: Float32Array; box: THREE.Box3; detailFrom: number; whole: boolean } | null {
+    const built = this.byId.get(id);
+    if (!built || built.gone) return null;
+    const chunk = built.chunk;
+    const wreck = built.wreck;
+    // How many numbers, so they go straight into typed arrays.
+    let size = 0;
+    if (chunk) for (const [a, b] of built.ranges) size += b - a;
+    if (wreck) wreck.f.parts.forEach((part, i) => wreck.standing[i] && (size += part.position.length));
+    const position = new Float32Array(size);
+    const color = new Float32Array(size);
+    let n = 0;
+    let detailFrom = -1;
+    if (chunk)
+      chunk.shells.forEach((shell, k) => {
+        if (k === 1) detailFrom = n;
+        const [a, b] = built.ranges[k];
+        for (let i = a; i < b; i++, n++) {
+          position[n] = shell.position[i];
+          color[n] = shell.color[i];
+        }
+      });
+    if (wreck)
+      wreck.f.parts.forEach((part, i) => {
+        if (!wreck.standing[i]) return;
+        position.set(part.position, n);
+        color.set(part.color, n);
+        n += part.position.length;
+      });
+    return { position, color, box: built.box.clone(), detailFrom: detailFrom < 0 ? n : detailFrom, whole: !wreck };
+  }
+
+  /** Whether a building is still whole (never hit, not gone): what was worked out from its triangles still holds. */
+  /**
+   * A nuke is coming: these buildings (nearest first) are broken up into their parts in the
+   * background before anything else, for `parts`. An empty list lets go of them.
+   */
+  prepareParts(ids: string[]): void {
+    const plans = ids.map((id) => this.byId.get(id)).filter((b): b is Built => !!b && !b.gone && !b.wreck).map((b) => b.plan);
+    this.fracturer?.reserve(plans);
+  }
+
+  /** Its parts are made already (`parts` costs nothing). */
+  partsReady(id: string): boolean {
+    return this.fracturer?.isReady(id) ?? false;
+  }
+
+  /**
+   * A whole building's parts (closed solids, world coordinates) and which touch, to cut up as it
+   * likes: the building itself is not changed. Made on the spot when no worker has made them yet.
+   */
+  parts(id: string): { parts: Part[]; touching: number[][] } | null {
+    const built = this.byId.get(id);
+    if (!built || built.gone || built.wreck || !this.fracturer) return null;
+    const { parts, touching } = this.fracturer.peek(built.plan);
+    return { parts, touching };
+  }
+
+  isWhole(id: string): boolean {
+    const built = this.byId.get(id);
+    return !!built && !built.gone && !built.wreck;
+  }
+
+  /**
+   * Take a building away whole (a nuke's inner rings): out of the meshes, its colliders and glass
+   * gone (without shards), a wreck's standing parts gone without pieces. It is never broken up, so
+   * it costs little.
+   */
+  strip(id: string): boolean {
+    const built = this.byId.get(id);
+    if (!built || built.gone) return false;
+    this.takeAway(built);
+    for (const p of built.panes) if (!p.gone) this.hidePane(p);
+    built.gone = true;
+    this.vaporised++;
+    return true;
+  }
+
+  /** Out of the meshes, its colliders gone, a wreck's standing parts gone without pieces. */
+  private takeAway(built: Built): void {
+    this.outOfChunk(built);
+    for (const handle of built.colliders) {
+      this.world.physics.removeCollider(this.world.physics.getCollider(handle), false);
+      this.byCollider.delete(handle);
+    }
+    built.colliders = [];
+    const wreck = built.wreck;
+    if (wreck) {
+      wreck.f.parts.forEach((_, i) => {
+        if (wreck.standing[i]) this.takeQuietly(built, i);
+      });
+      wreck.next = Infinity;
+      wreck.down = true;
+    }
+  }
+
+  /** A pane is gone without glass flying (it goes with what it sat on). */
+  private hidePane(p: PaneRef): void {
+    if (!p.broken) this.broken++;
+    p.broken = p.gone = true;
+    p.chunk.glass.setMatrixAt(p.slot, NOTHING);
+    p.chunk.glass.instanceMatrix.addUpdateRange(p.slot * 16, 16);
+    p.chunk.glass.instanceMatrix.needsUpdate = true;
+  }
+
+  /**
+   * Cut a building down to a ruin (a nuke's outer ring): it leaves the town's meshes (the nuke
+   * draws what is left of it and throws the rest), its colliders become its footprint up to
+   * `height` m, and its windows that `keeps` says no to go (returned, to be thrown as glass). It
+   * is not broken into parts and is not hit as a building again.
+   */
+  cutDown(id: string, height: number, keeps: (x: number, y: number, z: number) => boolean): PaneRef[] | null {
+    const built = this.byId.get(id);
+    if (!built || built.gone) return null;
+    this.takeAway(built);
+    const top = this.ground + height;
+    for (const part of built.plan.footprint.parts) {
+      const desc = RAPIER.ColliderDesc.convexHull(new Float32Array(part.flatMap(([x, z]) => [x, this.ground, z, x, top, z])));
+      if (!desc) continue;
+      const handle = this.world.physics.createCollider(desc).handle;
+      this.byCollider.set(handle, built);
+      built.colliders.push(handle);
+    }
+    const gone: PaneRef[] = [];
+    for (const p of built.panes) {
+      if (p.gone || keeps(p.centre.x, p.centre.y - this.ground, p.centre.z)) continue;
+      this.hidePane(p);
+      gone.push(p);
+    }
+    built.gone = true;
+    this.ruined++;
+    return gone;
+  }
+
+  /** A pane breaks without shards (when too many break at once to throw glass for all). */
+  crackPane(p: PaneRef): void {
+    if (p.broken) return;
+    p.broken = true;
+    this.broken++;
+    this.markBroken(p);
+  }
+
+  /** The pane is broken from now on: the glass shader lights it up a moment, then it is dark. */
+  private markBroken(p: PaneRef): void {
+    const at = p.chunk.glass.geometry.getAttribute('breakAt') as THREE.InstancedBufferAttribute;
+    at.setX(p.slot, this.world.clock.time);
+    at.addUpdateRange(p.slot, 1);
+    at.needsUpdate = true;
+  }
+
+  /** Breaking panes in the glass shader: dark once broken, after a glint that fades. */
+  private glassLook(): void {
+    const s = this.settings;
+    const u = this.glassUniforms;
+    u.uBroken.value.set(s.brokenGlass);
+    u.uGlint.value.set(s.glint.color).multiplyScalar(s.glint.strength);
+    u.uGlintTime.value = s.glint.time;
+    this.glassMaterial.onBeforeCompile = (shader) => {
+      Object.assign(shader.uniforms, u);
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nattribute float breakAt;\nuniform float uTime;\nvarying float vBroke;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvBroke = uTime - breakAt;');
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', '#include <common>\nuniform vec3 uBroken;\nuniform vec3 uGlint;\nuniform float uGlintTime;\nvarying float vBroke;')
+        .replace('#include <color_fragment>', '#include <color_fragment>\nif (vBroke >= 0.0) diffuseColor.rgb = uBroken;')
+        .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\nif (vBroke >= 0.0) totalEmissiveRadiance += uGlint * exp(-vBroke / uGlintTime);');
+    };
+    this.glassMaterial.customProgramCacheKey = () => 'breaking-glass';
+  }
+
   /**
    * Something that is not a building comes apart and falls like its parts: triangles in the world
    * (a piece of a tree). `long`: it lies down along its length (a trunk), else as it is.
@@ -428,42 +635,60 @@ export class BuildingsModule implements GameModule {
     this.debris?.throw(piece);
   }
 
-  /** A building is hit for the first time: from now on it is its parts. */
-  private convert(built: Built): Wreck {
+  /**
+   * Out of its chunk's meshes: its triangles there are folded into one point (nothing to draw,
+   * nor to cast a shadow), and only that range goes to the graphics card again. The meshes are
+   * never made again, so taking 40 buildings away at once costs little and the ranges of the
+   * others stay where they are.
+   */
+  private outOfChunk(built: Built): void {
+    const chunk = built.chunk;
+    if (!chunk) return;
+    [chunk.base, chunk.detail].forEach((mesh, k) => {
+      const [a, b] = built.ranges[k];
+      if (b <= a) return;
+      const attr = mesh.geometry.getAttribute('position') as THREE.BufferAttribute;
+      const v = attr.array as Float32Array;
+      for (let i = a + 3; i < b; i += 3) {
+        v[i] = v[a];
+        v[i + 1] = v[a + 1];
+        v[i + 2] = v[a + 2];
+      }
+      attr.addUpdateRange(a, b - a);
+      attr.needsUpdate = true;
+    });
+    this.shadowVersion++;
+    built.chunk = null;
+  }
+
+  /**
+   * A building is hit for the first time: from now on it is its parts. `stays`: only parts it says
+   * yes to get a collider (the rest are about to go).
+   */
+  private convert(built: Built, stays: (part: Wreck['f']['parts'][number]) => boolean = () => true): Wreck {
     const world = this.world;
     const f = this.fracturer!.take(built.plan);
-    // Out of its chunk's meshes, and the ranges of the buildings after it move up.
-    const chunk = built.chunk;
-    if (chunk) {
-      chunk.shells.forEach((shell, k) => {
-        const [a, b] = built.ranges[k];
-        const n = b - a;
-        if (!n) return;
-        shell.position.splice(a, n);
-        shell.color.splice(a, n);
-        for (const other of this.buildings)
-          if (other.chunk === chunk && other.ranges[k][0] >= b) {
-            other.ranges[k][0] -= n;
-            other.ranges[k][1] -= n;
-          }
-        const mesh = k ? chunk.detail : chunk.base;
-        mesh.geometry.dispose();
-        mesh.geometry = shell.geometry();
-      });
-      this.shadowVersion++;
-      built.chunk = null;
-    }
+    this.outOfChunk(built);
     // Each pane stays glass, on the wall parts it sits on (its middle, corners and the halfway
     // points between), and goes as soon as any of them goes: none is left hanging over a hole.
     for (const p of built.panes) {
+      if (p.gone) continue;
       const side = p.along.clone().multiplyScalar(p.width / 2 - 0.05);
       const up = new THREE.Vector3(0, p.height / 2 - 0.05, 0);
+      // Only wall parts whose box reaches the pane (a few of hundreds) are looked at closely.
+      const reach = Math.max(p.width, p.height) / 2 + 0.2;
+      const c = p.centre;
+      const close: number[] = [];
+      f.parts.forEach((part, i) => {
+        const bx = part.box;
+        if (part.side >= 0 && bx[0] <= c.x + reach && bx[3] >= c.x - reach && bx[1] <= c.y + reach && bx[4] >= c.y - reach && bx[2] <= c.z + reach && bx[5] >= c.z - reach) close.push(i);
+      });
       const on = new Set<number>();
       for (const a of [-1, -0.5, 0, 0.5, 1])
         for (const b of [-1, -0.5, 0, 0.5, 1]) {
-          const at = p.centre.clone().addScaledVector(side, a).addScaledVector(up, b).addScaledVector(p.normal, -0.1);
-          const i = f.parts.findIndex((part) => part.side >= 0 && near(part, at.x, at.y, at.z, 0.05));
-          if (i >= 0) on.add(i);
+          const at = c.clone().addScaledVector(side, a).addScaledVector(up, b).addScaledVector(p.normal, -0.1);
+          const i = close.find((k) => near(f.parts[k], at.x, at.y, at.z, 0.05));
+          if (i !== undefined) on.add(i);
         }
       for (const i of on) (this.panesOn.get(f.parts[i]) ?? this.panesOn.set(f.parts[i], []).get(f.parts[i])!).push(p);
     }
@@ -474,9 +699,10 @@ export class BuildingsModule implements GameModule {
     built.colliders = [];
     const wreck = new Wreck(built.plan, f, this.group, this.material, this.settings.damage);
     f.parts.forEach((part, i) => {
+      if (!stays(part)) return;
       const desc = RAPIER.ColliderDesc.convexMesh(part.hull, prismFaces(part.hull)) ?? RAPIER.ColliderDesc.convexHull(part.hull);
       if (!desc) return;
-      const handle = world.physics.createCollider(desc, this.body).handle;
+      const handle = world.physics.createCollider(desc).handle;
       wreck.colliders[i] = handle;
       this.byCollider.set(handle, built);
       this.partOf.set(handle, { built, i });
@@ -554,8 +780,8 @@ export class BuildingsModule implements GameModule {
    * the same wall or floor (so a chunk is a flat plate that lies down flat), at most `chunkSize` m
    * across: each chunk goes on as one piece (far fewer pieces to fly and lie than parts).
    */
-  private chunksOf(wreck: Wreck, parts: number[]): number[][] {
-    const s = this.settings.damage;
+  private chunksOf(wreck: Wreck, parts: number[], most = this.settings.damage.chunkParts, across = this.settings.damage.chunkSize): number[][] {
+    const s = { chunkParts: most, chunkSize: across };
     const all = wreck.f.parts;
     const left = new Set(parts);
     const out: number[][] = [];
@@ -640,7 +866,7 @@ export class BuildingsModule implements GameModule {
     const length = way.length();
     if (length < 1e-4) return null;
     way.divideScalar(length);
-    const hit = this.world.physics.castRayAndGetNormal(new RAPIER.Ray(from, way), length, true, undefined, undefined, undefined, undefined, (c) => c.parent()?.isFixed() === true && !c.isSensor());
+    const hit = this.world.physics.castRayAndGetNormal(new RAPIER.Ray(from, way), length, true, undefined, undefined, undefined, undefined, (c) => (c.parent()?.isFixed() ?? true) && !c.isSensor());
     if (!hit) return null;
     return { point: from.clone().addScaledVector(way, hit.timeOfImpact), normal: new THREE.Vector3(hit.normal.x, hit.normal.y, hit.normal.z) };
   }
@@ -662,12 +888,14 @@ export class BuildingsModule implements GameModule {
     let ground = this.groundCache.get(key);
     if (ground === undefined) {
       const down = new RAPIER.Ray({ x, y: 300, z }, { x: 0, y: -1, z: 0 });
-      const hit = this.world.physics.castRay(down, 400, true, undefined, undefined, undefined, undefined, (c) => !this.byCollider.has(c.handle) && c.parent()?.isFixed() === true);
+      const hit = this.world.physics.castRay(down, 400, true, undefined, undefined, undefined, undefined, (c) => !this.byCollider.has(c.handle) && (c.parent()?.isFixed() ?? true));
       ground = hit ? 300 - hit.timeOfImpact : 0;
       this.groundCache.set(key, ground);
     }
     let best: Floor = { y: ground, owner: null, part: -1 };
     for (const w of this.wrecks) {
+      const a = w.area;
+      if (x < a[0] - 0.1 || x > a[2] + 0.1 || z < a[1] - 0.1 || z > a[3] + 0.1) continue;
       const top = w.topBelow(x, z, y);
       if (top && top.y > best.y) best = { y: top.y, owner: w, part: top.part };
     }
@@ -706,6 +934,7 @@ export class BuildingsModule implements GameModule {
       outline: b.footprint.outline.map(([x, z]) => [round(x, 2), round(z, 2)]),
       panes: panes.length,
       broken: panes.filter((p) => p.broken).length,
+      gone: this.byId.get(b.id)!.gone,
     }));
   }
 
@@ -738,6 +967,9 @@ export class BuildingsModule implements GameModule {
         failedStoreys: this.wrecks.reduce((n, w) => n + w.failed.filter(Boolean).length, 0),
         flying: this.debris?.flyingCount ?? 0,
         lying: this.debris?.restingCount ?? 0,
+        /** Wiped out whole (a nuke's inner rings), and cut down to ruins (its outer ring). */
+        vaporised: this.vaporised,
+        ruined: this.ruined,
       },
       remnants: this.glass?.remnantCount ?? 0,
       chunks: this.chunks.length,

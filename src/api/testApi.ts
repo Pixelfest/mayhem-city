@@ -55,6 +55,13 @@ export interface MayhemTestApi {
    * (default up); a building's wall there is found by itself.
    */
   blast(x: number, y: number, z: number, normal?: [number, number, number]): void;
+  /**
+   * Drop a nuke on (x, z) of `kt` kilotonnes (default: the panel's first yield); it goes off after
+   * `countdown` s of game time (default the settings', 0: at once). Step or wait to see it.
+   */
+  nuke(x: number, z: number, kt?: number, countdown?: number): void;
+  /** Stop a nuke's countdown. */
+  cancelNuke(): void;
   reload(): void;
   /**
    * Aim at that part of someone, as they are now, and pull the trigger of the pistol, or of the
@@ -131,6 +138,7 @@ export interface WorldSnapshot {
   weapon: Weapon;
   launcher: ReturnType<Game['launcher']['snapshot']>;
   blast: ReturnType<Game['blast']['snapshot']>;
+  nuke: ReturnType<Game['nuke']['snapshot']>;
   gore: ReturnType<GoreModule['snapshot']>;
   physics: { bodies: number; colliders: number };
   roads: ReturnType<Game['roads']['snapshot']>;
@@ -205,6 +213,10 @@ export function createTestApi(game: Game): MayhemTestApi {
       const collider = hit === null ? null : game.world.physics.castRay(new RAPIER.Ray(point.clone().addScaledVector(n, 0.2), n.clone().negate()), 0.4, false)?.collider.handle ?? null;
       game.blast.explode({ point, normal: n, collider });
     },
+    nuke(x, z, kt = game.nuke.settings.yield.start, countdown) {
+      game.nuke.drop(x, z, kt, countdown);
+    },
+    cancelNuke: () => game.nuke.cancel(),
     shoot(id, zone, side = 'L', gun = 'pistol') {
       const model = game.people.posed(game.people.byId(id));
       // The biggest part of that zone is the easiest to hit.
@@ -299,6 +311,7 @@ export function createTestApi(game: Game): MayhemTestApi {
         weapon: game.weapon,
         launcher: game.launcher.snapshot(),
         blast: game.blast.snapshot(),
+        nuke: game.nuke.snapshot(),
         pedestrians: game.world.get<PedestriansModule>('pedestrians').snapshot(),
         cars: game.world.get<CarsModule>('cars').snapshot(),
         gore: game.world.get<GoreModule>('gore').snapshot(),

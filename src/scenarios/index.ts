@@ -337,6 +337,38 @@ export const SCENARIOS: Scenario[] = [
     },
   },
   {
+    id: 'nuke',
+    title: 'Nuke the town',
+    description:
+      'The town with buildings (about 200 lots), people and cars, seen from high up, with the nuke panel open (bottom right; N opens and closes it). Pick a yield with the slider or a preset (Small to Huge: what it flattens and how far the damage goes is shown in metres), press Choose target and move the mouse over the town: red ring flattened, orange ring damage. Click to drop it: after a 10 s countdown (Cancel stops it) the flash, the fireball growing into a mushroom cloud, and a shockwave that wipes out the middle, blows the tops off buildings further out, breaks windows, kills, throws and scatters people and burns out cars. Press T for slow motion, V to walk through the ruins.',
+    city: 'town-buildings',
+    setup: (game) => {
+      game.ground.grid.visible = false;
+      const spot = game.roads.viewpoint();
+      if (spot) game.player.teleport(spot.x, spot.z, spot.facing);
+      game.rig.distance = 330;
+      game.rig.pitch = (42 * Math.PI) / 180;
+      game.rig.target.set(0, 0, 0);
+      game.rig.placeTop();
+      game.nukePanel.toggle();
+    },
+  },
+  {
+    id: 'nuke-small',
+    title: 'Nuke on a small town',
+    description:
+      'A small town (40 lots, 2 walkers and 1 car per lot) from high up, for testing the nuke: mc.nuke(x, z, kt, countdown) drops one, or use the panel (N). A bomb of 0.2 kt on the middle flattens about 23 m and damages out to about 64 m.',
+    city: 'town-buildings',
+    prepare: (city) => ({ ...city, name: 'Small town for a nuke', town: city.town && { ...city.town, lots: 40 }, settings: { ...city.settings, people: { perLot: 2 }, cars: { perLot: { core: 1, inner: 1, outskirts: 1 } } } }),
+    setup: (game) => {
+      game.ground.grid.visible = false;
+      game.rig.distance = 200;
+      game.rig.pitch = (48 * Math.PI) / 180;
+      game.rig.target.set(0, 0, 0);
+      game.rig.placeTop();
+    },
+  },
+  {
     id: 'crowd-300',
     title: 'Crowd of 300',
     description: '225 adults (75 men, 75 women, 75 neutral) and 75 children (25 boys, 25 girls, 25 neutral) north of you, about half of them walking on the spot. A speed check.',

@@ -40,6 +40,17 @@ export interface Piece {
   /** In flight: what is under it (looked up now and then), and seconds to the next look. */
   below?: { floor: Floor; top: number };
   lookIn?: number;
+  /** Lying still: where it lies (kept until it moves again). */
+  lies?: Extent;
+}
+
+interface Extent {
+  lo: number;
+  hi: number;
+  x0: number;
+  x1: number;
+  z0: number;
+  z1: number;
 }
 
 export interface Block {
@@ -65,6 +76,10 @@ interface Batch {
 const GRAVITY = 9.81;
 /** A heap cell's key: its column, row and surface level (half metres), as one number. */
 const cellKey = (x: number, z: number, level: number): number => ((x + 32768) * 65536 + (z + 32768)) * 4096 + (level + 2048);
+/** A cell of `restackCell` m's key. */
+/** Every how many numbers of a hull to look at, to look at no more than `most` corners. */
+const hullStride = (p: { hull: ArrayLike<number> }, most: number): number => 3 * Math.max(1, Math.ceil(p.hull.length / 3 / most));
+const zoneKey = (x: number, z: number): number => (x + 32768) * 65536 + (z + 32768);
 const cellOf = (key: number): [number, number] => {
   const xz = Math.floor(key / 4096);
   return [Math.floor(xz / 65536) - 32768, (xz % 65536) - 32768];
@@ -293,8 +308,8 @@ export class Debris {
   /** Floats drawn of the flying ones last frame. */
   private drawnFlying = 0;
   private readonly pile = new Map<number, number>();
-  /** Where something under lying pieces went since the last look (x, z). */
-  private unsettled = new THREE.Box2();
+  /** Cells (`restackCell` m) where something under lying pieces went since the last look. */
+  private unsettled = new Set<number>();
   private sinceBatch = 0;
   /** Parts that landed, for the snapshot. */
   landed = 0;
@@ -335,6 +350,7 @@ export class Debris {
 
   /** Send a piece flying. Too many in the air: it lands at once. */
   throw(p: Piece): void {
+    p.lies = undefined;
     if (this.flying.length >= this.s.maxFlying) {
       this.drop(p);
       return;
@@ -361,25 +377,45 @@ export class Debris {
     this.blocks.push({ ...block, pieces: around, mesh });
   }
 
-  /** Pieces lying on this standing part move again (it is going). */
+  /**
+   * Pieces lying on this standing part move again (it is going): at the start of the next
+   * `update`, for all parts that went meanwhile at once (one look over what lies about, however
+   * many parts went).
+   */
   wake(owner: unknown, part: number, box?: Float32Array): void {
     // Whatever lies over where it was is looked at again too (it may lie on what lay on it).
-    if (box) this.unsettled.expandByPoint(new THREE.Vector2(box[0], box[2])).expandByPoint(new THREE.Vector2(box[3], box[5]));
+    if (box) this.unsettle(box[0], box[3], box[2], box[5]);
+    (this.gone.get(owner) ?? this.gone.set(owner, new Set()).get(owner)!).add(part);
+  }
+
+  /** Parts that went since the last update (by owner): what lay on them falls. */
+  private readonly gone = new Map<unknown, Set<number>>();
+
+  private wakeAll(): void {
+    if (!this.gone.size) return;
+    const went = (p: Piece) => !!p.on && this.gone.get(p.on.owner)?.has(p.on.part) === true;
     const woken = new Set<Piece>();
-    for (const b of this.batches) for (const p of b.pieces) if (p.on && p.on.owner === owner && p.on.part === part) woken.add(p);
-    for (const p of this.settled) if (p.on && p.on.owner === owner && p.on.part === part) woken.add(p);
+    for (const b of this.batches) for (const p of b.pieces) if (went(p)) woken.add(p);
+    for (const p of this.settled) if (went(p)) woken.add(p);
     // Still tipping into place on it: it falls from where it is now.
     this.easing = this.easing.filter((m) => {
-      if (!(m.p.on && m.p.on.owner === owner && m.p.on.part === part)) return true;
+      if (!went(m.p)) return true;
       m.p.on = null;
       m.p.bounced = true;
       this.throw(m.p);
       return false;
     });
+    this.gone.clear();
     if (woken.size) this.release(woken);
   }
 
+  /** Room for more in the air (below the most at once). */
+  get room(): number {
+    return Math.max(0, this.s.maxFlying - this.flying.length);
+  }
+
   update(dt: number): void {
+    this.wakeAll();
     // Blocks fall and lean; when one hits something it breaks up, or goes on through.
     for (const b of this.blocks.slice()) {
       b.velocity.y -= GRAVITY * dt;
@@ -530,7 +566,7 @@ export class Debris {
     // Not half in a wall: out of anything solid its corners are in, then down on what is there.
     for (let k = 0; k < 3; k++) {
       const push = new THREE.Vector3();
-      for (let i = 0; i < p.hull.length; i += 3) {
+      for (let i = 0, by = hullStride(p, this.s.hullLooks); i < p.hull.length; i += by) {
         const out = this.outOf(v.set(p.hull[i], p.hull[i + 1], p.hull[i + 2]).applyQuaternion(p.turn).add(p.at).setY(p.at.y));
         if (out.lengthSq() > push.lengthSq()) push.copy(out);
       }
@@ -545,6 +581,7 @@ export class Debris {
   /** `floor`: where it lies; `surface`: the ground or floor its heap stands on. */
   private settle(p: Piece, floor?: number, surface?: number): void {
     this.landed++;
+    p.lies = undefined;
     p.velocity.set(0, 0, 0);
     const fromAt = p.at.clone();
     const fromTurn = p.turn.clone();
@@ -606,7 +643,7 @@ export class Debris {
   }
 
   /** Where a lying piece is: its lowest and highest point, and its box on the ground. */
-  private extent(p: Piece): { lo: number; hi: number; x0: number; x1: number; z0: number; z1: number } {
+  private extent(p: Piece): Extent {
     const e = { lo: Infinity, hi: -Infinity, x0: Infinity, x1: -Infinity, z0: Infinity, z1: -Infinity };
     for (let i = 0; i < p.hull.length; i += 3) {
       v.set(p.hull[i], p.hull[i + 1], p.hull[i + 2]).applyQuaternion(p.turn).add(p.at);
@@ -649,19 +686,28 @@ export class Debris {
    * `gapMost` of air under it falls again. Then the same again round those, until nothing moves.
    */
   private restack(): void {
-    const area = this.unsettled;
-    if (area.isEmpty()) return;
-    this.unsettled = new THREE.Box2();
+    const dirty = this.unsettled;
+    if (!dirty.size) return;
+    this.unsettled = new Set();
     const c = this.s.pileCell;
-    area.expandByScalar(c);
-    const lying = [...this.batches.flatMap((b) => [...b.pieces]), ...this.settled]
-      .map((p) => ({ p, e: this.extent(p) }))
-      .filter(({ e }) => e.x1 >= area.min.x && e.x0 <= area.max.x && e.z1 >= area.min.y && e.z0 <= area.max.y)
-      .sort((a, b) => a.e.lo - b.e.lo);
+    const d = this.s.restackCell;
+    // Whether a box (on the ground) touches a cell where something went.
+    const touches = (x0: number, x1: number, z0: number, z1: number) => {
+      for (let x = Math.floor(x0 / d); x <= Math.floor(x1 / d); x++) for (let z = Math.floor(z0 / d); z <= Math.floor(z1 / d); z++) if (dirty.has(zoneKey(x, z))) return true;
+      return false;
+    };
+    const lying: { p: Piece; e: Extent }[] = [];
+    const look = (p: Piece) => {
+      const e = (p.lies ??= this.extent(p));
+      if (touches(e.x0 - c, e.x1 + c, e.z0 - c, e.z1 + c)) lying.push({ p, e });
+    };
+    for (const b of this.batches) for (const p of b.pieces) look(p);
+    for (const p of this.settled) look(p);
+    lying.sort((a, b) => a.e.lo - b.e.lo);
     // The heap there, cleared (on every surface).
     for (const key of [...this.pile.keys()]) {
       const [x, z] = cellOf(key);
-      if ((x + 1) * c >= area.min.x && x * c <= area.max.x && (z + 1) * c >= area.min.y && z * c <= area.max.y) this.pile.delete(key);
+      if (touches(x * c, (x + 1) * c, z * c, (z + 1) * c)) this.pile.delete(key);
     }
     const loose = new Set<Piece>();
     for (const { p, e } of lying) {
@@ -697,17 +743,23 @@ export class Debris {
 
   /** What lay where this piece lies has to be looked at again. */
   private disturb(p: Piece): void {
-    const e = this.extent(p);
-    this.unsettled.expandByPoint(new THREE.Vector2(e.x0, e.z0)).expandByPoint(new THREE.Vector2(e.x1, e.z1));
+    const e = p.lies ?? this.extent(p);
+    this.unsettle(e.x0, e.x1, e.z0, e.z1);
   }
 
-  /** The heap's height under a piece. */
+  /** Something went from under this box (on the ground): what lies there is looked at again. */
+  private unsettle(x0: number, x1: number, z0: number, z1: number): void {
+    const d = this.s.restackCell;
+    for (let x = Math.floor(x0 / d); x <= Math.floor(x1 / d); x++) for (let z = Math.floor(z0 / d); z <= Math.floor(z1 / d); z++) this.unsettled.add(zoneKey(x, z));
+  }
+
+  /** The heap's height under a piece (under at most `hullLooks` of its corners). */
   private heapUnder(p: Piece, surface: number): number {
     // Under its middle (twice) and its corners, a little in, averaged: it settles into the heap as
     // a whole. (The highest of them made the heap climb by a part's height each time.)
     let sum = 2 * this.heap(p.at.x, p.at.z, surface);
     let n = 2;
-    for (let i = 0; i < p.hull.length; i += 3) {
+    for (let i = 0, by = hullStride(p, this.s.hullLooks); i < p.hull.length; i += by) {
       v.set(p.hull[i] * 0.7, 0, p.hull[i + 2] * 0.7).applyQuaternion(p.turn);
       sum += this.heap(p.at.x + v.x, p.at.z + v.z, surface);
       n++;

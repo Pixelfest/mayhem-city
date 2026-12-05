@@ -62,12 +62,13 @@ Read the page in the last column before changing what its row names.
 | `src/people/pedestrians/`, `src/people/settings.ts` | The town's walkers and their settings. | [Walkers](docs/walkers.md) |
 | `src/weapon/launcher.ts`, `launcherModel.ts`, `cast.ts`, `weapon/settings.ts`, `src/blast/` | The rocket launcher (loading and rockets, its model, what a shot meets first) and explosions: what they do to people and surroundings (`blastModule.ts`), the fireball (`fireball.ts`), fire and smoke (`particles.ts`), thrown pieces that stay (`scatter.ts`), numbers (`blast/settings.ts`). Buildings take the damage themselves (`BuildingsModule.damage`). | [Rocket launcher and explosions](docs/explosions.md) |
 | `src/weapon/`, `people/damage.ts`, `anatomy.ts`, `casualties.ts`, `reactions.ts`, `deaths.ts`, `gore.ts` | The guns, pistol and AK-47 (`gun.ts`: one module per gun with trigger, aim, spread and bullets; `magazine.ts`; numbers in `weapon/settings.ts`; the models `pistolModel.ts`, `rifleModel.ts`) and what bullets do to people. `game/viewModel.ts` draws the gun in your hands. | [Guns and damage](docs/combat.md) |
-| `src/game/` | The page side: `game.ts` (ties it together, the step budget), `loop.ts` (the only real-time code), `perfMeter.ts` (the timing overlay), `cameraRig.ts`, `renderer.ts`, `shadows.ts`, `ambientOcclusion.ts`, `input.ts`, `hud.ts`. | [Looking around, sun and shadows, ambient occlusion, frame rate](docs/game.md) |
+| `src/nuke/`, `game/nukePanel.ts` | The nuke: numbers (`settings.ts`), radii and the shockwave from the yield (`effects.ts`, pure), cutting a building's triangles and solid parts into chunks, lids and dust (`shapes.ts`, pure), the dust that flies and the stump flames, drawn on the graphics card (`bits.ts`), what is left standing (`ruins.ts`), the mushroom cloud (`cloud.ts`), what the wave does to buildings, people, windows, trees and cars, and getting ready during the countdown (`nukeModule.ts`); the top-view panel, target rings and flash (`nukePanel.ts`); the ripple through the picture (`game/shockRipple.ts`). | [The nuke](docs/nuke.md) |
+| `src/game/` | The page side: `game.ts` (ties it together, the step budget), `loop.ts` (the only real-time code), `perfMeter.ts` (the timing overlay), `cameraRig.ts`, `renderer.ts`, `shadows.ts`, `ambientOcclusion.ts`, `shockRipple.ts`, `input.ts`, `hud.ts`, `nukePanel.ts`. | [Looking around, sun and shadows, ambient occlusion, frame rate](docs/game.md) |
 | `src/scenarios/` | Test scenarios (city file, optional `prepare` of the city and `setup` of the game), opened with `?scenario=` or from the picker page. | [Test targets](docs/people.md#test-targets) |
 | `scenarios.html`, `src/menu.ts` | The scenario picker: built from the `SCENARIOS` list, so a new scenario shows up by itself. | |
 | `src/api/testApi.ts` | `window.mc`, the API tests and agents drive the game with. | [Test targets](docs/people.md#test-targets) |
 | `public/cities/*.json` | City files. | |
-| `tests/unit/` | vitest, no browser. `tests/e2e/`: Playwright against the dev server. `tests/perf/`: speed measurements. | |
+| `tests/unit/` | vitest, no browser. `tests/e2e/`: Playwright against the dev server. `tests/perf/`: speed measurements (`npm run perf`: the crowd and a step; a big nuke, step by step). | |
 
 Code anywhere that moves, poses, loops over or reads the parts of people first needs
 [Drawing many people](docs/people.md#drawing-many-people).
@@ -94,7 +95,7 @@ Code anywhere that moves, poses, loops over or reads the parts of people first n
    file is degrees (0 north, 90 east), `rotation.y = -facing` in radians (`core/math.ts`).
 7. **Numbers live in settings.** Every number or choice that describes the world or how things
    behave in it (mixes, shares, sizes, distances, counts, colours, times, speed factors) is in its module's settings file: one typed object per
-   module (`BUILDING_SETTINGS`, `FOLIAGE_SETTINGS`, `ZONE_SETTINGS`, `ROAD_SETTINGS`, `PEOPLE_SETTINGS`, `BLAST_SETTINGS`, `LAUNCHER_SETTINGS`, `GUN_SETTINGS`, `CAR_SETTINGS`, `PALETTE`),
+   module (`BUILDING_SETTINGS`, `FOLIAGE_SETTINGS`, `ZONE_SETTINGS`, `ROAD_SETTINGS`, `PEOPLE_SETTINGS`, `BLAST_SETTINGS`, `LAUNCHER_SETTINGS`, `GUN_SETTINGS`, `CAR_SETTINGS`, `NUKE_SETTINGS`, `PALETTE`),
    with a comment per value. Code keeps only maths (0, 1, ½, π) and the few-centimetre offsets that
    keep surfaces apart (a frame standing proud of its glass). A module merges a
    city file's `settings.<module>` over its defaults when it starts (`mergeSettings`, which refuses
@@ -140,7 +141,7 @@ For debugging, `window.mc.game` is the live `Game` (scene, physics, modules).
 
 ```bash
 npm run test:all   # typecheck + unit tests + browser tests
-npm run perf       # simulation and crowd update times, printed as a table
+npm run perf       # step, crowd and nuke times, printed as tables
 ```
 
 Each checkout's browser tests start their own dev server on a port of its own

@@ -103,3 +103,103 @@ body {
   color: #ffd0d0;
   white-space: pre-wrap;
 }
+/* The nuke panel (top view): bottom right, beside the help. */
+.hud-help {
+  max-width: calc(100vw - 330px);
+}
+.nuke-open,
+.nuke-panel,
+.nuke-count {
+  pointer-events: auto;
+}
+.nuke-open {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 6px;
+  background: #8a1d12;
+  color: #fff;
+  font: 600 14px system-ui, sans-serif;
+  cursor: pointer;
+}
+.nuke-panel {
+  position: absolute;
+  right: 12px;
+  bottom: 50px;
+  width: 260px;
+  padding: 10px 12px;
+  background: rgba(0, 0, 0, 0.6);
+  border-radius: 8px;
+  text-shadow: none;
+}
+.nuke-title {
+  font-weight: 600;
+  font-size: 15px;
+  margin-bottom: 6px;
+}
+.nuke-yield {
+  float: right;
+  font-variant-numeric: tabular-nums;
+}
+.nuke-slider {
+  width: 100%;
+}
+.nuke-presets {
+  display: flex;
+  gap: 4px;
+  margin: 6px 0;
+}
+.nuke-presets button,
+.nuke-pick,
+.nuke-count button {
+  flex: 1;
+  padding: 3px 6px;
+  border: 0;
+  border-radius: 4px;
+  background: #e8e4dc;
+  color: #222;
+  cursor: pointer;
+}
+.nuke-pick {
+  width: 100%;
+  margin-top: 8px;
+  padding: 6px;
+  background: #c8371f;
+  color: #fff;
+  font-weight: 600;
+}
+.nuke-radii {
+  font-size: 12px;
+  line-height: 1.5;
+}
+.nuke-hint {
+  margin-top: 6px;
+  font-size: 12px;
+  color: #ffd27a;
+}
+.nuke-count {
+  position: absolute;
+  left: 50%;
+  top: 48px;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 6px 14px;
+  background: rgba(90, 10, 5, 0.75);
+  border-radius: 8px;
+  font: 700 22px system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+.nuke-count button {
+  flex: none;
+  font-size: 13px;
+}
+.nuke-flash {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  pointer-events: none;
+}

@@ -22,7 +22,7 @@ export interface HudState {
 
 const HELP = `
 <b>Always</b> V first person / top view · P pause · . one step (paused) · T slow motion · [ ] slower / faster · G grid · I timing · H hide help
-<b>Top view</b> WASD / arrows pan · drag pan · double-click go there in first person · right-drag rotate &amp; tilt · wheel zoom · Q / E rotate · O orthographic · F find yourself
+<b>Top view</b> WASD / arrows pan · drag pan · double-click go there in first person · right-drag rotate &amp; tilt · wheel zoom · Q / E rotate · O orthographic · F find yourself · N nuke (choose a yield, click a target)
 <b>First person</b> click to capture the mouse (Esc releases it) · WASD walk · Shift run · Space jump · left click shoot · right click reload
 <b>Weapons</b> 1 pistol · 2 AK-47 (hold to fire) · 3 rocket launcher (loads by itself) · wheel next weapon`;
 
@@ -38,7 +38,7 @@ export class Hud {
   private readonly detail: HTMLSelectElement;
   private last = '';
 
-  constructor(root: HTMLElement, onDetail: (level: DetailLevel) => void) {
+  constructor(readonly root: HTMLElement, onDetail: (level: DetailLevel) => void) {
     root.innerHTML = `
       <div class="hud-bar"><div class="hud-status"></div>
         <a class="hud-link" href="./scenarios.html">Scenarios</a>

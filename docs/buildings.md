@@ -17,7 +17,8 @@ depends only on the seed, its own id and shape, and the town's radius, like the 
   with the street) or `lot` (the lot's own outline, with a courtyard when that would be too much);
   `followLot` per type sets the share. Coverage per type and zone limits a plain block's size.
   Each outline side is `street`, `party` (right against the neighbour: no windows) or `plain`.
-  `parts` are convex pieces for colliders.
+  `parts` are convex pieces for colliders. Building colliders belong to no body: on one shared
+  fixed body, adding or taking away any of them made Rapier move all of them that step.
 - **Storeys** count the ground floor; more near the middle, within the style's range. Shops (core,
   street side) raise the ground floor. Pitched roofs (gable, hip, half-hipped) only go on plain
   rectangles.
@@ -41,7 +42,10 @@ depends only on the seed, its own id and shape, and the town's radius, like the 
   asks the modules what a collider is (`GunModule.resolvers`): a building's id with `part`
   `glass` or `wall` (a mark, turned to the wall, `DETAIL.maxMarks`).
 - **Breaking glass** (`buildings/glass.ts`, numbers in `settings.breaking`): the pane goes dark
-  and brings down glass by its size (90 pieces per m², about 200 for a normal window, at most 600):
+  after a glint: the glass shader gets each pane's `breakAt` (simulation time) and lights it up
+  in `glint.color`, `glint.strength` times as bright, fading over `glint.time` s. So a nuke's ring
+  of breaking windows shows across the whole town, without a step of work per pane. It brings
+  down glass by its size (90 pieces per m², about 200 for a normal window, at most 600):
   a spray of small fast bits from the bullet hole (only out of the wall; what goes into the room
   would be out of sight), and the rest of the pane falling out at the same moment, every piece
   tumbling from the start (pieces that wait in the frame, cracking loose one by one, read as a
@@ -145,7 +149,8 @@ passes a bigger radius. Numbers in `BUILDING_SETTINGS.damage` (`settings.buildin
   in); each part gets plaster inside, a floor on top and broken concrete sides. Roof faces and
   gables rest on the top storey's walls and attic floor where two of their corners come within
   `roofRest` (0.35 m) of them. The glass
-  stays the module's: each pane is tied to the wall part it sits on, still breaks as before, and
+  stays the module's: each pane is tied to the wall part it sits on (looked for only among parts whose box reaches
+  the pane, which made breaking a building up several times faster), still breaks as before, and
   goes when that part goes (shattering, at most `panesPerStep` a step: a whole storey of panes at
   once took 100 ms). Bullet marks and glass remnants on a part go with it. Then which
   parts touch, and each part's *baseline*: the fewest sideways metres its load travels to the
@@ -153,16 +158,29 @@ passes a bigger radius. Numbers in `BUILDING_SETTINGS.damage` (`settings.buildin
   `slabFactor` wider (it was 1.7 m; 1.3 m gives about 1.7 times as many, smaller parts); `detail` (URL `&parts=`, 0.25 to 4) multiplies the number of parts; a
   building never has more than `maxParts` × detail (big ones get bigger parts). Same plan and
   settings, same parts: the seed is the building's.
-- **Ahead of time** (`fracturer.ts`, `fractureWorker.ts`): a Web Worker breaks buildings up, one at
-  a time: first what a rocket or your aim is on (when you fire, and every 0.25 s while you aim the
+- **Ahead of time** (`fracturer.ts`, `fractureWorker.ts`): Web Workers (one per spare core, at
+  most four) break buildings up, one each at a time: first what a nuke is coming for
+  (`prepareParts`), then what a rocket or your aim is on (when you fire, and every 0.25 s while you aim the
   launcher), then, while you hold the launcher, the six whole buildings nearest you
   (`prefetchNear`), nearest first. Only those parts are kept. When the rocket arrives the parts are
   usually ready; if not, the same function runs on the spot (a big building: 60 to 300 ms in one
   step). The result is the same either way, so the game stays repeatable; only the wait differs.
   Four rockets into the 400-lot town (live, this laptop): every building ready, worst frame 70 ms
   (the step the rocket hits: colliders and meshes), where it was 330 ms.
-- **Hit** (`buildingsModule.ts`): the building leaves its chunk's meshes (each building keeps its
-  range of triangles there) and its panes; it is drawn as its parts, one mesh per storey
+- **From far off** (a nuke, [The nuke](nuke.md)): no building is turned into a wreck.
+  `triangles(id)` gives a whole building's triangles in the world with their colours, `parts(id)`
+  its parts (made by the workers if `partsReady(id)`, else on the spot) without changing it: the
+  nuke cuts them into chunks and dust itself. `isWhole(id)` says whether it is still untouched,
+  `strip(id)` takes it away whole (its colliders and panes go), and `cutDown(id, height, keeps)`
+  takes it away and leaves only its footprint up to `height` m as colliders (the nuke draws the
+  ruin), its panes that `keeps` says no to gone. Neither ever changes the town's meshes but for
+  folding the building's triangles away (below).
+- **Leaving the town's meshes** (`outOfChunk`): each building keeps its range of triangles in its
+  chunk's meshes. When it goes (hit, stripped or cut down), its triangles there are folded into
+  one point and only that range is sent to the graphics card again; the meshes are never made
+  again. Taking 40 buildings away in one step costs little, where making their chunks' meshes
+  again took most of a nuke's flash step.
+- **Hit** (`buildingsModule.ts`): the building leaves its chunk's meshes and its panes; it is drawn as its parts, one mesh per storey
   (`wreck.ts`), and each part gets its own collider (its prism's faces, so Rapier need not work out
   a hull). Shots and rockets go in through holes. Parts within the radius (give or take a quarter)
   fly off; parts out to `crack` × the radius crack (a cracked part holds up `crackedHolds` of what
