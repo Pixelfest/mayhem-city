@@ -314,8 +314,19 @@ export const CAR_SETTINGS = {
     /**
      * Blown up: the body breaks into `along` × `across` × `high` pieces (glass is gone), darkened
      * to `char` of their colour, thrown out at `speed` m/s with `lift` m/s upwards and `spin` rad/s; the wheels fly too.
+     * Nothing is left: each piece is gone after `life` s, shrinking away over the last `fade` s.
      */
-    pieces: { along: 3, across: 2, high: 2, char: 0.35, speed: [2, 8] as [number, number], lift: [3, 9] as [number, number], spin: 8 },
+    pieces: {
+      along: 4,
+      across: 3,
+      high: 2,
+      char: 0.35,
+      speed: [4, 12] as [number, number],
+      lift: [4, 12] as [number, number],
+      spin: 10,
+      life: [1.5, 3] as [number, number],
+      fade: 0.8,
+    },
     /**
      * A car (fleeing: the only ones that do not stop) drives into someone: from `from` m/s they are
      * knocked down, at `kill` m/s and over they die; slower, `slowDie` of them die. Thrown `throw` m.

@@ -42,6 +42,8 @@ export interface Piece {
   lookIn?: number;
   /** Lying still: where it lies (kept until it moves again). */
   lies?: Extent;
+  /** Debris that never lies: gone after `left` s, shrinking away over the last `fade` s. */
+  life?: { left: number; fade: number };
 }
 
 interface Extent {
@@ -249,7 +251,8 @@ function placed(pieces: Iterable<Piece>): THREE.BufferGeometry {
 function placeInto(pieces: Iterable<Piece>, position: Float32Array, color: Float32Array): void {
   let k = 0;
   for (const p of pieces) {
-    m4.compose(p.at, p.turn, v.set(1, 1, 1));
+    const size = p.life ? Math.min(1, Math.max(0, p.life.left / Math.max(p.life.fade, 1e-3))) : 1;
+    m4.compose(p.at, p.turn, v.set(size, size, size));
     const el = m4.elements;
     const a = p.local;
     for (let i = 0; i < a.length; i += 3) {
@@ -352,7 +355,8 @@ export class Debris {
   throw(p: Piece): void {
     p.lies = undefined;
     if (this.flying.length >= this.s.maxFlying) {
-      this.drop(p);
+      // Debris that would vanish anyway just goes.
+      if (!p.life) this.drop(p);
       return;
     }
     this.flying.push(p);
@@ -442,6 +446,7 @@ export class Debris {
     const still: Piece[] = [];
     const landedOn = new Map<Piece, [number, number]>();
     this.flying = this.flying.filter((p) => {
+      if (p.life && (p.life.left -= dt) <= 0) return false;
       p.velocity.y -= GRAVITY * dt;
       const from = p.at.clone();
       p.at.addScaledVector(p.velocity, dt);
@@ -466,7 +471,15 @@ export class Debris {
       p.below = undefined;
       p.at.y += y - low;
       const speed = p.velocity.length();
-      this.onLand(p.at, Math.sqrt(p.area), speed);
+      if (!p.life || speed > this.s.rest) this.onLand(p.at, Math.sqrt(p.area), speed);
+      // Vanishing debris never lies: it bounces, skids and tumbles on until it is gone.
+      if (p.life) {
+        p.velocity.y = Math.abs(p.velocity.y) * this.s.bounce;
+        p.velocity.x *= this.s.bounce;
+        p.velocity.z *= this.s.bounce;
+        p.spin.multiplyScalar(this.s.bounce);
+        return true;
+      }
       if (speed > this.s.rest && !p.bounced) {
         p.bounced = true;
         p.velocity.y = Math.abs(p.velocity.y) * this.s.bounce;

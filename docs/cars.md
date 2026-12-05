@@ -115,8 +115,10 @@ later. Damage: see [Damage](#damage) below.
 - **Blowing up:** an explosion at its middle (the blast module's, as a rocket's: people, buildings,
   other cars), and the car is gone (collider, body, driver, meshes, holes). Its body breaks into
   `pieces.along × across × high` pieces by where its triangles lie (no glass), darkened to
-  `pieces.char`, and its wheels; they are thrown out and up and land as building debris
-  (`BuildingsModule.throwPiece`), within that budget.
+  `pieces.char`, and its wheels; they are thrown out and up as building debris
+  (`BuildingsModule.throwPiece` with a `life`), bounce and tumble, and shrink away after
+  `pieces.life` s (the last `pieces.fade` s): nothing of the car is left lying. With too many
+  pieces in the air already, they are not thrown at all.
 - **Running people over:** only fleeing cars drive into people. Anyone inside the car's box (plus
   `runOver.margin`) at `runOver.from` m/s or more is knocked down and thrown along its way (the
   people module's blast knockdown); at `runOver.kill` m/s and over they die, slower `slowDie` of

@@ -622,11 +622,13 @@ export class BuildingsModule implements GameModule {
   /**
    * Something that is not a building comes apart and falls like its parts: triangles in the world
    * (a piece of a tree). `long`: it lies down along its length (a trunk), else as it is.
+   * `life`: it never comes to lie, but is gone after `left` s, shrinking over the last `fade` s.
    */
-  throwPiece(position: Float32Array, color: Float32Array, long: boolean, velocity: THREE.Vector3, spin: THREE.Vector3): void {
+  throwPiece(position: Float32Array, color: Float32Array, long: boolean, velocity: THREE.Vector3, spin: THREE.Vector3, life?: { left: number; fade: number }): void {
     const piece = pieceFromTriangles(position, color, long);
     piece.velocity.copy(velocity);
     piece.spin.copy(spin);
+    piece.life = life;
     this.debris?.throw(piece);
   }
 
