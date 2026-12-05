@@ -118,11 +118,8 @@ export function crawling(look: PersonLook, phase: number): Posture {
  */
 export function jolt(model: THREE.Object3D, k: number, x: number, z: number, impact: PeopleSettings['impact']): void {
   const rig: PersonRig = rigOf(model)!;
-  // The classic model has no spine: its whole body takes the shove.
-  const chest = rig.spine ?? rig.body;
-  const share = rig.spine ? 1 : impact.joltWhole;
-  chest.rotation.x += k * z * share;
-  chest.rotation.z -= k * x * share;
+  rig.spine.rotation.x += k * z;
+  rig.spine.rotation.z -= k * x;
   rig.body.position.y += Math.abs(k) * impact.joltHop;
   rig.shoulderL.rotation.x += k * impact.joltArms[0];
   rig.shoulderR.rotation.x += k * impact.joltArms[1];

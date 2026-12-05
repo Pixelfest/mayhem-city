@@ -141,5 +141,3 @@ const BUILDERS: Record<Species, (rng: Rng, s: FoliageSettings) => Shape> = { tre
 export function buildShapes(species: Species, count: number, rng: Rng, settings: FoliageSettings): Shape[] {
   return Array.from({ length: count }, (_, i) => BUILDERS[species](rng.fork(`${species}-${i}`), settings));
 }
-
-export const isSpecies = (v: unknown): v is Species => (SPECIES as readonly unknown[]).includes(v);

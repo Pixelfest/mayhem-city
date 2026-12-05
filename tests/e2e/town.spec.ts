@@ -1,13 +1,13 @@
 import { expect, test } from '@playwright/test';
 
-test('old town: streets, lots and parks, and you can step up onto the sidewalk', async ({ page }) => {
+test('town: streets, lots and parks, and you can step up onto the sidewalk', async ({ page }) => {
   test.setTimeout(120_000); // software WebGL
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => {
     if (m.type() === 'error') errors.push(m.text());
   });
-  await page.goto('/?scenario=town-voronoi&paused=1&detail=medium');
+  await page.goto('/?scenario=town-buildings&lots=100&people=0&cars=0&paused=1&detail=medium');
   await page.waitForFunction(() => window.mc?.ready || window.mcFatal, null, { timeout: 60_000 });
   expect(await page.evaluate(() => window.mcFatal)).toBeUndefined();
 
@@ -16,8 +16,6 @@ test('old town: streets, lots and parks, and you can step up onto the sidewalk',
   expect(roads.lots).toBeGreaterThanOrEqual(90);
   expect(roads.lots).toBeLessThanOrEqual(110);
   expect(roads.zebras).toBeGreaterThan(20);
-  // Park plants are the foliage library: one mesh per variant in view (10), drawn again for shadows.
-  expect((await page.evaluate(() => window.mc!.drawing())).drawCalls).toBeLessThan(80);
   await page.screenshot({ path: 'test-results/town-top.png' });
 
   // You start in a lane, facing the pavement: walk onto it.

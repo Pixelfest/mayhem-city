@@ -1,10 +1,10 @@
-import { HAIR_FOR, type BodyKind, type HairStyle, type PersonStyle } from '../core/city';
+import { DEFAULT_STYLE, HAIR_FOR, type BodyKind, type HairStyle, type PersonStyle } from '../core/city';
 import type { Rng } from '../core/rng';
 
 /** How one person looks. Everything is generated from a seed, so it is the same on every run. */
 export interface PersonLook {
   kind: BodyKind;
-  /** Which model builds this person; changes proportions and shapes, not colours. */
+  /** Which model builds this person: its shapes, face and walk. */
   style: PersonStyle;
   /** Metres, feet to top of head. */
   height: number;
@@ -56,51 +56,21 @@ interface Proportions {
   legWidth: number;
 }
 
-const CHILD_BODY: Proportions = { legRatio: 0.4, torsoRatio: 0.33, headRatio: 0.105, shoulders: 0.24, torsoDepth: 0.13, hips: 0.95, armRatio: 0.28, armWidth: 0.05, legWidth: 0.075 };
-
-/** A child has shorter legs and a bigger head; a female narrower shoulders and wider hips. */
-const KINDS: Record<BodyKind, Proportions> = {
-  male: { legRatio: 0.47, torsoRatio: 0.32, headRatio: 0.08, shoulders: 0.25, torsoDepth: 0.13, hips: 0.92, armRatio: 0.3, armWidth: 0.055, legWidth: 0.075 },
-  female: { legRatio: 0.47, torsoRatio: 0.31, headRatio: 0.078, shoulders: 0.22, torsoDepth: 0.12, hips: 1.08, armRatio: 0.29, armWidth: 0.05, legWidth: 0.075 },
-  neutral: { legRatio: 0.47, torsoRatio: 0.315, headRatio: 0.079, shoulders: 0.235, torsoDepth: 0.125, hips: 1.0, armRatio: 0.295, armWidth: 0.052, legWidth: 0.075 },
-  boy: CHILD_BODY,
-  girl: CHILD_BODY,
-  child: CHILD_BODY,
-};
-
-/** Man A, narrowed and with hips between his and the woman's. */
-const NEUTRAL: Proportions = { legRatio: 0.485, torsoRatio: 0.32, headRatio: 0.073, shoulders: 0.232, torsoDepth: 0.12, hips: 0.9, armRatio: 0.315, armWidth: 0.05, legWidth: 0.076 };
 /** Man A's build as a child: shorter legs, a bigger head, chunkier limbs. */
 const KID: Proportions = { legRatio: 0.42, torsoRatio: 0.32, headRatio: 0.102, shoulders: 0.225, torsoDepth: 0.13, hips: 0.9, armRatio: 0.3, armWidth: 0.055, legWidth: 0.082 };
-const GIRL: Proportions = { ...KID, shoulders: 0.215, armWidth: 0.05, legWidth: 0.078 };
 
-/**
- * What a style changes. Keep legs + torso + neck (0.03) + 2.1 × head close to 1. Styles override
- * the kind's values, so every option after the men states all of them.
- */
-const STYLES: Record<PersonStyle, Partial<Proportions>> = {
-  classic: {},
-  jointed: { legRatio: 0.49, torsoRatio: 0.32, headRatio: 0.072, shoulders: 0.245, torsoDepth: 0.125, hips: 0.78, armRatio: 0.32, armWidth: 0.056, legWidth: 0.078 },
-  soft: { legRatio: 0.48, torsoRatio: 0.32, headRatio: 0.08, shoulders: 0.235, torsoDepth: 0.14, hips: 0.82, armRatio: 0.31, armWidth: 0.062, legWidth: 0.088 },
-  cartoon: { legRatio: 0.4, torsoRatio: 0.31, headRatio: 0.115, shoulders: 0.2, torsoDepth: 0.15, hips: 1.0, armRatio: 0.31, armWidth: 0.038, legWidth: 0.05 },
-  casual: { legRatio: 0.48, torsoRatio: 0.32, headRatio: 0.074, shoulders: 0.215, torsoDepth: 0.115, hips: 1.06, armRatio: 0.31, armWidth: 0.043, legWidth: 0.076 },
-  dress: { legRatio: 0.48, torsoRatio: 0.32, headRatio: 0.074, shoulders: 0.205, torsoDepth: 0.11, hips: 1.04, armRatio: 0.31, armWidth: 0.04, legWidth: 0.07 },
-  sporty: { legRatio: 0.5, torsoRatio: 0.305, headRatio: 0.073, shoulders: 0.22, torsoDepth: 0.11, hips: 0.97, armRatio: 0.32, armWidth: 0.043, legWidth: 0.074 },
-  hoodie: NEUTRAL,
-  tunic: { ...NEUTRAL, shoulders: 0.222, armWidth: 0.047, legWidth: 0.07 },
-  jacket: { ...NEUTRAL, shoulders: 0.238, torsoDepth: 0.125 },
-  'boy-shorts': KID,
-  'boy-cap': { ...KID, shoulders: 0.232 },
-  'boy-sport': { ...KID, legRatio: 0.435, torsoRatio: 0.31, legWidth: 0.075 },
-  'girl-dress': GIRL,
-  'girl-ponytail': { ...GIRL, legRatio: 0.43, torsoRatio: 0.31 },
-  'girl-dungarees': GIRL,
-  'kid-bowl': KID,
-  'kid-hoodie': { ...KID, torsoDepth: 0.14 },
-  'kid-beanie': { ...KID, headRatio: 0.1 },
+/** The proportions of each kind's model. Keep legs + torso + neck (0.03) + 2.1 × head close to 1. */
+const KINDS: Record<BodyKind, Proportions> = {
+  male: { legRatio: 0.49, torsoRatio: 0.32, headRatio: 0.072, shoulders: 0.245, torsoDepth: 0.125, hips: 0.78, armRatio: 0.32, armWidth: 0.056, legWidth: 0.078 },
+  female: { legRatio: 0.48, torsoRatio: 0.32, headRatio: 0.074, shoulders: 0.215, torsoDepth: 0.115, hips: 1.06, armRatio: 0.31, armWidth: 0.043, legWidth: 0.076 },
+  // Man A, narrowed and with hips between his and the woman's.
+  neutral: { legRatio: 0.485, torsoRatio: 0.32, headRatio: 0.073, shoulders: 0.222, torsoDepth: 0.12, hips: 0.9, armRatio: 0.315, armWidth: 0.047, legWidth: 0.07 },
+  boy: KID,
+  girl: { ...KID, shoulders: 0.215, armWidth: 0.05, legWidth: 0.078 },
+  child: KID,
 };
 
-export function randomLook(rng: Rng, kind: BodyKind = 'male', style: PersonStyle = 'classic'): PersonLook {
+export function randomLook(rng: Rng, kind: BodyKind = 'male', style: PersonStyle = DEFAULT_STYLE[kind]): PersonLook {
   const [lo, hi] = HEIGHT[kind];
   return {
     kind,
@@ -119,7 +89,7 @@ export function randomLook(rng: Rng, kind: BodyKind = 'male', style: PersonStyle
 
 /** Body proportions, in metres, for a look. */
 export function personDims(look: PersonLook) {
-  const P = { ...KINDS[look.kind], ...STYLES[look.style] };
+  const P = KINDS[look.kind];
   const H = look.height;
   const b = look.build;
   const legH = P.legRatio * H;

@@ -53,8 +53,6 @@ export interface DetailSettings {
   maxRemains: number;
   /** Most severed limbs at once; the oldest go first. */
   maxLimbs: number;
-  /** Most physics bodies awake at once; the rest are frozen. */
-  maxActiveBodies: number;
   /** Most particles (dust, smoke, sparks) alive at once. */
   maxParticles: number;
   /** Most parts of broken buildings lying about at once; the oldest go first. */
@@ -66,10 +64,10 @@ export interface DetailSettings {
 }
 
 export const DETAIL: Record<DetailLevel, DetailSettings> = {
-  low: { maxPixelRatio: 0.75, antialias: false, shadows: true, shadowMapSize: 2048, shadowSoftness: 1, shadowRange: 60, townShadowMapSize: 1024, ambientOcclusion: 1, aoResolution: 0.35, viewDistance: 800, peopleDetailDistance: 20, foliageDetailDistance: 45, buildingDetailDistance: 120, maxMarks: 30, maxWounds: 60, maxShards: 400, maxDebris: 300, maxRemains: 2000, maxLimbs: 80, maxActiveBodies: 150, maxParticles: 1000, maxWreckParts: 1500, blastBits: 40000, blastDetail: 0.5 },
-  medium: { maxPixelRatio: 1, antialias: true, shadows: true, shadowMapSize: 4096, shadowSoftness: 2, shadowRange: 80, townShadowMapSize: 2048, ambientOcclusion: 1, aoResolution: 0.4, viewDistance: 800, peopleDetailDistance: 40, foliageDetailDistance: 80, buildingDetailDistance: 200, maxMarks: 60, maxWounds: 200, maxShards: 2500, maxDebris: 800, maxRemains: 8000, maxLimbs: 300, maxActiveBodies: 400, maxParticles: 3000, maxWreckParts: 4000, blastBits: 100000, blastDetail: 1 },
-  high: { maxPixelRatio: 1.5, antialias: true, shadows: true, shadowMapSize: 8192, shadowSoftness: 2.5, shadowRange: 140, townShadowMapSize: 4096, ambientOcclusion: 1, aoResolution: 0.5, viewDistance: 800, peopleDetailDistance: 65, foliageDetailDistance: 130, buildingDetailDistance: 320, maxMarks: 120, maxWounds: 500, maxShards: 5000, maxDebris: 2000, maxRemains: 16000, maxLimbs: 600, maxActiveBodies: 1000, maxParticles: 8000, maxWreckParts: 8000, blastBits: 180000, blastDetail: 1.6 },
-  ultra: { maxPixelRatio: 2, antialias: true, shadows: true, shadowMapSize: 8192, shadowSoftness: 3, shadowRange: 220, townShadowMapSize: 4096, ambientOcclusion: 1, aoResolution: 0.75, viewDistance: 800, peopleDetailDistance: 110, foliageDetailDistance: 200, buildingDetailDistance: 500, maxMarks: 250, maxWounds: 1200, maxShards: 10000, maxDebris: 5000, maxRemains: 30000, maxLimbs: 1200, maxActiveBodies: 2500, maxParticles: 20000, maxWreckParts: 15000, blastBits: 300000, blastDetail: 2.5 },
+  low: { maxPixelRatio: 0.75, antialias: false, shadows: true, shadowMapSize: 2048, shadowSoftness: 1, shadowRange: 60, townShadowMapSize: 1024, ambientOcclusion: 1, aoResolution: 0.35, viewDistance: 800, peopleDetailDistance: 20, foliageDetailDistance: 45, buildingDetailDistance: 120, maxMarks: 30, maxWounds: 60, maxShards: 400, maxDebris: 300, maxRemains: 2000, maxLimbs: 80, maxParticles: 1000, maxWreckParts: 1500, blastBits: 40000, blastDetail: 0.5 },
+  medium: { maxPixelRatio: 1, antialias: true, shadows: true, shadowMapSize: 4096, shadowSoftness: 2, shadowRange: 80, townShadowMapSize: 2048, ambientOcclusion: 1, aoResolution: 0.4, viewDistance: 800, peopleDetailDistance: 40, foliageDetailDistance: 80, buildingDetailDistance: 200, maxMarks: 60, maxWounds: 200, maxShards: 2500, maxDebris: 800, maxRemains: 8000, maxLimbs: 300, maxParticles: 3000, maxWreckParts: 4000, blastBits: 100000, blastDetail: 1 },
+  high: { maxPixelRatio: 1.5, antialias: true, shadows: true, shadowMapSize: 8192, shadowSoftness: 2.5, shadowRange: 140, townShadowMapSize: 4096, ambientOcclusion: 1, aoResolution: 0.5, viewDistance: 800, peopleDetailDistance: 65, foliageDetailDistance: 130, buildingDetailDistance: 320, maxMarks: 120, maxWounds: 500, maxShards: 5000, maxDebris: 2000, maxRemains: 16000, maxLimbs: 600, maxParticles: 8000, maxWreckParts: 8000, blastBits: 180000, blastDetail: 1.6 },
+  ultra: { maxPixelRatio: 2, antialias: true, shadows: true, shadowMapSize: 8192, shadowSoftness: 3, shadowRange: 220, townShadowMapSize: 4096, ambientOcclusion: 1, aoResolution: 0.75, viewDistance: 800, peopleDetailDistance: 110, foliageDetailDistance: 200, buildingDetailDistance: 500, maxMarks: 250, maxWounds: 1200, maxShards: 10000, maxDebris: 5000, maxRemains: 30000, maxLimbs: 1200, maxParticles: 20000, maxWreckParts: 15000, blastBits: 300000, blastDetail: 2.5 },
 };
 
 export const DEFAULT_DETAIL: DetailLevel = 'medium';

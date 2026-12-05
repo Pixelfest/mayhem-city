@@ -48,9 +48,7 @@ describe('people', () => {
     }
   });
 
-  it('the classic woman has a skirt, a child has a bigger head for its height', () => {
-    expect(buildPerson(randomLook(new Rng(2), 'female')).getObjectByName('skirt')).toBeDefined();
-    expect(buildPerson(randomLook(new Rng(2), 'male')).getObjectByName('skirt')).toBeUndefined();
+  it('a child has a bigger head for its height', () => {
     const child = randomLook(new Rng(2), 'child');
     const adult = randomLook(new Rng(2), 'male');
     expect(personDims(child).headR / child.height).toBeGreaterThan(personDims(adult).headR / adult.height);

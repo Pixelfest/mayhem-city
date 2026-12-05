@@ -9,26 +9,24 @@ into a model by `buildPerson(look, pose)` (`personModel.ts`).
   Heights: a normal man is 1.80 m, so male 1.66–1.94, female 1.5–1.82, neutral 1.58–1.88, all
   children 1.05–1.35. The height is the first thing drawn from the seed, so with one seed the neutral
   adult is always between the woman and the man.
-- **Style:** the model. `classic` is the first all-box one (fits every kind; its woman and girl wear
-  a skirt). The others have knees and elbows and share one skeleton, so a style only decides which
-  shapes hang from it. `STYLE_KIND` says which kind each style is for, `DEFAULT_STYLE` what a person
-  wears unnamed (both in `core/city.ts`).
+- **Style:** the model, one per kind (the user chose them out of several options). All share one
+  skeleton, with knees and elbows, so a model only decides which shapes hang from it. `STYLE_KIND`
+  says which kind each is for, `DEFAULT_STYLE` which one a kind gets (both in `core/city.ts`).
 
-  | Kind | Styles | Default (chosen) | File |
-  |---|---|---|---|
-  | male | `jointed` (A), `soft` (B), `cartoon` (C) | `jointed`, you included | `styles.ts` |
-  | female | `casual`, `dress`, `sporty` | `casual` | `women.ts` |
-  | neutral | `hoodie`, `tunic`, `jacket` | `tunic` | `others.ts` |
-  | boy | `boy-shorts`, `boy-cap`, `boy-sport` | `boy-shorts` | `others.ts` |
-  | girl | `girl-dress`, `girl-ponytail`, `girl-dungarees` | `girl-dress` | `others.ts` |
-  | child | `kid-bowl`, `kid-hoodie`, `kid-beanie` | `kid-bowl` | `others.ts` |
+  | Kind | Style | File |
+  |---|---|---|
+  | male (you too) | `jointed` | `styles.ts` |
+  | female | `casual` | `women.ts` |
+  | neutral | `tunic` | `others.ts` |
+  | boy | `boy-shorts` | `others.ts` |
+  | girl | `girl-dress` | `others.ts` |
+  | child | `kid-bowl` | `others.ts` |
 
-- **Man A** (`jointed`): box head with no ears.
-- **`casual`, the chosen woman**: trousers, short sleeves, a bob with a fringe, on man A's setup.
+- **The man** (`jointed`): box head with no ears.
+- **The woman** (`casual`): trousers, short sleeves, a bob with a fringe, on the man's setup.
   No modeled bust, on purpose (the user had it removed).
-- **The options in `others.ts`** are outfits (clothes and face) on the same skeleton; their
-  proportions are in `look.ts`. Child styles must state child proportions (a style overrides the
-  kind's), or they come out as small adults.
+- **The models in `others.ts`** are outfits (clothes and face) on the same skeleton. Every kind's
+  proportions are in `look.ts`.
 - Long skirts and tunics would be pierced by the legs, so hems are short or flared and walk with
   shorter steps.
 - **Hair and hats are an option, never part of the model** (the user's rule: they must have no
@@ -36,8 +34,7 @@ into a model by `buildPerson(look, pose)` (`personModel.ts`).
   one is drawn from the seed unless the city file sets `hair`. Builders are in `people/hair.ts`, and
   everything they make hangs in one group named `headgear` beside the head. Rig, body parts, height,
   capsule and walk are identical whichever it is (`tests/unit/hair.test.ts`). Nothing may depend on
-  a particular hair part; destruction takes the whole group with the head. The round-headed
-  `classic`, `soft` and `cartoon` only have four shapes (`roundHeadHair`). Keep a few variants for
+  a particular hair part; destruction takes the whole group with the head. Keep a few variants for
   every kind.
 - **Faces are textures** (`face.ts`): 8×8 pixel art, no filtering, no modeled eyes, nose or
   mouth. One 16×8 image holds the face and a plain white half; the head's UVs show the face on the
@@ -46,18 +43,16 @@ into a model by `buildPerson(look, pose)` (`personModel.ts`).
   the box six times. Redraw a face by editing `FACES`.
 - **Parts** are separate named meshes (`head`, `torso`, `legL`, `shinL`, `armL`, `forearmL`…) so
   they can later come apart. Geometries are shared unit shapes that are only scaled (`parts.ts`).
-- **Pose and walking** (`walk.ts`): every style has the same rig (`userData.rig`), `applyWalk`
+- **Pose and walking** (`walk.ts`): every model has the same rig (`userData.rig`), `applyWalk`
   moves it and `GAITS` says how much per style. The body bobs on an inner `body` group, so a
   person's position never changes. `PeopleModule.update` advances walking people on the
   simulation clock (people with the same `seed` walk in step); the player's legs follow how far
   you really moved.
 - A city file person can set `kind`, `pose`, `style` and `hair` (defaults `male`, `standing`, and
-  `DEFAULT_STYLE` for the kind). Walking people walk on the spot. `?personStyle=` gives everyone
-  the style fits (you included) that style.
+  `DEFAULT_STYLE` for the kind). Walking people walk on the spot.
 
-Parts per model (seed 2426 / 29129): man classic 14 meshes / 184 triangles, jointed 22 / 264, soft
-24 / 1336, cartoon 25 / 964; woman casual 22 / 264, dress 24 / 288, sporty 23 / 276. Parts are not
-draw calls (see below). Thinner people get a thinner capsule (`personCapsule`).
+Parts per model (seed 2426 / 29129): the man 22 meshes / 264 triangles, the woman 22 / 264. Parts
+are not draw calls (see below). Thinner people get a thinner capsule (`personCapsule`).
 
 ## Drawing many people
 
@@ -106,12 +101,12 @@ Measured with 4000 people on an RTX 3070 laptop (medium, 1073×709). Live loop i
 Chromium on that GPU: 60 fps (its cap) at the opening view, zoomed in and zoomed out. Timed with
 the CPU made to wait for the GPU after every frame (which is stricter than live, where they
 overlap): zoomed in 19–26 ms (about 600 full), zoomed out 12–18 ms, whole crowd in view 13 ms,
-everyone in full 50 ms, `crowd-600` 7–9 ms; zoomed in with a 30 m switch distance, 15–16 ms. The
+everyone in full 50 ms, a crowd of 600 7–9 ms; zoomed in with a 30 m switch distance, 15–16 ms. The
 desktop app pane gave 17–25 fps, but only 17 with the people hidden too, so it is not a good judge.
 What costs most zoomed in is posing and drawing the full people. Next levers: a shorter switch
 distance, or walking full people on the graphics card too (joint chains, far more work than boxes).
 
-Many dying at once, `crowd-4000` from far above on the same laptop (medium, 1280×720, waiting for
+Many dying at once, a crowd of 4000 from far above on the same laptop (medium, 1280×720, waiting for
 the graphics card): 6–7 ms a frame before; while they fall about 20 ms with 1000 and 43 ms with
 3000, most of it processor time spent re-posing and copying them; 9–11 ms once they lie still.
 
@@ -130,15 +125,8 @@ Every person in the city file has an `id`, and tests find them by that id, never
   throws for an unknown id, so a typo fails the test instead of passing silently.
 - `mc.joints(id)` returns their joint angles and bob, to check the walk.
 
-The `man-styles` scenario shows the four man models side by side with name labels:
-`man-<style>-standing` faces you and `man-<style>-walking` is side-on, all with the same seed.
-`woman-styles` is the same for `woman-<option>-…`, with man A (`man-standing`, `man-walking`) for
-size. `neutral-styles`, `boy-styles`, `girl-styles` and `child-styles` show `man-standing` and
-`woman-standing` for size, then three options each: `neutral-<hoodie|tunic|jacket>-…`,
-`boy-<option>-…`, `girl-<option>-…`, `kid-<option>-…` (`-standing` / `-walking`). `crowd-300` and `crowd-600` are 75% adults and 25% children, genders equal (`man-1`, `woman-1`,
-`neutral-1`, `boy-1`, `girl-1`, `child-1`…), everyone in the default style, about half walking. `crowd-4000` (4008 people) is the same at the
-size the game aims for.
-`hair-and-hats` shows each chosen model in every hair and hat (`<kind>-<hair>`).
+`crowd-300` is 75% adults and 25% children, genders equal (`man-1`, `woman-1`, `neutral-1`,
+`boy-1`, `girl-1`, `child-1`…), about half walking.
 
 In the `empty` scenario (`public/cities/empty.json`) the six targets are on a row 6 m north of
 you, facing you, in the same order as the list: `man-standing` (0, -6), `man-walking` (1.5, -6),

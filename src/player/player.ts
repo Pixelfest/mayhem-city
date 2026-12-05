@@ -1,6 +1,6 @@
 import RAPIER, { type Collider, type KinematicCharacterController, type RigidBody } from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
-import { DEFAULT_STYLE, styleFits, type PersonStyle } from '../core/city';
+import { DEFAULT_STYLE } from '../core/city';
 import { DEG, facingToYaw, round, yawToFacing } from '../core/math';
 import type { GameModule } from '../core/module';
 import { GRAVITY, type World } from '../core/world';
@@ -45,14 +45,10 @@ export class PlayerModule implements GameModule {
   private lastZ = 0;
   private world!: World;
 
-  /** `style` is used when it is a man's style; you are a man. */
-  constructor(private readonly style?: PersonStyle) {}
-
   init(world: World): void {
     this.world = world;
     const spawn = world.city.player;
-    const style = this.style && styleFits(this.style, 'male') ? this.style : DEFAULT_STYLE.male;
-    this.look = randomLook(world.rng.fork('player'), 'male', style);
+    this.look = randomLook(world.rng.fork('player'), 'male', DEFAULT_STYLE.male);
     this.mesh = buildPerson(this.look);
     this.mesh.name = 'player';
     world.scene.add(this.mesh);

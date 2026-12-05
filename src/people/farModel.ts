@@ -65,7 +65,7 @@ export class FarModel {
     // Hair or a hat: a slab over the top and back of the head. Bald heads stay bare.
     const worn = model.getObjectByName('headgear')?.children[0] as THREE.Mesh | undefined;
     add(colorOf('cap', 'beanie', 'sunhat') ?? (worn && (worn.material as THREE.MeshStandardMaterial).color) ?? skin, 0, d.headY, d.headR * 0.65, d.headR * 1.86, d.headR * 0.9, d.headR * 1.96, 0, d.headR * 0.1);
-    const skirt = colorOf('skirt', 'hem');
+    const skirt = colorOf('hem');
     if (skirt) add(skirt, 0, d.legH, -d.legH * 0.12, d.hipW * 1.2, d.legH * 0.32, d.torsoD * 1.3);
   }
 

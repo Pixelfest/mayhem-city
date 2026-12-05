@@ -24,9 +24,9 @@ describe('city files', () => {
       'people[0].kind: expected one of male, female, neutral, boy, girl, child',
       'people[0].pose: expected one of standing, walking',
     ]);
-    expect(validateCity({ ...base, people: [{ id: 'a', x: 0, z: 0, facing: 0, style: 'soft' }] })).toEqual([]);
-    expect(validateCity({ ...base, people: [{ id: 'a', x: 0, z: 0, facing: 0, kind: 'female', style: 'soft' }] })).toEqual([
-      'people[0].style: "soft" is not a style for female people',
+    expect(validateCity({ ...base, people: [{ id: 'a', x: 0, z: 0, facing: 0, style: 'jointed' }] })).toEqual([]);
+    expect(validateCity({ ...base, people: [{ id: 'a', x: 0, z: 0, facing: 0, kind: 'female', style: 'jointed' }] })).toEqual([
+      'people[0].style: "jointed" is not a style for female people',
     ]);
   });
 

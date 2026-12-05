@@ -73,7 +73,7 @@ case:
 | `town-buildings` | 8.6 ms, 130 calls, 425k triangles | 5.7 ms, 117 calls, 348k | 8.1 ms, 138 calls, 290k |
 | `town-crowd` (+ 4000 people) | 9.7 ms, 125 calls, 600k | 8.8 ms, 178 calls, 601k | 12.7 ms, 151 calls, 1.0M |
 | `town-crowd` on ultra | 12.1 ms, 240 calls, 766k | 9.6 ms, 224 calls, 736k | 17.6 ms, 197 calls, 1.4M |
-| `crowd-4000` (for comparison) | 7.6 ms | 6.2 ms | 6.7 ms |
+| a crowd of 4000 (for comparison) | 7.6 ms | 6.2 ms | 6.7 ms |
 
 (`town-buildings` was measured before the shadow change ([Sun and shadows](game.md#sun-and-shadows)), which made `town-crowd` on medium
 about 1 ms slower.)

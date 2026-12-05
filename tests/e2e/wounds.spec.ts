@@ -74,13 +74,13 @@ test('a hand blows off and they run; a leg part blows off and they crawl; two pa
   expect(fled.action).toBe('flee');
   expect(Math.hypot(fled.x + 1.5, fled.z + 7)).toBeGreaterThan(3);
 
-  // The classic model, which has no knees or ankles, follows the same rules.
-  await shoot(page, 'classic', 'foot', 'R', 1.5);
-  expect(await person(page, 'classic')).toMatchObject({ condition: 'crawl', action: 'crawl' });
-  expect(await headHeight(page, 'classic')).toBeLessThan(0.8);
-  const down = await person(page, 'classic');
+  // A foot off, not only a leg, is enough to crawl.
+  await shoot(page, 'man-3', 'foot', 'R', 1.5);
+  expect(await person(page, 'man-3')).toMatchObject({ condition: 'crawl', action: 'crawl' });
+  expect(await headHeight(page, 'man-3')).toBeLessThan(0.8);
+  const down = await person(page, 'man-3');
   await wait(page, 4);
-  const later = await person(page, 'classic');
+  const later = await person(page, 'man-3');
   const crawled = Math.hypot(later.x - down.x, later.z - down.z);
   expect(crawled).toBeGreaterThan(0.8);
   expect(crawled).toBeLessThan(3);

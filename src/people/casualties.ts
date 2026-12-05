@@ -369,13 +369,11 @@ export class Casualties {
     const side = this.rng.chance(0.5) ? 1 : -1;
     const preset = this.preset.get(person);
     let kind = preset ?? (this.rng.pick(settings.choose[cause]) as DeathKind);
-    // Without knees there is no kneeling or folding up.
-    if (!rig.kneeL && (kind === 'knees' || kind === 'crumple')) kind = 'plank';
     let dying = death(kind, person.look, rig, back, side, settings, this.rng);
     // The way the fall goes, in the world.
     const way = new THREE.Vector3(0, 0, back ? 1 : -1).applyAxisAngle(UP, person.mesh.rotation.y);
     c.way.set(way.x, way.z);
-    if (!preset && kind !== 'crumple' && !this.hasRoom(person, dying)) dying = death(rig.kneeL ? 'crumple' : 'plank', person.look, rig, back, side, settings, this.rng);
+    if (!preset && kind !== 'crumple' && !this.hasRoom(person, dying)) dying = death('crumple', person.look, rig, back, side, settings, this.rng);
     c.dying = dying;
   }
 

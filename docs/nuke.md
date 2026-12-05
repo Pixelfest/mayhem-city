@@ -194,6 +194,6 @@ The bomber that flies in, sound, fallout, fires that spread.
 
   `buildings.damage.vaporised` counts every building taken away whole, `damage.ruined` every one
   cut down.
-- **Scenarios:** `nuke` (the 200-lot town from above, panel open) and `nuke-small` (40 lots).
+- **Scenarios:** `nuke` (the 200-lot town from above, panel open; `&lots=40` for a small one).
 - **Test files:** `tests/unit/nuke.test.ts` (radii, the wave, cutting, sampling, cutting solids and closing them, dust gone before the ground) and
   `tests/e2e/nuke.spec.ts`.

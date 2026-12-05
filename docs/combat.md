@@ -59,7 +59,7 @@ works the charging handle after an empty one) only draw.
 
 ## Damage to people
 
-Defined once for every model and style. **Children (`boy`, `girl`, `child`) are never wounded**
+Defined once for every model. **Children (`boy`, `girl`, `child`) are never wounded**
 (a deliberate limit, keep it): bullets are not tested against them, and gunfire nearby makes them
 run, unharmed.
 
@@ -71,16 +71,15 @@ run, unharmed.
   - a hit arm or leg part is blown off from there down; two parts off kill;
   - a leg part off means falling and crawling; an arm part off or a torso hit means panic and
     running.
-- **The head off** (`anatomy.sever` with `neck`): every style hangs the head, face, hair and hat
+- **The head off** (`anatomy.sever` with `neck`): every model hangs the head, face, hair and hat
   next to the `neck` mesh, so they are gathered into one piece at the top of the neck, which flies
   off like a limb (`gore.fling`, then the limb pile) and leaves a stump on the neck. The rig holds
   no head joint, so nothing needs unrigging. The neck is the real mesh (about 5 cm high), so
   neck shots are rare. A neck shot after the head is gone hits the stump: nothing more.
-- `people/anatomy.ts` reads the zone from the rig joint a mesh hangs from, so a new style needs no
-  damage code (`classic`, without knees and elbows, finds `hand*` and `shoe*` by name, and loses
-  whole limbs). The `neck` mesh is its own zone. Severing detaches that subtree, adds a `stump` mesh and swaps the rig's references to the joints
+- `people/anatomy.ts` reads the zone from the rig joint a mesh hangs from, so a new model needs no
+  damage code (only `hand*` and `shoe*` are found by name). The `neck` mesh is its own zone. Severing detaches that subtree, adds a `stump` mesh and swaps the rig's references to the joints
   that went for spare ones, so poses stop moving what came off. A unit test runs every
-  adult style.
+  adult model.
 - **Bullets hit the posed model's meshes**, not the physics capsule (`people.cast`); capsules are
   only for bumping into.
 - `people/casualties.ts` acts it out (flinch, flee, fall, crawl, die, dead) with the poses in
@@ -99,7 +98,7 @@ run, unharmed.
   Someone already down only goes limp. Times, pace, stagger distance and looseness are settings;
   the pose shapes are code, like the other poses.
 - With no room (a wall within reach of the fall) they crumple where they stand; this does not
-  check the crumple itself. `classic` has no knees, so `knees` and `crumple` become `plank`.
+  check the crumple itself.
 - `casualties.preset` makes someone die one set way (scenario `deaths`).
 
 ## What a bullet shows

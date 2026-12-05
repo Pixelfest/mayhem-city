@@ -26,48 +26,24 @@ export const POSES = ['standing', 'walking'] as const;
 export type Pose = (typeof POSES)[number];
 
 /**
- * Models to choose between. `classic` is the first, all-box model (any kind). The others have
- * knees and elbows: `jointed` (the chosen man), `soft` and `cartoon` for men (people/styles.ts),
- * `casual` (the chosen woman), `dress` and `sporty` for women (people/women.ts). Three options
- * each for the neutral adult, the boy, the girl and the neutral child (people/others.ts).
+ * The person models, one per body kind: `jointed` the man (people/styles.ts), `casual` the woman
+ * (people/women.ts), the rest the neutral adult and the children (people/others.ts).
  */
-export const PERSON_STYLES = [
-  'classic',
-  'jointed', 'soft', 'cartoon',
-  'casual', 'dress', 'sporty',
-  'hoodie', 'tunic', 'jacket',
-  'boy-shorts', 'boy-cap', 'boy-sport',
-  'girl-dress', 'girl-ponytail', 'girl-dungarees',
-  'kid-bowl', 'kid-hoodie', 'kid-beanie',
-] as const;
+export const PERSON_STYLES = ['jointed', 'casual', 'tunic', 'boy-shorts', 'girl-dress', 'kid-bowl'] as const;
 export type PersonStyle = (typeof PERSON_STYLES)[number];
 export const isPersonStyle = (v: unknown): v is PersonStyle => (PERSON_STYLES as readonly unknown[]).includes(v);
 
-/** The one kind each style is made for; `null` fits every kind. */
-export const STYLE_KIND: Record<PersonStyle, BodyKind | null> = {
-  classic: null,
+/** The one kind each style is made for. */
+export const STYLE_KIND: Record<PersonStyle, BodyKind> = {
   jointed: 'male',
-  soft: 'male',
-  cartoon: 'male',
   casual: 'female',
-  dress: 'female',
-  sporty: 'female',
-  hoodie: 'neutral',
   tunic: 'neutral',
-  jacket: 'neutral',
   'boy-shorts': 'boy',
-  'boy-cap': 'boy',
-  'boy-sport': 'boy',
   'girl-dress': 'girl',
-  'girl-ponytail': 'girl',
-  'girl-dungarees': 'girl',
   'kid-bowl': 'child',
-  'kid-hoodie': 'child',
-  'kid-beanie': 'child',
 };
-export const styleFits = (style: PersonStyle, kind: BodyKind): boolean => STYLE_KIND[style] === null || STYLE_KIND[style] === kind;
+export const styleFits = (style: PersonStyle, kind: BodyKind): boolean => STYLE_KIND[style] === kind;
 
-/** The model a person gets when the city file does not name one. */
 export const DEFAULT_STYLE: Record<BodyKind, PersonStyle> = {
   male: 'jointed',
   female: 'casual',

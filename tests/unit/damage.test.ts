@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { BODY_KINDS, PERSON_STYLES, styleFits } from '../../src/core/city';
 import { Rng } from '../../src/core/rng';
 import { castModel, sever, zoneOf } from '../../src/people/anatomy';
-import { ARM_ZONES, LEG_ZONES, ZONES, canBeWounded, condition, healthy, takeHit, type Zone } from '../../src/people/damage';
+import { ARM_ZONES, LEG_ZONES, ZONES, canBeWounded, condition, healthy, takeHit } from '../../src/people/damage';
 import { applyWalk, buildPerson, randomLook } from '../../src/people/personModel';
 import { blend, capture, crawling, flinching, lyingDead, running } from '../../src/people/reactions';
 
@@ -85,15 +85,12 @@ const meshes = (model: THREE.Object3D) => {
   return found;
 };
 
-/** The `classic` model has no knees or elbows: its legs and arms come off whole. */
-const zonesOf = (style: string): readonly Zone[] => (style === 'classic' ? ['head', 'neck', 'torso', 'upperArm', 'hand', 'thigh', 'foot'] : ZONES);
-
 describe('anatomy: one definition for every adult model', () => {
   it('each has every zone, on both sides', () => {
-    expect(MODELS.length).toBeGreaterThan(9);
+    expect(MODELS.length).toBe(3);
     for (const m of MODELS) {
       const where = meshes(build(m).model).map(zoneOf);
-      for (const zone of zonesOf(m.style)) {
+      for (const zone of ZONES) {
         const sides = new Set(where.filter((w) => w.zone === zone).map((w) => w.side));
         expect(sides.size, `${m.name} ${zone}`).toBe(zone === 'head' || zone === 'neck' || zone === 'torso' ? 1 : 2);
       }
@@ -102,7 +99,7 @@ describe('anatomy: one definition for every adult model', () => {
 
   it('each limb part comes off with everything below it, leaving a stump', () => {
     for (const m of MODELS)
-      for (const zone of [...ARM_ZONES, ...LEG_ZONES].filter((z) => zonesOf(m.style).includes(z))) {
+      for (const zone of [...ARM_ZONES, ...LEG_ZONES]) {
         const { look, model } = build(m);
         const before = meshes(model).length;
         const cut = sever(model, look, { zone, side: 'L' });
@@ -141,7 +138,7 @@ describe('anatomy: one definition for every adult model', () => {
       return found;
     };
     for (const m of MODELS)
-      for (const zone of [...ARM_ZONES, ...LEG_ZONES].filter((z) => zonesOf(m.style).includes(z))) {
+      for (const zone of [...ARM_ZONES, ...LEG_ZONES]) {
         const { look, model } = build(m);
         const { piece } = sever(model, look, { zone, side: 'L' })!;
         const lain = shape(piece);

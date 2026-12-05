@@ -14,12 +14,15 @@ async function boot(page: Page, query: string) {
   return errors;
 }
 
+/** A town of 40 lots, smaller than the `nuke` scenario's, so these tests stay quick. */
+const SMALL_TOWN = 'scenario=town-buildings&lots=40&people=2&cars=1&paused=1&detail=low';
+
 const snap = (page: Page) => page.evaluate(() => window.mc!.snapshot() as WorldSnapshot);
 const wait = (page: Page, seconds: number) => page.evaluate((s) => window.mc!.wait(s), seconds);
 
 test('a nuke counts down, can be stopped, and when it goes off flattens the middle of town', async ({ page }) => {
   test.setTimeout(120_000);
-  const errors = await boot(page, 'scenario=nuke-small&paused=1&detail=low');
+  const errors = await boot(page, SMALL_TOWN);
 
   // Stopped in time: nothing happens.
   await page.evaluate(() => window.mc!.nuke(0, 0, 0.2, 3));
@@ -79,7 +82,7 @@ test('a nuke counts down, can be stopped, and when it goes off flattens the midd
 });
 
 test('in the top view the panel shows where it reaches, and a click on the ground drops it', async ({ page }) => {
-  const errors = await boot(page, 'scenario=nuke-small&paused=1&detail=low');
+  const errors = await boot(page, SMALL_TOWN);
   const panel = page.locator('.nuke-panel');
   if (!(await panel.isVisible())) await page.locator('.nuke-open').click();
   await expect(panel).toBeVisible();

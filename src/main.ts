@@ -1,6 +1,5 @@
 import './style.css';
 import { createTestApi } from './api/testApi';
-import { isPersonStyle } from './core/city';
 import { JsonCitySource } from './core/citySource';
 import { isDetailLevel, loadDetailLevel } from './core/detail';
 import { TOWN_LOTS } from './core/roads';
@@ -14,9 +13,6 @@ import { DEFAULT_SCENARIO } from './scenarios';
  *   &seed=7           override the city's random seed
  *   &detail=low       low | medium | high | ultra (otherwise the last choice, or medium)
  *   &view=fps         start in first person (or top)
- *   &personStyle=dress  a model for everyone it fits: classic | jointed | soft | cartoon (men,
- *                       you included) | casual | dress | sporty (women) | hoodie | tunic | jacket
- *                       (neutral) | boy-… | girl-… | kid-… (children; see core/city.ts)
  *   &projection=ortho start the top view orthographic
  *   &paused=1         start paused; drive it with window.mc (tests)
  *   &lod=60           draw people simple beyond this many metres (0: everyone; otherwise the
@@ -35,7 +31,6 @@ const seedParam = params.get('seed');
 const detailParam = params.get('detail');
 const view = params.get('view');
 const projection = params.get('projection');
-const personStyle = params.get('personStyle');
 const lod = params.get('lod');
 const lots = Number(params.get('lots'));
 const people = params.get('people');
@@ -54,7 +49,6 @@ Game.create({
   detail: isDetailLevel(detailParam) ? detailParam : loadDetailLevel(),
   view: view === 'fps' || view === 'top' ? view : undefined,
   projection: projection === 'ortho' || projection === 'perspective' ? projection : undefined,
-  personStyle: isPersonStyle(personStyle) ? personStyle : undefined,
   paused: params.get('paused') === '1',
   peopleDetailDistance: lod !== null && Number.isFinite(Number(lod)) ? Number(lod) : undefined,
   lots: Number.isInteger(lots) && lots >= TOWN_LOTS.min && lots <= TOWN_LOTS.max ? lots : undefined,

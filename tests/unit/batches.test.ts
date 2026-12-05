@@ -215,10 +215,10 @@ describe('people batches', () => {
   });
 
   it('keeps every part of every style on when re-posed, also after losing a hand and a shin', () => {
-    const styles = Object.entries(STYLE_KIND) as [PersonStyle, BodyKind | null][];
+    const styles = Object.entries(STYLE_KIND) as [PersonStyle, BodyKind][];
     for (const [style, kind] of styles) {
       for (const hair of ['short', 'cap'] as const) {
-        const look = { ...randomLook(new Rng(7), kind ?? 'male', style), hairStyle: hair };
+        const look = { ...randomLook(new Rng(7), kind, style), hairStyle: hair };
         const person: Drawn = { mesh: buildPerson(look, 'standing'), look, pose: 'standing', phase: 0, wounded: true, revision: 0 };
         const b = drawn([person]);
         b.sync(view(0, 1000));

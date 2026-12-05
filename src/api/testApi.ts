@@ -224,7 +224,7 @@ export function createTestApi(game: Game): MayhemTestApi {
       const size = (m: THREE.Mesh) => m.scale.x * m.scale.y * m.scale.z;
       model.traverse((o) => {
         const mesh = o as THREE.Mesh;
-        if (!mesh.isMesh || mesh.name === 'stump' || mesh.name === 'wound' || mesh.name === 'skirt' || mesh.name === 'hem') return;
+        if (!mesh.isMesh || mesh.name === 'stump' || mesh.name === 'wound' || mesh.name === 'hem') return;
         const at = zoneOf(mesh);
         if (at.zone !== zone || (zone !== 'head' && zone !== 'neck' && zone !== 'torso' && at.side !== side)) return;
         if (!best || size(mesh) > size(best)) best = mesh;

@@ -7,7 +7,7 @@ import { rigOf } from './walk';
 /**
  * Which part of a body a mesh belongs to, and how to take it off. It reads the shared rig (the
  * joint a part hangs from), so it works for every style without any style knowing about damage.
- * Only the `classic` model has no knees, ankles or elbows: its shoes and hands are found by name.
+ * Hands and shoes are found by their own name.
  */
 export interface Where {
   zone: Zone;
@@ -18,9 +18,9 @@ export const STUMP_COLOR = 0x7c0a0a;
 
 const JOINT_ZONE: Record<string, Zone> = { ankle: 'foot', knee: 'shin', hip: 'thigh', elbow: 'forearm', shoulder: 'upperArm' };
 const JOINT = /^(ankle|knee|hip|elbow|shoulder)([LR])$/;
-const HEAD_PARTS = new Set(['head', 'nose', 'eye', 'eyeWhite', 'ear', 'mouth', 'headgear']);
+const HEAD_PARTS = new Set(['head', 'headgear']);
 /** Loose clothing: what is behind it counts, when there is something. */
-const CLOTH = new Set(['skirt', 'hem']);
+const CLOTH = new Set(['hem']);
 
 export function zoneOf(mesh: THREE.Object3D): Where {
   const named = /^(hand|shoe)([LR])$/.exec(mesh.name);

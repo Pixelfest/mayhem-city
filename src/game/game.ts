@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import type { PersonStyle } from '../core/city';
 import type { CitySource } from '../core/citySource';
 import { nextTimeScale } from '../core/clock';
 import { DETAIL, saveDetailLevel, type DetailLevel } from '../core/detail';
@@ -43,8 +42,6 @@ export interface GameOptions {
   detail: DetailLevel;
   view?: ViewMode;
   projection?: Projection;
-  /** Give everyone it fits, you included, this model. */
-  personStyle?: PersonStyle;
   /** Start paused (tests do this, then use mc.step). */
   paused?: boolean;
   /** Overrides the detail level's distance (metres) beyond which people are drawn simple. */
@@ -155,9 +152,9 @@ export class Game {
     const buildings = await world.add(new BuildingsModule());
     const foliage = await world.add(new FoliageModule());
     const gore = await world.add(new GoreModule());
-    const people = await world.add(new PeopleModule(o.personStyle));
+    const people = await world.add(new PeopleModule());
     people.casualties.gore = gore;
-    const player = await world.add(new PlayerModule(o.personStyle));
+    const player = await world.add(new PlayerModule());
     // After the player: walkers step around where you are.
     const walkers = await world.add(new PedestriansModule(people, player));
     // After the walkers: cars use their crossings and say when they may cross.

@@ -17,9 +17,9 @@ const build = (kind: (typeof BODY_KINDS)[number], style: (typeof PERSON_STYLES)[
 };
 
 describe('deaths', () => {
-  it('each ends lying on the ground, for every jointed adult model, either way round', () => {
+  it('each ends lying on the ground, for every adult model, either way round', () => {
     for (const kind of BODY_KINDS.filter(canBeWounded))
-      for (const style of PERSON_STYLES.filter((s) => styleFits(s, kind) && s !== 'classic'))
+      for (const style of PERSON_STYLES.filter((s) => styleFits(s, kind)))
         for (const name of DEATHS)
           for (const [back, side] of [[true, 1], [false, -1]] as const) {
             const { look, model } = build(kind, style);
@@ -38,21 +38,9 @@ describe('deaths', () => {
           }
   });
 
-  it('the classic model, without knees, ends lying too in the deaths it can have', () => {
-    for (const name of ['plank', 'spin', 'stagger'] as const) {
-      const { look, model } = build('male', 'classic');
-      const dying = death(name, look, rigOf(model)!, true, 1, PEOPLE_SETTINGS.death, new Rng(3));
-      poseDeath(model, capture(model), dying, deathTime(dying));
-      model.updateMatrixWorld(true);
-      const box = new THREE.Box3().setFromObject(model);
-      expect(box.max.y, name).toBeLessThan(0.9);
-      expect(box.min.y, name).toBeGreaterThan(-0.35);
-    }
-  });
-
   it('lying on a side, the top arm and leg drop to the ground instead of staying held out', () => {
-    for (const style of ['classic', 'jointed', 'casual', 'tunic'] as const)
-      for (const name of style === 'classic' ? (['spin'] as const) : (['spin', 'crumple'] as const))
+    for (const style of ['jointed', 'casual', 'tunic'] as const)
+      for (const name of ['spin', 'crumple'] as const)
         for (const side of [1, -1] as const) {
           const { look, model } = build(style === 'casual' ? 'female' : style === 'tunic' ? 'neutral' : 'male', style);
           const dying = death(name, look, rigOf(model)!, true, side, PEOPLE_SETTINGS.death, new Rng(3));

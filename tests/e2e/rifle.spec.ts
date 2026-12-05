@@ -60,10 +60,10 @@ test('the AK: six hits kill, a limb still comes off, one in the head kills', asy
   await shoot(page, 'man-2', 'hand', 'rifle', 'R');
   expect(await person(page, 'man-2')).toMatchObject({ condition: 'panic', lost: [{ zone: 'hand', side: 'R' }], damage: 1 });
 
-  await shoot(page, 'classic', 'head', 'rifle');
-  expect(await person(page, 'classic')).toMatchObject({ condition: 'dead' });
-  expect(await hasHead(page, 'classic')).toBe(true);
-  expect((await snap(page)).rifle.hits.at(-1)).toMatchObject({ target: 'classic', zone: 'head' });
+  await shoot(page, 'man-3', 'head', 'rifle');
+  expect(await person(page, 'man-3')).toMatchObject({ condition: 'dead' });
+  expect(await hasHead(page, 'man-3')).toBe(true);
+  expect((await snap(page)).rifle.hits.at(-1)).toMatchObject({ target: 'man-3', zone: 'head' });
   expect(errors).toEqual([]);
 });
 

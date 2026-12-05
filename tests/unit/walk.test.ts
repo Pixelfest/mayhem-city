@@ -6,9 +6,8 @@ import { Rng } from '../../src/core/rng';
 import { applyPose, applyWalk, buildPerson, personDims, randomLook, rigOf } from '../../src/people/personModel';
 
 const PHASES = Array.from({ length: 16 }, (_, i) => (i / 16) * Math.PI * 2);
-const WOMEN = ['casual', 'dress', 'sporty'] as const;
-const kindOf = (style: PersonStyle) => STYLE_KIND[style] ?? 'male';
-const OTHERS = PERSON_STYLES.slice(PERSON_STYLES.indexOf('hoodie'));
+const kindOf = (style: PersonStyle) => STYLE_KIND[style];
+const OTHERS = PERSON_STYLES.slice(PERSON_STYLES.indexOf('tunic'));
 const model = (style: PersonStyle) => buildPerson(randomLook(new Rng(2426), kindOf(style), style));
 
 function triangles(g: THREE.Object3D): number {
@@ -89,21 +88,21 @@ describe('person models', () => {
     expect(other.material).toBe(material);
   });
 
-  it.each(['jointed', 'soft', 'cartoon', ...WOMEN] as const)('%s: knees and elbows bend while walking, standing is straight', (style) => {
+  it.each(PERSON_STYLES)('%s: knees and elbows bend while walking, standing is straight', (style) => {
     const g = model(style);
     const rig = rigOf(g)!;
-    expect([rig.hipL, rig.kneeL!, rig.elbowL!].map((j) => Math.abs(j.rotation.x))).toEqual([0, 0, 0]);
+    expect([rig.hipL, rig.kneeL, rig.elbowL].map((j) => Math.abs(j.rotation.x))).toEqual([0, 0, 0]);
     const knees = PHASES.map((p) => {
       applyWalk(g, p);
-      return rig.kneeL!.rotation.x;
+      return rig.kneeL.rotation.x;
     });
     expect(Math.min(...knees)).toBeLessThan(-0.6); // bends back, never forward
     expect(Math.max(...knees)).toBeLessThanOrEqual(0);
     applyPose(g, 'standing');
-    expect(Math.abs(rig.kneeL!.rotation.x) + Math.abs(rig.body.position.y)).toBe(0);
+    expect(Math.abs(rig.kneeL.rotation.x) + Math.abs(rig.body.position.y)).toBe(0);
   });
 
-  it.each(['jointed', 'soft', 'cartoon', ...WOMEN, ...OTHERS] as const)('%s: a foot stays on the ground through the whole stride', (style) => {
+  it.each(PERSON_STYLES)('%s: a foot stays on the ground through the whole stride', (style) => {
     const g = model(style);
     for (const phase of PHASES) {
       applyWalk(g, phase);
@@ -111,12 +110,12 @@ describe('person models', () => {
     }
   });
 
-  it.each(WOMEN)('%s: a box head with her own pixel face and square hair, and a woman\'s frame', (style) => {
-    const look = randomLook(new Rng(2426), 'female', style);
+  it('casual: a box head with her own pixel face and square hair, and a woman\'s frame', () => {
+    const look = randomLook(new Rng(2426), 'female', 'casual');
     const g = buildPerson(look);
     const head = g.getObjectByName('head') as THREE.Mesh;
     expect(head.geometry.groups).toEqual([]);
-    expect(head.material).toBe(faceMaterial(style, look.skin));
+    expect(head.material).toBe(faceMaterial('casual', look.skin));
     for (const n of ['hair', 'hairBack', 'hairSideL', 'hairSideR']) expect(g.getObjectByName(n), n).toBeDefined();
     expect(g.getObjectByName('ear')).toBeUndefined();
     // Narrower shoulders than man A, and hips wider relative to them.

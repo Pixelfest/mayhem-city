@@ -32,9 +32,7 @@ opens `?scenario=town-buildings&seed=<seed>&lots=<lots>&people=<n>&view=fps`, wh
 
 **Scenario picker:** `http://localhost:5173/scenarios.html` (also the "Scenarios" link in the
 game). Scenarios: `empty`, `shooting-range`, `rocket-range` (people at set distances from a marked spot,
-and buildings to break up and bring down), `wounds`, `deaths`, `man-styles`, `woman-styles`, `neutral-styles`, `boy-styles`,
-`girl-styles`, `child-styles`, `hair-and-hats`, `town-voronoi` (a generated old town with streets
-and about 100 lots, no buildings; `&seed=2` gives another), `town-buildings` (a town of about 200
+and buildings to break up and bring down), `wounds`, `deaths`, `town-buildings` (a town of about 200
 lots with buildings, gardens, car parks, street trees, people and cars; `&seed=`, `&lots=`, `&people=`, `&cars=`),
 `town-people` (a small town to watch the walkers in), `town-crowd` (the
 same town with 4000 people on its sidewalks, a speed check), `building-types`
@@ -45,12 +43,7 @@ and North Brabant, ten apartment buildings and ten offices, each in its own styl
 `town-traffic` (a small town with cars driving and parked; `&cars=`), `junction` (four cars at a
 crossroads at once), `zebra` (a car stops for you on a zebra crossing), `car-damage` (shoot a
 car and it flees, running down people in its lane; rocket the parked ones into pieces),
-`nuke` (the 200-lot town from above with the nuke panel open), `nuke-small` (a 40-lot town for it),
-`crowd-300`, `crowd-600`, `crowd-4000`.
-`&personStyle=` gives everyone that model fits, you included: `classic`, `jointed`, `soft`,
-`cartoon` (men), `casual`, `dress`, `sporty` (women), `hoodie`, `tunic`, `jacket` (neutral),
-`boy-shorts`, `boy-cap`, `boy-sport`, `girl-dress`, `girl-ponytail`, `girl-dungarees`, `kid-bowl`,
-`kid-hoodie`, `kid-beanie`.
+`nuke` (the 200-lot town from above with the nuke panel open), `crowd-300`.
 `&lod=<metres>` sets how far away people are drawn as simple boxes (`0`: everyone, `10000`: nobody).
 
 ## Controls

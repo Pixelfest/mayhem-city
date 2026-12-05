@@ -65,7 +65,7 @@ export const SCENARIOS: Scenario[] = [
     id: 'wounds',
     title: 'Wounds',
     description:
-      'First person with the handgun and a row of people 7 m ahead: man, woman, neutral adult, the classic man, another man and woman, and a child (ids man, woman, neutral, classic, man-2, woman-2, child). Head kills, the neck takes the head off, two in the body kill (six from the AK, press 2), an arm or hand off: panic; a leg or foot off: crawl; two parts off: dead. The child cannot be wounded.',
+      'First person with the handgun and a row of people 7 m ahead: man, woman, neutral adult, two more men and a woman, and a child (ids man, woman, neutral, man-3, man-2, woman-2, child). Head kills, the neck takes the head off, two in the body kill (six from the AK, press 2), an arm or hand off: panic; a leg or foot off: crawl; two parts off: dead. The child cannot be wounded.',
     city: 'wounds',
     view: 'fps',
   },
@@ -82,83 +82,6 @@ export const SCENARIOS: Scenario[] = [
         game.people.casualties.preset.set(person, kind);
         game.world.scene.add(label(kind, person.mesh.position.x, 2.35, person.mesh.position.z));
       }
-    },
-  },
-  {
-    id: 'man-styles',
-    title: 'Man models',
-    description:
-      'The man in four models side by side, each standing (seen from the front) and walking on the spot (seen from the side): classic, A jointed, B soft, C cartoon. Ids man-<style>-standing and man-<style>-walking.',
-    city: 'man-styles',
-    setup: (game) => compare(game, ['classic', 'A \u00b7 jointed', 'B \u00b7 soft', 'C \u00b7 cartoon']),
-  },
-  {
-    id: 'woman-styles',
-    title: 'Woman options',
-    description:
-      'The woman is option 1. Three options for the woman next to man A for size, each standing (facing you) and walking on the spot (side-on): 1 casual, 2 dress, 3 sporty. Ids woman-<option>-standing and woman-<option>-walking, and man-standing / man-walking.',
-    city: 'woman-styles',
-    setup: (game) => compare(game, ['man A', '1 \u00b7 casual', '2 \u00b7 dress', '3 \u00b7 sporty']),
-  },
-  {
-    id: 'neutral-styles',
-    title: 'Neutral adult options',
-    description:
-      'Man A and the woman for size, then three options for the neutral adult, each standing (facing you) and walking on the spot (side-on): 1 hoodie, 2 tunic, 3 jacket. Ids neutral-<option>-standing and -walking.',
-    city: 'neutral-styles',
-    setup: (game) => compare(game, ['size', '1 \u00b7 hoodie', '2 \u00b7 tunic', '3 \u00b7 jacket']),
-  },
-  {
-    id: 'boy-styles',
-    title: 'Boy options',
-    description:
-      'Man A and the woman for size, then three options for the boy: 1 shorts, 2 cap, 3 sport. Ids boy-<option>-standing and -walking.',
-    city: 'boy-styles',
-    setup: (game) => compare(game, ['size', '1 \u00b7 shorts', '2 \u00b7 cap', '3 \u00b7 sport']),
-  },
-  {
-    id: 'girl-styles',
-    title: 'Girl options',
-    description:
-      'Man A and the woman for size, then three options for the girl: 1 dress, 2 ponytail, 3 dungarees. Ids girl-<option>-standing and -walking.',
-    city: 'girl-styles',
-    setup: (game) => compare(game, ['size', '1 \u00b7 dress', '2 \u00b7 ponytail', '3 \u00b7 dungarees']),
-  },
-  {
-    id: 'child-styles',
-    title: 'Neutral child options',
-    description:
-      'Man A and the woman for size, then three options for the neutral child: 1 bowl cut, 2 hoodie, 3 beanie. Ids kid-<option>-standing and -walking.',
-    city: 'child-styles',
-    setup: (game) => compare(game, ['size', '1 \u00b7 bowl', '2 \u00b7 hoodie', '3 \u00b7 beanie']),
-  },
-  {
-    id: 'hair-and-hats',
-    title: 'Hair and hats',
-    description:
-      'Each chosen model with every hair and hat it comes in, one row per kind, from the front row back: neutral child, girl, boy, woman, neutral adult, man. Ids <kind>-<hair>, for example female-sunhat.',
-    city: 'hair-and-hats',
-    setup: (game) => {
-      game.rig.distance = 16;
-      game.rig.pitch = (40 * Math.PI) / 180;
-      game.rig.target.set(0, 0.5, -10.5);
-      game.rig.placeTop();
-    },
-  },
-  {
-    id: 'town-voronoi',
-    title: 'Old town streets',
-    description:
-      'A generated old town: streets with sidewalks, centre lines and zebra crossings, about 100 lots, a square and three parks. You start on a street beside the square. In the top view, double-click to stand there. Add &seed=2 (or any number) for another town.',
-    city: 'town-voronoi',
-    setup: (game) => {
-      game.ground.grid.visible = false;
-      const spot = game.roads.viewpoint();
-      if (spot) game.player.teleport(spot.x, spot.z, spot.facing);
-      game.rig.distance = 420;
-      game.rig.pitch = (72 * Math.PI) / 180;
-      game.rig.target.set(0, 0, 0);
-      game.rig.placeTop();
     },
   },
   {
@@ -354,41 +277,11 @@ export const SCENARIOS: Scenario[] = [
     },
   },
   {
-    id: 'nuke-small',
-    title: 'Nuke on a small town',
-    description:
-      'A small town (40 lots, 2 walkers and 1 car per lot) from high up, for testing the nuke: mc.nuke(x, z, kt, countdown) drops one, or use the panel (N). A bomb of 0.2 kt on the middle flattens about 23 m and damages out to about 64 m.',
-    city: 'town-buildings',
-    prepare: (city) => ({ ...city, name: 'Small town for a nuke', town: city.town && { ...city.town, lots: 40 }, settings: { ...city.settings, people: { perLot: 2 }, cars: { perLot: { core: 1, inner: 1, outskirts: 1 } } } }),
-    setup: (game) => {
-      game.ground.grid.visible = false;
-      game.rig.distance = 200;
-      game.rig.pitch = (48 * Math.PI) / 180;
-      game.rig.target.set(0, 0, 0);
-      game.rig.placeTop();
-    },
-  },
-  {
     id: 'crowd-300',
     title: 'Crowd of 300',
     description: '225 adults (75 men, 75 women, 75 neutral) and 75 children (25 boys, 25 girls, 25 neutral) north of you, about half of them walking on the spot. A speed check.',
     city: 'crowd-300',
     setup: (game) => overview(game, -17, 38),
-  },
-  {
-    id: 'crowd-600',
-    title: 'Crowd of 600',
-    description: '450 adults (150 men, 150 women, 150 neutral) and 150 children (50 boys, 50 girls, 50 neutral) north of you, about half of them walking on the spot. A speed check.',
-    city: 'crowd-600',
-    setup: (game) => overview(game, -27, 55),
-  },
-  {
-    id: 'crowd-4000',
-    title: 'Crowd of 4000',
-    description:
-      'The size the game aims for (4008, to split evenly): 3006 adults and 1002 children, genders equal, about half walking. Slow to load. A speed check: zoom, pan and turn.',
-    city: 'crowd-4000',
-    setup: (game) => overview(game, -30, 55),
   },
 ];
 
@@ -426,15 +319,6 @@ function overview(game: Game, z: number, distance: number): void {
   game.rig.distance = distance;
   game.rig.pitch = (36 * Math.PI) / 180;
   game.rig.target.set(0, 0, z);
-  game.rig.placeTop();
-}
-
-/** Name the four standing/walking pairs of a comparison city and frame them. */
-function compare(game: Game, names: readonly string[]): void {
-  [-5.15, -1.75, 1.65, 5.05].forEach((x, i) => game.world.scene.add(label(names[i], x, 2.35, -6)));
-  game.rig.distance = 9;
-  game.rig.pitch = (17 * Math.PI) / 180;
-  game.rig.target.set(0, 0.9, -6);
   game.rig.placeTop();
 }
 

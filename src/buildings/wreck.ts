@@ -104,11 +104,6 @@ export class Wreck {
     this.next = Math.min(this.next, this.s.wave);
   }
 
-  /** Its colours changed (scorched): every storey is drawn again. */
-  repaint(): void {
-    for (let k = 0; k < this.storeys; k++) this.dirty.add(k);
-  }
-
   /** Redraw the storeys that changed. */
   redraw(): void {
     for (const k of this.dirty) {

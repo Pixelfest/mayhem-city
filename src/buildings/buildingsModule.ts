@@ -345,11 +345,6 @@ export class BuildingsModule implements GameModule {
     return found;
   }
 
-  /** Whether this collider is a building's. */
-  owns(collider: number): boolean {
-    return this.byCollider.has(collider);
-  }
-
   /** Is a building between these two points? */
   blocks(world: World, from: THREE.Vector3, to: THREE.Vector3): boolean {
     const way = to.clone().sub(from);

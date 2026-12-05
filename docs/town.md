@@ -25,4 +25,4 @@
   `radius`, which the generator stores in the graph (like `lotArea`), so moving a street on the
   edge never shifts the zones (and so the buildings) elsewhere; a hand-written graph without it is
   measured from its outer sidewalk. Lot sizes and cut rules are in `world/roads/settings.ts`.
-- `town.buildings: false` keeps a town to streets, parks and squares (`town-voronoi` does).
+- `town.buildings: false` keeps a town to streets, parks and squares.

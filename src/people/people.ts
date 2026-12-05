@@ -1,6 +1,6 @@
 import RAPIER, { type RigidBody } from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
-import { DEFAULT_STYLE, styleFits, type BodyKind, type HairStyle, type PersonSpec, type PersonStyle, type Pose } from '../core/city';
+import { DEFAULT_STYLE, type BodyKind, type HairStyle, type PersonSpec, type PersonStyle, type Pose } from '../core/city';
 import { facingToYaw, round, yawToFacing } from '../core/math';
 import type { DetailSettings } from '../core/detail';
 import type { GameModule } from '../core/module';
@@ -108,9 +108,6 @@ export class PeopleModule implements GameModule {
   /** The stride every walker advances by: each one's phase is this plus their own offset. */
   stride = 0;
 
-  /** `style` overrides the model of everyone it fits (`?personStyle=`). */
-  constructor(private readonly style?: PersonStyle) {}
-
   init(world: World): void {
     world.scene.add(this.batches.group);
     this.casualties.init(world);
@@ -124,8 +121,7 @@ export class PeopleModule implements GameModule {
     const rng = spec.seed !== undefined ? new Rng(spec.seed) : world.rng.fork(`person:${spec.id}`);
     const kind = spec.kind ?? 'male';
     const pose = spec.pose ?? 'standing';
-    const override = this.style && styleFits(this.style, kind) ? this.style : undefined;
-    const look = randomLook(rng, kind, override ?? spec.style ?? DEFAULT_STYLE[kind]);
+    const look = randomLook(rng, kind, spec.style ?? DEFAULT_STYLE[kind]);
     // Replaced after drawing, so naming one changes nothing else about the person.
     if (spec.hair) look.hairStyle = spec.hair;
     // People with the same seed walk in step (handy for comparing models); others do not.

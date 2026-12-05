@@ -112,8 +112,6 @@ export const PEOPLE_SETTINGS = {
     /** With it: how far the body hops (m per radian of jolt) and each arm kicks (left, right). */
     joltHop: 0.08,
     joltArms: [1.2, 0.8] as [number, number],
-    /** Share of the jolt for a model without a spine, whose whole body takes it. */
-    joltWhole: 0.3,
     /** Size (m) of the wound where the bullet goes in, and of the bigger one where it comes out. */
     entryWound: 0.045,
     exitWound: 0.085,
