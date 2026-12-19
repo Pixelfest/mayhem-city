@@ -1060,7 +1060,7 @@ export class CarsModule implements GameModule {
     }
   }
 
-  /** It blows up: an explosion where it stood, its body and wheels thrown about in pieces, and it is gone. */
+  /** It blows up: an explosion where it stood, its body and wheels thrown about in pieces that vanish, and it is gone. */
   private blowUp(car: Car): void {
     const dm = car.damage;
     const s = this.settings.damage.pieces;
@@ -1128,7 +1128,9 @@ export class CarsModule implements GameModule {
       const velocity = away.normalize().multiplyScalar(r.range(...s.speed));
       velocity.y = r.range(...s.lift);
       const spin = new THREE.Vector3(r.range(-s.spin, s.spin), r.range(-s.spin, s.spin), r.range(-s.spin, s.spin));
-      this.buildings?.throwPiece(new Float32Array(list.pos), new Float32Array(list.col), false, velocity, spin);
+      // Flying debris only: it shrinks away and nothing of the car is left lying.
+      const life = { left: r.range(...s.life), fade: s.fade };
+      this.buildings?.throwPiece(new Float32Array(list.pos), new Float32Array(list.col), false, velocity, spin, life);
       this.pieces++;
     }
     this.world.sound.emit('crash', centre.x, centre.y, centre.z, 1.5);

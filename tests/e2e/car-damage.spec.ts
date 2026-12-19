@@ -75,12 +75,26 @@ test('car damage: a rocket blows a parked car to pieces, and the one beside it g
   const r = await page.evaluate(() => {
     const mc = window.mc!;
     const colliders = mc.snapshot().physics.colliders;
+    const lying = mc.snapshot().buildings.damage.lying;
     mc.blast(-9, 0.6, 30);
     mc.wait(1.5);
     const soon = mc.cars();
     const snapSoon = mc.snapshot();
     mc.wait(9);
-    return { colliders, soon, snapSoon: snapSoon.cars, collidersSoon: snapSoon.physics.colliders, late: mc.cars(), snap: mc.snapshot().cars };
+    // Long after the second car went: its pieces too are all gone, none came to lie.
+    mc.wait(5);
+    const end = mc.snapshot();
+    return {
+      colliders,
+      soon,
+      snapSoon: snapSoon.cars,
+      collidersSoon: snapSoon.physics.colliders,
+      late: mc.cars(),
+      snap: end.cars,
+      lying,
+      lyingEnd: end.buildings.damage.lying,
+      flyingEnd: end.buildings.damage.flying,
+    };
   });
   await page.screenshot({ path: 'test-results/car-damage-rocket.png' });
   const of = (list: typeof r.soon, id: string) => list.find((c) => c.id === id)!;
@@ -92,5 +106,8 @@ test('car damage: a rocket blows a parked car to pieces, and the one beside it g
   expect(of(r.soon, 'parked-2').health).toBeLessThan(100);
   expect(of(r.late, 'parked-2').state).toBe('wrecked');
   expect(r.snap.wrecked).toBe(2);
+  // Nothing of the cars is left: no pieces in the air, none lying.
+  expect(r.flyingEnd).toBe(0);
+  expect(r.lyingEnd).toBe(r.lying);
   expect(errors).toEqual([]);
 });
