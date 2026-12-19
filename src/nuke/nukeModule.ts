@@ -18,6 +18,8 @@
  * whether it is worked out ahead or at the blast), so the blast itself has little left to do.
  * Add it after the blast module.
  */
+import type { FireRegistry } from '../fire/registry';
+import { ruinFirePosition } from '../fire/ruinFire';
 import * as THREE from 'three';
 import type { BlastModule } from '../blast/blastModule';
 import type { BuildingsModule } from '../buildings/buildingsModule';
@@ -96,6 +98,7 @@ interface Bomb {
   carsTo: number;
   plantsTo: number;
   burning: number;
+  fireCells: Set<string>;
   /** Seconds since the wave was done (-1 while it runs). */
   done: number;
   /** What it did: buildings gone, blown to dust, left as stumps, cut down. */
@@ -134,9 +137,13 @@ export class NukeModule implements GameModule {
     private readonly foliage: FoliageModule,
     private readonly cars: CarsModule,
     private readonly blast: BlastModule,
+    private readonly fires?: FireRegistry,
   ) {}
 
+  private world!: World;
+
   init(world: World): void {
+    this.world = world;
     this.settings = nukeSettings(world.city);
     this.rng = world.rng.fork('nuke');
     this.group.name = 'nuke';
@@ -335,6 +342,7 @@ export class NukeModule implements GameModule {
     const fx = this.effects(p.kt);
     const ground = this.people.casualties.groundAt(p.x, 0.5, p.z);
     const origin = new THREE.Vector3(p.x, ground, p.z);
+    this.world.sound.emit('nuke', p.x, ground + fx.flatten * 0.5, p.z, p.kt);
     const rng = this.rng.fork(this.dropped);
     const n = this.dropped++;
     const reach = fx.panic;
@@ -374,6 +382,7 @@ export class NukeModule implements GameModule {
       carsTo: 0,
       plantsTo: 0,
       burning: 0,
+      fireCells: new Set(),
       done: -1,
       vaporised: 0,
       blown: 0,
@@ -427,6 +436,8 @@ export class NukeModule implements GameModule {
       this.reachPlants(b);
       const f = Math.min(b.front, b.fx.edge);
       if (f > b.carsTo) {
+        if (b.carsTo < b.fx.flatten)
+          this.buildings.publicSitesWave(b.origin, b.carsTo, Math.min(f, b.fx.flatten), b.fx.vaporise);
         b.cars += this.cars.nuke(b.origin.x, b.origin.z, b.carsTo, f, b.fx.vaporise);
         b.carsTo = f;
       }
@@ -465,6 +476,7 @@ export class NukeModule implements GameModule {
       const panes = this.buildings.cutDown(id, ready.low, (x, y, z) => y < keep(x, z) - lean);
       if (!panes) continue;
       this.ruins.add(ready.below);
+      this.ruinFire(b, id, ready.below);
       this.throwDust(b, ready.points);
       const d = this.settings.bits.dust;
       if (panes.length) this.throwDust(b, panePoints(panes, Math.max(1, Math.round(d.perPane * this.fine)), d.glass, b.rng));
@@ -484,6 +496,7 @@ export class NukeModule implements GameModule {
       const { id, distance } = b.inner.shift()!;
       const ready = this.readyFor(b, id, distance);
       if (!ready || ready.ring === 'cut' || !this.buildings.strip(id)) continue;
+      if (ready.ring !== 'stump') this.fires?.remove({ kind: 'ruin', id });
       if (ready.ring === 'gone') b.vaporised++;
       else if (ready.ring === 'blow') {
         const m = this.settings.bits.motes;
@@ -491,10 +504,27 @@ export class NukeModule implements GameModule {
         b.blown++;
       } else {
         this.leaveStump(b, ready.below, ready.points, ready.box);
+        this.ruinFire(b, id, ready.below);
         b.stumped++;
       }
       b.ready.delete(id);
     }
+  }
+
+  private ruinFire(bomb: Bomb, id: string, ruin: Triangles): void {
+    const fires = this.fires;
+    if (!fires) return;
+    const owner = { kind: 'ruin', id } as const;
+    fires.remove(owner);
+    const { count, cell, reachHeight, up } = fires.settings.ruins;
+    if (bomb.fireCells.size >= count) return;
+    const rng = this.world.rng.fork(`ruin-fire:${bomb.n}:${id}`);
+    const position = ruinFirePosition(ruin.position, bomb.origin.y + reachHeight, up, rng);
+    if (!position) return;
+    const key = `${Math.floor(position.x / cell)},${Math.floor(position.z / cell)}`;
+    if (bomb.fireCells.has(key)) return;
+    bomb.fireCells.add(key);
+    fires.ignite(owner, position);
   }
 
   /** How a mote at (x, y, z) flies: when the wave reaches it, outward from ground zero, a little up and to the side. */
@@ -584,14 +614,14 @@ export class NukeModule implements GameModule {
       }
       const adult = canBeWounded(person.kind);
       if (adult && distance <= fx.vaporise) {
-        this.people.casualties.obliterate(person, origin);
+        this.people.casualties.obliterate(person, origin, 'nuke');
         this.people.batches.redraw(person);
         b.killed++;
       } else if (adult && distance <= knockdown) {
         if (posed >= s.perStep) break;
         posed++;
         const was = this.people.casualties.all.get(person)?.health.dead;
-        this.people.blast(person, distance <= fx.flatten ? 'dismember' : 'knockdown', origin, force);
+        this.people.blast(person, distance <= fx.flatten ? 'dismember' : 'knockdown', origin, force, 'nuke');
         const now = this.people.casualties.all.get(person)?.health.dead;
         if (now && !was) b.killed++;
         else b.hurt++;
@@ -630,6 +660,7 @@ export class NukeModule implements GameModule {
     b.plantsTo = f;
     for (const tree of felled) {
       b.trees++;
+      this.world.sound.emit('treeBreak', tree.x, tree.y + 2, tree.z, tree.radius);
       const pieces = this.foliage.fell(tree);
       // In the core nothing is left of it; further out it is blown apart, as dust.
       if (Math.hypot(tree.x - origin.x, tree.z - origin.z) <= fx.vaporise) continue;

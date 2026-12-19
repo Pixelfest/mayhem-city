@@ -1,9 +1,13 @@
+import { FireRegistry } from '../fire/registry';
+import { FireService } from '../services/fire';
+import { PoliceService } from '../services/police';
 import * as THREE from 'three';
 import type { CitySource } from '../core/citySource';
 import { nextTimeScale } from '../core/clock';
 import { DETAIL, saveDetailLevel, type DetailLevel } from '../core/detail';
 import { yawToFacing } from '../core/math';
 import { BlastModule } from '../blast/blastModule';
+import { Mission01 } from '../missions/mission01';
 import { NukeModule } from '../nuke/nukeModule';
 import { World } from '../core/world';
 import { withStyle } from '../buildings/plan';
@@ -30,7 +34,12 @@ import { Input } from './input';
 import { NukePanel } from './nukePanel';
 import { realMs, startLoop } from './loop';
 import { Renderer } from './renderer';
-import { ViewModel, WEAPONS, type Weapon } from './viewModel';
+import { ViewModel } from './viewModel';
+import { Inventory, SESSION_PROFILES } from './inventory';
+import { PickupsModule } from '../pickups/pickupsModule';
+import { WEAPONS, type Weapon } from '../weapon/weapon';
+import { Soundscape } from './soundscape';
+import { soundSettings } from '../audio/settings';
 
 export interface GameOptions {
   canvas: HTMLCanvasElement;
@@ -58,6 +67,10 @@ export interface GameOptions {
   perf?: boolean;
   /** Builds every building of this style's type in this style (`withStyle`). */
   buildingStyle?: string;
+  /** Start with the sound off (`?sound=0`; the M key toggles it). */
+  muted?: boolean;
+  /** Give every weapon when opening a sandbox with the cheat enabled. */
+  cheats?: boolean;
 }
 
 /**
@@ -79,8 +92,9 @@ export class Game {
   /** The last mouse capture was refused by the browser (the hint then says so). */
   private captureRefused = false;
   private readonly viewModel: ViewModel;
-  /** What you hold. */
-  weapon: Weapon = 'pistol';
+  get weapon(): Weapon | null {
+    return this.inventory.active;
+  }
   private wheel = 0;
   /** Drawn frames before the wheel counts again, so a trackpad does not flip back and forth. */
   private wheelWait = 0;
@@ -96,6 +110,8 @@ export class Game {
   private readonly frustum = new THREE.Frustum();
   readonly nukePanel: NukePanel;
   private readonly viewMatrix = new THREE.Matrix4();
+  /** What you hear (`soundscape.ts`). */
+  sound!: Soundscape;
 
   private constructor(
     readonly scenario: Scenario,
@@ -115,6 +131,9 @@ export class Game {
     readonly blast: BlastModule,
     readonly launcher: LauncherModule,
     readonly nuke: NukeModule,
+    readonly inventory: Inventory,
+    readonly mission: Mission01 | null,
+    readonly pickups: PickupsModule,
     private readonly canvas: HTMLCanvasElement,
     public detail: DetailLevel,
   ) {
@@ -123,13 +142,16 @@ export class Game {
     renderer.townShadowVersion = () => buildings.shadowVersion + foliage.shadowVersion;
     this.nukePanel = new NukePanel(hud.root, world.scene, nuke.settings, {
       effects: (kt) => nuke.effects(kt),
-      drop: (x, z, kt) => nuke.drop(x, z, kt),
+      drop: (x, z, kt) => this.dropNuke(x, z, kt),
       cancel: () => nuke.cancel(),
     });
   }
 
   static async create(o: GameOptions): Promise<Game> {
     const scenario = getScenario(o.scenario);
+    const profile = scenario.profile ?? 'test';
+    const inventory = new Inventory(profile);
+    let game: Game | null = null;
     let city = await o.citySource.load(scenario.city);
     if (o.lots !== undefined && city.town) city.town = { ...city.town, lots: o.lots };
     if (scenario.prepare) city = scenario.prepare(city, o.seed ?? city.seed);
@@ -149,16 +171,29 @@ export class Game {
     const ground = await world.add(new GroundModule());
     const roads = await world.add(new RoadsModule());
     // Buildings before foliage: the lots ask for their gardens' plants.
-    const buildings = await world.add(new BuildingsModule());
-    const foliage = await world.add(new FoliageModule());
+    const fires = await world.add(new FireRegistry());
+    const buildings = await world.add(new BuildingsModule(fires));
+    const foliage = await world.add(new FoliageModule(fires));
     const gore = await world.add(new GoreModule());
     const people = await world.add(new PeopleModule());
     people.casualties.gore = gore;
     const player = await world.add(new PlayerModule());
+    const pickups = await world.add(new PickupsModule(inventory, roads, foliage, player,
+      (weapon) => game?.selectWeapon(weapon), SESSION_PROFILES[profile].pickups));
+    if (pickups.start) player.teleport(pickups.start.x, pickups.start.z, pickups.start.facing);
+    const isMission = profile === 'mission01';
+    if (isMission && !scenario.walkNetwork) {
+      const start = roads.viewpoint();
+      if (start) {
+        const free = player.freeSpot(start.x, start.z);
+        player.teleport(free.x, free.z, start.facing);
+      }
+    }
     // After the player: walkers step around where you are.
-    const walkers = await world.add(new PedestriansModule(people, player));
+    const walkers = await world.add(new PedestriansModule(people, player, isMission, scenario.walkNetwork));
     // After the walkers: cars use their crossings and say when they may cross.
-    const cars = await world.add(new CarsModule(people, player));
+    const cars = await world.add(new CarsModule(people, player, fires, SESSION_PROFILES[profile].persistentCarFire));
+    const police = city.policeStation ? await world.add(new PoliceService(buildings, cars, people, player)) : null;
     walkers.mayCross = (way, person) => cars.mayCross(way, person);
     // After the player, so a shot leaves from where you are after this step.
     const pistol = await world.add(new GunModule('pistol', PISTOL_MUZZLE, player, people));
@@ -170,7 +205,7 @@ export class Game {
         (collider, point, direction, gun) => cars.resolve(collider, point, direction, gun),
       );
     // After everything it blows up.
-    const blast = await world.add(new BlastModule(people, player, buildings, foliage, gore, [pistol, rifle]));
+    const blast = await world.add(new BlastModule(people, player, buildings, foliage, gore, [pistol, rifle], fires));
     blast.onExplode.push((at) => cars.blast(at));
     const up = new THREE.Vector3(0, 1, 0);
     cars.effects = {
@@ -182,8 +217,17 @@ export class Game {
     blast.applyDetail(DETAIL[o.detail]);
     const launcher = await world.add(new LauncherModule(player, people, blast, buildings));
     // After the blast module: it throws rubble and smoke with it.
-    const nuke = await world.add(new NukeModule(people, buildings, foliage, cars, blast));
+    const nuke = await world.add(new NukeModule(people, buildings, foliage, cars, blast, fires));
     nuke.applyDetail(DETAIL[o.detail]);
+    // Resolve service losses after weapons and the blast wave have applied this step.
+    if (city.fireStation) await world.add(new FireService(buildings, cars, fires));
+    // Finish mission evaluation after every damage producer has finished the step.
+    if (isMission && !walkers.missionTargetId) throw new Error('Mission 01 needs an outdoor walker');
+    const mission = walkers.missionTargetId ? await world.add(new Mission01(walkers.missionTargetId)) : null;
+    if (mission || police) world.onCombat = (event) => {
+      mission?.record(event);
+      police?.record(event);
+    };
     pistol.applyDetail(DETAIL[o.detail]);
     rifle.applyDetail(DETAIL[o.detail]);
     people.applyDetail(DETAIL[o.detail]);
@@ -193,12 +237,27 @@ export class Game {
     const renderer = new Renderer(o.canvas, world.scene, DETAIL[o.detail]);
     const rig = new CameraRig();
     rig.setViewDistance(DETAIL[o.detail].viewDistance);
-    let game: Game | null = null;
     const hud = new Hud(o.hudRoot, (level) => game?.setDetail(level));
     const input = new Input(o.canvas, (code) => game?.onKey(code), (button, kind) => game?.onButton(button, kind));
-    game = new Game(scenario, world, renderer, rig, hud, input, player, people, ground, roads, buildings, foliage, pistol, rifle, blast, launcher, nuke, o.canvas, o.detail);
+    game = new Game(scenario, world, renderer, rig, hud, input, player, people, ground, roads, buildings, foliage, pistol, rifle, blast, launcher, nuke, inventory, mission, pickups, o.canvas, o.detail);
+
+    if (mission) hud.showMission(mission.snapshot());
+
+    if (o.cheats && SESSION_PROFILES[profile].cheats) {
+      for (const weapon of WEAPONS) inventory.collect(weapon);
+      game.selectWeapon('pistol');
+      pickups.settleWeapons();
+    }
 
     game.peopleDetailDistance = o.peopleDetailDistance;
+    game.sound = new Soundscape(soundSettings(world.city), !!o.muted);
+    game.sound.applyDetail(DETAIL[o.detail]);
+    // Browsers allow sound only after you did something: the first click or key starts it.
+    const created = game;
+    const unlock = () => created.sound.unlock();
+    window.addEventListener('pointerdown', unlock, true);
+    window.addEventListener('keydown', unlock, true);
+    document.addEventListener('visibilitychange', () => created.sound.setHidden(document.hidden));
     world.clock.paused = !!o.paused;
     if (o.perf) game.setPerf(true);
     rig.mode = o.view ?? scenario.view ?? 'top';
@@ -206,9 +265,8 @@ export class Game {
     rig.lookAt(player.position.x, player.position.z - 3);
     // First person: one press of the left button captures the mouse; Esc releases it. On the press,
     // not the click, so a mouse that moves a little while clicking still captures.
-    const created = game;
     o.canvas.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0 || rig.mode !== 'fps' || input.pointerLocked) return;
+      if (!created.acceptsInput || e.button !== 0 || rig.mode !== 'fps' || input.pointerLocked) return;
       // Browsers may refuse (then dragging still looks around); the refusal is not an error.
       const request = o.canvas.requestPointerLock() as unknown;
       if (request instanceof Promise) request.catch(() => (created.captureRefused = true));
@@ -217,7 +275,7 @@ export class Game {
     document.addEventListener('pointerlockchange', () => (created.captureRefused = false));
     // Top view: a double-click takes you there.
     o.canvas.addEventListener('dblclick', (e) => {
-      if (e.button !== 0 || rig.mode !== 'top' || created.nukePanel.picking) return;
+      if (created.mission || e.button !== 0 || rig.mode !== 'top' || created.nukePanel.picking) return;
       created.enterFromScreen(e.clientX, e.clientY);
     });
     window.addEventListener('resize', () => game?.resize());
@@ -226,6 +284,20 @@ export class Game {
     game.precompile();
     game.render();
     return game;
+  }
+
+  get acceptsInput(): boolean {
+    return this.mission?.running ?? true;
+  }
+
+  private simulate(dt: number): void {
+    this.world.step(dt);
+    if (!this.mission || this.mission.running) return;
+    this.world.clock.paused = true;
+    this.player.intent = idleIntent();
+    this.pistol.clearTrigger();
+    if (this.input.pointerLocked) document.exitPointerLock();
+    this.hud.showMission(this.mission.snapshot());
   }
 
   start(): void {
@@ -244,14 +316,14 @@ export class Game {
       this.readKeyboardIntent();
       const clock = this.world.clock;
       const limit = this.stepMs > 0 ? STEP_BUDGET_MS / this.stepMs : Infinity;
-      const n = clock.advance(realDt, limit);
+      const n = this.acceptsInput ? clock.advance(realDt, limit) : 0;
       this.aimAll();
       const start = realMs();
       let simDt = 0;
-      for (let i = 0; i < n; i++) {
+      for (let i = 0; i < n && this.acceptsInput; i++) {
         const dt = clock.tick();
         simDt += dt;
-        this.world.step(dt);
+        this.simulate(dt);
       }
       if (n) this.stepMs += ((realMs() - start) / n - this.stepMs) * STEP_COST_FOLLOW;
       // Against the time scale and the longest frame the clock catches up on, so a hidden tab
@@ -262,9 +334,12 @@ export class Game {
       if (this.meter?.frame(realDt, due > 0 ? simDt / clock.timeScale : 0, limit, { drawCalls: this.renderer.gl.info.render.calls, triangles: this.renderer.gl.info.render.triangles }))
         this.hud.showPerf(this.meter.text());
       const input = this.input.consume();
-      if (this.rig.mode === 'fps') this.scroll(input.wheel);
-      this.rig.update(realDt, input, this.player);
+      if (this.acceptsInput) {
+        if (this.rig.mode === 'fps') this.scroll(input.wheel);
+        this.rig.update(realDt, input, this.player);
+      }
       this.render();
+      this.sound.frame(realDt, this.rig.camera, { world: this.world, people: this.people, cars: this.world.get<CarsModule>('cars'), foliage: this.foliage, launcher: this.launcher });
     } catch (err) {
       this.reportError(err);
       this.stop();
@@ -274,7 +349,7 @@ export class Game {
   /** Run `n` simulation steps now, whatever the pause state (tests). */
   step(n = 1): void {
     this.aimAll();
-    for (let i = 0; i < n; i++) this.world.step(this.world.clock.tick());
+    for (let i = 0; i < n && this.acceptsInput; i++) this.simulate(this.world.clock.tick());
     this.render();
   }
 
@@ -308,7 +383,7 @@ export class Game {
     this.renderer.setGlow(this.nuke.glow());
     this.renderer.setRipple(this.nuke.ripple());
     this.nukePanel.update({
-      top: this.rig.mode === 'top',
+      top: this.rig.mode === 'top' && this.inventory.nukeAllowed,
       countdown: this.nuke.countdown,
       pointer: this.rig.mode === 'top' && this.input.pointer ? this.groundAt(this.input.pointer.x, this.input.pointer.y) : null,
       flash: this.nuke.flash(),
@@ -334,11 +409,12 @@ export class Game {
     meter?.drawMark('foliage');
     this.buildings.sync(camera.position, detail.buildingDetailDistance);
     meter?.drawMark('buildings');
-    const armed = this.rig.mode === 'fps';
-    if (armed) this.viewModel.update(this.weapon, this.pistol, this.rifle, this.launcher, this.rig.perspective, this.renderer.sunDirection);
+    const firstPerson = this.rig.mode === 'fps';
+    const weapon = firstPerson ? this.weapon : null;
+    if (weapon) this.viewModel.update(weapon, this.pistol, this.rifle, this.launcher, this.rig.perspective, this.renderer.sunDirection);
     meter?.drawMark('gun in hand');
     meter?.gpuBegin();
-    this.renderer.render(camera, this.rig.focus(this.player), armed ? this.viewModel : undefined, armed);
+    this.renderer.render(camera, this.rig.focus(this.player), weapon ? this.viewModel : undefined, firstPerson);
     meter?.gpuEnd();
     meter?.drawMark('three.js render');
     const c = this.world.clock;
@@ -355,6 +431,7 @@ export class Game {
       detail: this.detail,
       pointerLocked: this.input.pointerLocked,
       captureRefused: this.captureRefused,
+      pickupHint: this.pickups.hint,
       ...this.ammo(),
     });
     meter?.drawMark('hud');
@@ -391,6 +468,7 @@ export class Game {
    * captures the mouse does neither.
    */
   onButton(button: number, kind: 'press' | 'click' | 'release'): void {
+    if (!this.acceptsInput) return;
     if (kind === 'release') {
       if (button === 0) this.release();
       return;
@@ -416,14 +494,16 @@ export class Game {
 
   /** Pull the trigger of what you hold once. */
   fire(): void {
+    if (!this.acceptsInput) return;
     if (this.gun) this.gun.pull();
-    else this.launcher.pull();
+    else if (this.weapon === 'launcher') this.launcher.pull();
   }
 
   /** Press the trigger and keep it down: the AK fires until release(). */
   hold(): void {
+    if (!this.acceptsInput) return;
     if (this.gun) this.gun.hold();
-    else this.launcher.pull();
+    else if (this.weapon === 'launcher') this.launcher.pull();
   }
 
   release(): void {
@@ -433,14 +513,23 @@ export class Game {
 
   /** The launcher loads by itself after every shot. */
   reload(): void {
+    if (!this.acceptsInput) return;
     this.gun?.reload();
   }
 
-  selectWeapon(weapon: Weapon): void {
+  selectWeapon(weapon: Weapon): boolean {
+    if (!this.acceptsInput) return false;
+    const previous = this.weapon;
+    if (!this.inventory.select(weapon)) return false;
     this.release();
-    this.weapon = weapon;
+    if (weapon !== previous) {
+      if (previous === 'launcher') this.launcher.clearTrigger();
+      else if (previous) this[previous].clearTrigger();
+      const eye = this.player.eyePosition(new THREE.Vector3());
+      this.world.sound.emit('switch', eye.x, eye.y - 0.3, eye.z);
+    }
     this.launcher.held = weapon === 'launcher';
-    this.render();
+    return true;
   }
 
   /** A notch of the wheel takes the next weapon, round the three. */
@@ -449,20 +538,21 @@ export class Game {
     this.wheel = this.wheelWait ? 0 : this.wheel + delta;
     if (Math.abs(this.wheel) < 50) return;
     // Down takes the next, up the one before.
-    const next = WEAPONS.indexOf(this.weapon) + Math.sign(this.wheel);
+    const next = this.inventory.cycle(this.wheel);
     this.wheel = 0;
     this.wheelWait = 15;
-    this.selectWeapon(WEAPONS[(next + WEAPONS.length) % WEAPONS.length]);
+    if (next && next !== this.weapon) this.selectWeapon(next);
   }
 
-  private ammo(): { weapon: string; ammo: number; magazineSize: number; reloading: boolean } {
+  private ammo(): { weapon: string | null; ammo: number; magazineSize: number; reloading: boolean } {
     const gun = this.gun;
     if (gun) return { weapon: gun.settings.name, ammo: gun.magazine.rounds, magazineSize: gun.settings.magazine, reloading: gun.magazine.reloading };
+    if (!this.weapon) return { weapon: null, ammo: 0, magazineSize: 0, reloading: false };
     return { weapon: 'RPG-7', ammo: this.launcher.loaded ? 1 : 0, magazineSize: 1, reloading: !this.launcher.loaded };
   }
 
   private readKeyboardIntent(): void {
-    if (this.inputOverride) return;
+    if (!this.acceptsInput || this.inputOverride) return;
     const k = this.input.keys;
     if (this.rig.mode !== 'fps') {
       this.player.intent = idleIntent();
@@ -478,6 +568,7 @@ export class Game {
   }
 
   onKey(code: string): void {
+    if (!this.acceptsInput) return;
     const c = this.world.clock;
     switch (code) {
       case 'Escape':
@@ -486,7 +577,7 @@ export class Game {
         this.nukePanel.escape();
         break;
       case 'KeyN':
-        if (this.rig.mode === 'top') this.nukePanel.toggle();
+        if (this.rig.mode === 'top' && this.inventory.nukeAllowed) this.nukePanel.toggle();
         break;
       case 'Digit1':
         if (this.rig.mode === 'fps') this.selectWeapon('pistol');
@@ -524,6 +615,9 @@ export class Game {
       case 'KeyH':
         this.hud.toggleHelp();
         break;
+      case 'KeyM':
+        this.sound.setMuted(!this.sound.muted);
+        break;
       case 'KeyI':
         this.setPerf(!this.meter);
         break;
@@ -533,8 +627,12 @@ export class Game {
     }
   }
 
+  dropNuke(x: number, z: number, kt: number, countdown?: number): void {
+    if (this.inventory.nukeAllowed) this.nuke.drop(x, z, kt, countdown);
+  }
+
   setView(mode: ViewMode): void {
-    if (mode === this.rig.mode) return;
+    if (!this.acceptsInput || mode === this.rig.mode) return;
     if (mode === 'top') {
       if (this.input.pointerLocked) document.exitPointerLock();
       this.rig.lookAt(this.player.position.x, this.player.position.z);
@@ -578,6 +676,7 @@ export class Game {
    * happens outside the field.
    */
   enterAt(x: number, z: number): void {
+    if (this.mission) return;
     const down = new THREE.Ray(new THREE.Vector3(x, 500, z), new THREE.Vector3(0, -1, 0));
     this.enter(this.buildings.along(this.world, down)?.plan ?? null, x, z);
   }
@@ -606,6 +705,7 @@ export class Game {
     this.blast.applyDetail(DETAIL[level]);
     this.world.get<CarsModule>('cars').applyDetail(DETAIL[level]);
     this.nuke.applyDetail(DETAIL[level]);
+    this.sound.applyDetail(DETAIL[level]);
     this.rig.setViewDistance(DETAIL[level].viewDistance);
     this.resize();
   }

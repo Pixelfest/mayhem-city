@@ -30,9 +30,12 @@ module (ids `walker-0`…), so drawing, bullets and damage work as for anyone el
 - **No pushing physics:** they step aside for each other, tree trunks and you (a flat grid of 2 m
   cells over the walk network, rebuilt every step). Their capsules are kinematic and only enabled
   within `bodyRange` of you.
-- **Far from you** (`fullRateRange`, 80 m along x or z) a group takes a step every other
-  simulation step, half of the far groups in turn, covering two steps' time. Near you everyone
-  steps every step, and works out stepping aside every other step (half of them in turn).
+- **Far from you** a group steps less often (`rateTiers`, along x or z): beyond 80 m every 2nd
+  simulation step, beyond 200 m every 4th, the far groups in turn, each step covering that many
+  steps' time. Near you everyone steps every step (60 a second).
+- **Stepping aside** is worked out about every `avoidEvery` (3) simulation steps, the walkers in
+  turn: 20 a second near you, 15 a second further out (every 2nd of a group's steps beyond 80 m,
+  each of them beyond 200 m).
 - **Indoors** is `person.away`: not drawn, not hit, not frightened. Code that loops over people
   must skip them where it matters.
 - **Hit or frightened** people leave their group for good and `casualties.ts` takes over (it brings
@@ -61,3 +64,7 @@ down to about 6 ms. What it took, so later changes keep it:
 - Groups are only checked for someone hit after `casualties.taken` went up.
 - `Math.hypot` and `atan2(sin, cos)` were replaced by a square root and a remainder: several
   times faster, and these run for everyone, every step.
+
+[Mission 01](game.md#mission-01) chooses a lone adult on public paths connected to the
+player's starting area. This walker skips front-door routes and stays where they were hit
+after an injury, so the player can still reach them.

@@ -15,7 +15,13 @@ npm run dev                        # http://localhost:5173
 
 URL options: `?scenario=empty&seed=7&detail=low&view=fps&projection=ortho&paused=1`. `&perf=1`
 opens the timing overlay (also the **I** key): where each frame's time goes, per module, see
-[Frame rate](docs/game.md#frame-rate-and-the-timing-overlay).
+[Frame rate](docs/game.md#frame-rate-and-the-timing-overlay). `&sound=0` starts with the sound off
+(the **M** key turns it off and on).
+
+**Sound:** every sound is synthesised as the game runs (no recordings, no music) and placed in
+stereo around the camera: softer and duller further away, behind you a little muffled, far
+explosions heard after they are seen, and from the top view the town is far below and mostly
+quiet under the wind. Browsers start sound only after a click or key. See [Sound](docs/sound.md).
 
 **People:** towns with buildings have people walking about: along the sidewalks, across zebra
 crossings (now and then mid-block), standing still, in at front doors and out of others; children
@@ -26,19 +32,70 @@ default 1; see [Damage to buildings](docs/buildings.md#damage-to-buildings)).
 `&style=house-vakwerk` builds every building of that style's type in that style, each a version of
 its own (the styles are in `src/buildings/styles.ts`; see [Styles](docs/buildings.md#styles)).
 
+**Sandbox:** the home page opens a generated town in first person. Walk onto the square to
+pick up the pistol. Two other ground rings mark the AK-47 and launcher elsewhere in town.
+Approach a weapon to collect and equip it. Finding the pistol unlocks both outer pickups and
+the nuke panel. Use **1–3** or the wheel to switch among owned weapons. Reloading the page
+starts the same seed with empty hands. Add `&cheats=1` to start with all three weapons and the
+nuke available. See [Guns and damage](docs/combat.md#weapon-pickups).
+
+**Public buildings.** The sandbox reserves lots for a town hall, a library, a church, a mosque, a fuel station, a windmill, a furniture store, a corner grill, a terrace and two freestanding sculptures.
+Open `/?scenario=public-buildings` to start opposite the hall, or `/?scenario=public-town` to see
+automatic placement in a generated town. Open `/?scenario=public-library` to start opposite the
+library and shoot the canopy beneath the book sign. Shoot the sculptures' supports or use the launcher to
+break the hall's facade and portico. Open `/?scenario=public-church` to see the nave,
+buttresses and spire. The tower can be destroyed separately from the nave. Open `/?scenario=public-mosque` to see the domed prayer hall
+and break the two piers of its porch arch. Open `/?scenario=public-fuel-station` to try the
+shop and forecourt. Each pump can break independently. Open `/?scenario=public-windmill` to watch
+the sails turn, then hit the hub to dislodge them. Open `/?scenario=public-furniture-store` for
+the hall, parking bays and roadside sign, or `/?scenario=public-fast-food` for the corner grill. Open `/?scenario=public-terrace`
+to walk between two seating areas with independently breakable furniture. See [Public sites](docs/buildings.md#public-sites).
+
+Open [Police station](./?scenario=police-station) to inspect the public entrance and the patrol
+sedan and response van in the two marked garage bays. Open [First police response](./?scenario=police-response)
+and press **A** or **D** to clear the apron. The patrol drives its planned route, drops off its
+crew and returns to the garage. See [Police response](docs/game.md#police-response).
+
+Open [Fire station departure](./?scenario=fire-station) to inspect the fire engine in its
+high bay. Hold **D** to clear the apron and watch the engine merge onto the street with its
+lights and siren. It stops at the exercise destination. See [Fire station](docs/game.md#fire-station).
+
+Open [Persistent car fire](./?scenario=fire-response) and fire the equipped rifle at the
+blue car's body until it catches fire. Cars in this scenario and Sandbox keep burning after
+ignition. The `car-damage` scenario still uses timed explosions.
+
+Open [Fire engine response](./?scenario=fire-dispatch) and shoot the blue car's body
+with the equipped rifle until it catches fire. The engine approaches and sprays the
+fire from the road. Stand clear to watch the water reach the car. When the call is
+complete, the engine drives round the block and reverses into its bay.
+
+Open [Fire at the station](./?scenario=fire-station-fire) to test the base itself.
+Fire a rocket into its lower brick wall and watch the fire weaken its supports.
+
+Open [Rubble and tree fires](./?scenario=rubble-fires) with the launcher equipped.
+Knock down the front of the apartment building across the road. Look for flames on
+the settled rubble. Blasts also light nearby tree crowns, which burn out on their own.
+
+Choose **Mission 01** in the [scenario picker](./scenarios.html), or open
+`/?scenario=mission01`. Find the green walker and use the loaded pistol without hurting
+anyone else. Click to capture the mouse, left-click to fire, and right-click to reload.
+**Retry** starts the same seed again. Use `/?scenario=mission01-check` for a clear
+starting view of the walker and two bystanders.
+
 **A new city:** the scenario picker's "New city" form takes a seed, a number of lots (20–1200) and
 the number of people per lot, and opens a generated town with buildings, in first person ("Walk around") or from above. It
-opens `?scenario=town-buildings&seed=<seed>&lots=<lots>&people=<n>&view=fps`, which you can also type.
+opens `?scenario=sandbox&seed=<seed>&lots=<lots>&people=<n>&view=fps`, which you can also type.
 
 **Scenario picker:** `http://localhost:5173/scenarios.html` (also the "Scenarios" link in the
 game). Scenarios: `empty`, `shooting-range`, `rocket-range` (people at set distances from a marked spot,
-and buildings to break up and bring down), `wounds`, `deaths`, `town-buildings` (a town of about 200
+and buildings to break up and bring down), `wounds`, `deaths`, `sandbox`, `mission01`, `mission01-check`, `guns-square` (fixed pickup route with a wall), `town-buildings` (a town of about 200
 lots with buildings, gardens, car parks, street trees, people and cars; `&seed=`, `&lots=`, `&people=`, `&cars=`),
 `town-people` (a small town to watch the walkers in), `town-crowd` (the
 same town with 4000 people on its sidewalks, a speed check), `building-types`
 (one of each building type side by side, to shoot at), `building-styles` (ten houses of Limburg
 and North Brabant, ten apartment buildings and ten offices, each in its own style and labelled;
 `&seed=2` draws other versions, `&style=house-langgevel` a whole row of one style), `foliage` (the trees and bushes),
+`sounds` (the rocket range with people talking in a group and a pair, someone alone, and a parked car: a tour of the sounds),
 `car-styles` (the car options: five saloons, five MPVs, four pickups, three vans),
 `town-traffic` (a small town with cars driving and parked; `&cars=`), `junction` (four cars at a
 crossroads at once), `zebra` (a car stops for you on a zebra crossing), `car-damage` (shoot a
@@ -50,9 +107,9 @@ car and it flees, running down people in its lane; rocket the parked ones into p
 
 | | |
 |---|---|
-| Always | **V** first person / top view · **P** pause · **.** one step while paused · **T** slow motion · **[ ]** slower / faster · **G** grid · **I** timing overlay · **H** help |
+| Always | **V** first person / top view · **P** pause · **.** one step while paused · **T** slow motion · **[ ]** slower / faster · **G** grid · **I** timing overlay · **M** sound on / off · **H** help |
 | Top view | WASD / arrows or drag: pan · double-click: go there in first person (on a building: to its front door, facing the street) · right-drag: rotate and tilt · wheel: zoom · Q / E: rotate · O: orthographic · F: find yourself · **N** or ☢ Nuke: the nuke panel |
-| First person | click to capture the mouse, Esc to release it · WASD walk (5 m/s) · Shift run (12 m/s) · Space jump · left click shoot (hold it down with the AK) · right click reload · **1** pistol · **2** AK-47 · **3** rocket launcher · wheel next weapon |
+| First person | click to capture the mouse, Esc to release it · WASD walk (5 m/s) · Shift run (12 m/s) · Space jump · left click shoot (hold it down with the AK) · right click reload · **1** pistol · **2** AK-47 · **3** rocket launcher · wheel next owned weapon |
 
 **Bullets** fly at their real speed (375 m/s from the pistol, 715 m/s from the AK) and drop with
 gravity; use slow motion (**T**) to see them.

@@ -1,3 +1,4 @@
+import type { FireRegistry } from '../fire/registry';
 import * as THREE from 'three';
 import type { BuildingsModule, Blown } from '../buildings/buildingsModule';
 import type { DetailSettings } from '../core/detail';
@@ -63,6 +64,7 @@ export class BlastModule implements GameModule {
   private peopleSettings!: PeopleSettings;
   private readonly group = new THREE.Group();
   private rng!: Rng;
+  private groundFireRng!: Rng;
   private world!: World;
   private glow!: Particles;
   private soft!: Particles;
@@ -93,6 +95,7 @@ export class BlastModule implements GameModule {
     private readonly foliage: FoliageModule,
     private readonly gore: GoreModule,
     private readonly guns: readonly GunModule[],
+    private readonly fires?: FireRegistry,
   ) {}
 
   /** Others that react to an explosion (cars stop). */
@@ -103,6 +106,7 @@ export class BlastModule implements GameModule {
     this.settings = blastSettings(world.city);
     this.peopleSettings = peopleSettings(world.city);
     this.rng = world.rng.fork('blast');
+    this.groundFireRng = world.rng.fork('ground-fire-visuals');
     this.group.name = 'blast';
     const glow = new THREE.MeshBasicMaterial({ color: 0xffffff });
     const soft = new THREE.MeshStandardMaterial({ color: 0xffffff, flatShading: true, roughness: 1 });
@@ -187,6 +191,7 @@ export class BlastModule implements GameModule {
   explode({ point, normal, collider }: Explosion): void {
     const s = this.settings;
     this.explosions++;
+    this.world.sound.emit('explosion', point.x, point.y, point.z);
     for (const listen of this.onExplode) listen(point);
     const origin = point.clone().addScaledVector(normal, s.sight);
     this.damageSurroundings(point, normal, collider);
@@ -237,6 +242,7 @@ export class BlastModule implements GameModule {
   private fell(tree: Plant, from: THREE.Vector3): void {
     const s = this.settings.plants;
     const ground = this.groundUnder(new THREE.Vector3(tree.x, tree.y + 1, tree.z));
+    this.world.sound.emit('treeBreak', tree.x, tree.y + 2, tree.z, tree.radius);
     for (const piece of this.foliage.fell(tree)) {
       const box = new THREE.Box3().setFromArray(piece.position);
       const middle = box.getCenter(new THREE.Vector3());
@@ -288,6 +294,19 @@ export class BlastModule implements GameModule {
         const at = inside();
         this.glow.emit({ at, velocity: new THREE.Vector3(this.rng.range(-1, 1), this.rng.range(-0.5, 0.5), this.rng.range(-1, 1)), gravity: -1.5, drag: 1.5, life: this.rng.range(1.5, 3), size: this.rng.range(0.06, 0.12), start: 1, grow: 0.05, squash: 0.3, floor: this.groundUnder(at) + 0.03, color: f.emberColor });
       }
+    }
+  }
+
+  private burnGround(dt: number): void {
+    if (!this.fires) return;
+    const s = this.settings.groundFire;
+    const rng = this.groundFireRng;
+    for (const { position: p, strength } of this.fires.groundFires()) {
+      if (!rng.chance(s.rate * strength * dt)) continue;
+      const at = new THREE.Vector3(p.x + rng.range(-s.spread, s.spread), p.y, p.z + rng.range(-s.spread, s.spread));
+      const up = new THREE.Vector3(0, s.rise, 0);
+      this.flame(at, up, s.flameSize, s.flameLife, s.flameColor);
+      if (rng.chance(s.smokeShare)) this.smoke(at, up, s.smokeSize, s.smokeLife, s.smokeColor);
     }
   }
 
@@ -574,6 +593,7 @@ export class BlastModule implements GameModule {
       this.remains.unsettle(near, floorAt);
     }
     this.burn(dt);
+    this.burnGround(dt);
     this.remains.update(dt);
     this.rubble.update(dt);
     this.glow.update(dt);

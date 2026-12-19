@@ -137,6 +137,57 @@ export interface LotPlan {
   clear: Clearance[];
   /** Where a car can park: the middle of each bay and driveway, and which way a car there faces (degrees). */
   parking: ParkingSpot[];
+  publicSite?: PublicSitePlan;
+}
+
+export type PublicSiteKind = 'fire-station' | 'police-station' | 'town-hall' | 'library' | 'church' | 'mosque' | 'fuel-station' | 'windmill' | 'furniture-store' | 'fast-food' | 'terrace' | 'obelisk' | 'arch';
+
+export interface PublicVolumePlan {
+  footprint: Point[];
+  bottom: number;
+  top: number;
+  color: number;
+  /** Top width as a share of the base width. */
+  taper?: number;
+  /** Successive height and radius fractions above the base ring of a convex fixture. */
+  profile?: readonly (readonly [number, number])[];
+}
+
+export interface PublicPartPlan extends PublicVolumePlan {
+  id: string;
+  /** Volumes sharing one damage state. The outer footprint reserves room for the whole item. */
+  volumes?: PublicVolumePlan[];
+  /** Any of these parts can hold this one up. */
+  supports?: string[];
+  /** A point on the supporting building, relative to lot ground. */
+  wall?: [number, number, number];
+  /** Rotates with the site's axle while this fixture is attached. */
+  onRotor?: boolean;
+}
+
+export interface PublicRotorPlan {
+  pivot: [number, number, number];
+  axis: Point;
+  phase: number;
+  speed: number;
+}
+
+export interface ServiceStall {
+  id: 'patrol' | 'response-van' | 'fire-engine';
+  at: Point;
+  exit: Point;
+  facing: number;
+}
+
+export interface PublicSitePlan {
+  serviceStalls?: ServiceStall[];
+  rotor?: PublicRotorPlan;
+  id: string;
+  kind: PublicSiteKind;
+  lots: string[];
+  at: Point;
+  approach: Point[];
+  parts: PublicPartPlan[];
 }
 
 export interface ParkingSpot {
@@ -442,12 +493,17 @@ export function lookOf(st: StyleSettings, storeys: number, rng: Rng): Look {
 }
 
 /** A building of `type` in `style` on the lot, or null when it does not fit. */
-function planBuilding(lot: Lot, type: BuildingType, style: string, zone: Zone, closeness: number, s: BuildingSettings, rng: Rng, storeys?: number): BuildingPlan | null {
+function planBuilding(lot: Lot, type: BuildingType, style: string, zone: Zone, closeness: number, s: BuildingSettings, rng: Rng, storeys?: number, civic?: BuildingSettings['publicSites']['hall']): BuildingPlan | null {
   const st = s.styles[style];
   const t = { ...s.types[type], ...st };
+  if (civic) {
+    t.maxWidth = rng.range(...civic.width);
+    t.coverage = { ...t.coverage, [zone]: [1, 1] };
+    t.shops = 0;
+  }
   const f = frameOf(lot);
-  const front = rng.range(...t.front[zone]);
-  const allowed = allowedArea(lot, f, front, t.side[zone], t.back);
+  const front = civic?.front ?? rng.range(...t.front[zone]);
+  const allowed = allowedArea(lot, f, front, civic?.edge ?? t.side[zone], civic?.edge ?? t.back);
   if (!allowed) return null;
   const fit = footprint(lot, f, allowed, t, zone, rng, s.shapes);
   if (!fit) return null;
@@ -635,6 +691,10 @@ export function planLot(lot: Lot, town: Town, s: BuildingSettings, zones: ZoneSe
 
 /** Plans for every lot of a town. `specs` fix what stands on some lots (city file `buildings`). */
 export function planTown(town: Town, s: BuildingSettings, zones: ZoneSettings, seed: number, specs: BuildingSpec[] = []): LotPlan[] {
+  return planTownLayout(town, s, zones, seed, specs).lots;
+}
+
+export function planTownLayout(town: Town, s: BuildingSettings, zones: ZoneSettings, seed: number, specs: BuildingSpec[] = [], publicSites = false, protectedPoints: Point[] = [], policeStation = false, fireStation = false) {
   const byLot = new Map<string, BuildingSpec>();
   for (const spec of specs) {
     const lot = spec.lot !== undefined ? town.lots.find((l) => l.id === spec.lot) : town.lots.find((l) => contains(l.points, [spec.at!.x, spec.at!.z]));
@@ -643,10 +703,400 @@ export function planTown(town: Town, s: BuildingSettings, zones: ZoneSettings, s
       throw new Error(`Invalid city file:\n- buildings: unknown style "${spec.style}" (known: ${Object.keys(s.styles).join(', ')})`);
     byLot.set(lot.id, spec);
   }
-  return town.lots.map((lot) => {
+  const { reserved, skipped } = publicSites
+    ? reservePublicLots(town, s, zones, seed, byLot, protectedPoints, policeStation, fireStation)
+    : { reserved: new Map<string, LotPlan>(), skipped: [] };
+  const lots = town.lots.map((lot) => {
     const spec = byLot.get(lot.id);
-    return planLot(spec?.facing !== undefined ? facingStreet(lot, spec.facing) : lot, town, s, zones, seed, spec);
+    return reserved.get(lot.id) ?? planLot(spec?.facing !== undefined ? facingStreet(lot, spec.facing) : lot, town, s, zones, seed, spec);
   });
+  return { lots, skipped };
+}
+
+function terraceFurniture(frame: Frame, centre: Point, settings: BuildingSettings['publicSites']['terrace'], rng: Rng): PublicPartPlan[] {
+  const { table, chair, parasol, planter, seatingOffset, chairOffset, planterOffset, colors } = settings;
+  const [mid, depth] = centre;
+  const volume = (x: number, t: number, width: number, length: number, bottom: number, top: number, color: number): PublicVolumePlan => ({
+    footprint: rectPoints({ s0: mid + x - width / 2, s1: mid + x + width / 2,
+      t0: depth + t - length / 2, t1: depth + t + length / 2 }).map(([x, t]) => toWorld(frame, x, t)),
+    bottom, top, color,
+  });
+  const result: PublicPartPlan[] = [];
+  for (const side of [-1, 1]) {
+    const label = side < 0 ? 'left' : 'right';
+    const x = side * seatingOffset;
+    const wood = rng.fork(label).pick(colors.wood);
+    const top = volume(x, 0, table.width, table.width, table.height - table.top, table.height, wood);
+    const legs = (x: number, t: number, span: number, leg: number, height: number) =>
+      [-1, 1].flatMap((side) => [-1, 1].map((end) =>
+        volume(x + side * span, t + end * span, leg, leg, 0, height, colors.frame)));
+    result.push({ ...top, id: `table-${label}`, bottom: 0,
+      volumes: [top, ...legs(x, 0, table.legOffset, table.leg, top.bottom)] });
+    for (const row of [-1, 1]) {
+      const t = row * chairOffset;
+      const seat = volume(x, t, chair.width, chair.width, chair.height - chair.seat, chair.height, wood);
+      const back = volume(x, t + row * (chair.width - chair.back) / 2, chair.width, chair.back,
+        seat.top, chair.backHeight, wood);
+      result.push({ ...seat, id: `chair-${label}-${row < 0 ? 'front' : 'back'}`, bottom: 0, top: back.top,
+        volumes: [seat, back, ...legs(x, t, chair.legOffset, chair.leg, seat.bottom)] });
+    }
+    const pole = volume(x, parasol.offset, parasol.pole, parasol.pole, 0, parasol.height, colors.frame);
+    const canopy = { ...volume(x, parasol.offset, parasol.radius * 2, parasol.radius * 2, pole.top,
+      pole.top + parasol.rise, rng.fork(`parasol-${label}`).pick(colors.canopy)), taper: parasol.taper,
+      footprint: Array.from({ length: parasol.sides }, (_, i) => {
+        const angle = i * 2 * Math.PI / parasol.sides;
+        return toWorld(frame, mid + x + Math.cos(angle) * parasol.radius, depth + parasol.offset + Math.sin(angle) * parasol.radius);
+      }) };
+    result.push({ ...canopy, id: `parasol-${label}`, bottom: 0, volumes: [canopy, pole] });
+    const pot = volume(side * planterOffset, -chairOffset, planter.width, planter.depth, 0, planter.height, colors.pot);
+    const leaves = { ...volume(side * planterOffset, -chairOffset, planter.width, planter.depth,
+      pot.top, pot.top + planter.leaves, colors.leaves), taper: planter.taper };
+    result.push({ ...pot, id: `planter-${label}`, top: leaves.top, volumes: [pot, leaves] });
+  }
+  return result;
+}
+
+function reservePublicLots(town: Town, s: BuildingSettings, zones: ZoneSettings, seed: number, manual: ReadonlyMap<string, BuildingSpec>, protectedPoints: Point[], policeStation: boolean, fireStation: boolean) {
+  const settings = s.publicSites;
+  const squares = town.blocks.filter((block) => block.use === 'square').map((block) => centroid(block.inner));
+  const candidates = town.lots.filter((lot) => !manual.has(lot.id) && !protectedPoints.some((q) => contains(lot.points, q)))
+    .map((lot) => {
+      const centre = centroid(lot.points);
+      const rng = new Rng(hash32(`${seed}:public-site:${lot.id}`));
+      const zone = zoneAt(...centre, town.radius, zones, new Rng(hash32(`${seed}:${lot.id}`)));
+      const score = Math.min(...(squares.length ? squares : [[0, 0] as Point]).map((q) => dist(q, centre))) - lot.frontage;
+      return { lot, centre, rng, zone, score, tie: rng.fork('rank').next() };
+    })
+    .sort((a, b) => a.score - b.score || a.tie - b.tie || a.lot.id.localeCompare(b.lot.id));
+  const reserved = new Map<string, LotPlan>();
+  const skipped: PublicSiteKind[] = [];
+  const kinds: PublicSiteKind[] = ['town-hall', 'furniture-store', 'fuel-station', 'windmill', 'library', 'church', 'mosque', 'fast-food', 'obelisk'];
+  if (policeStation) kinds.unshift('police-station');
+  if (fireStation) kinds.unshift('fire-station');
+  if (town.lots.length >= settings.lotsForSecondStatue) kinds.push('arch');
+  kinds.push('terrace');
+  for (const kind of kinds) {
+    let ranked = candidates;
+    if (kind === 'fast-food') ranked = [...candidates].sort((a, b) =>
+      b.lot.street.filter(Boolean).length - a.lot.street.filter(Boolean).length || a.score - b.score || a.tie - b.tie);
+    if (kind === 'terrace') {
+      const nearby = [...reserved.values()].find((lot) => lot.publicSite?.kind === 'fast-food')?.publicSite?.at;
+      if (nearby) ranked = [...candidates].sort((a, b) => dist(a.centre, nearby) - dist(b.centre, nearby));
+    }
+    for (const { lot, centre, rng, zone } of ranked) {
+      if (reserved.has(lot.id)) continue;
+      const frame = frameOf(lot);
+      const street = toLocal(frame, [lot.door.x, lot.door.z])[0];
+      const civicBuildings = {
+        'police-station': settings.policeStation, 'fire-station': settings.fireStation, 'town-hall': settings.hall, library: settings.library, church: settings.church,
+        mosque: settings.mosque, 'fuel-station': settings.fuelStation, windmill: settings.windmill, 'furniture-store': settings.furnitureStore, 'fast-food': settings.fastFood,
+      };
+      const civic = kind === 'obelisk' || kind === 'arch' || kind === 'terrace' ? null : civicBuildings[kind];
+      if (kind === 'fuel-station' && Math.hypot(...centre) < town.radius * settings.fuelFixtures.outerShare) continue;
+      if (kind === 'windmill' && Math.hypot(...centre) < town.radius * settings.millFixtures.outerShare) continue;
+      if (kind === 'furniture-store' && Math.hypot(...centre) < town.radius * settings.furnitureFixtures.outerShare) continue;
+      if (civic && (lot.frontage < civic.frontage || Math.hypot(...centre) > town.radius * civic.centralShare)) continue;
+      const building = civic ? planBuilding(lot, 'office', kind, zone, 0, s, rng.fork(kind), undefined, civic) : null;
+      if (civic && !building?.rect) continue;
+      const terrace = kind === 'terrace' ? settings.terrace : undefined;
+      const width = terrace?.width ?? settings.statue.island;
+      const length = terrace?.depth ?? settings.statue.island;
+      const front = terrace?.front ?? settings.statue.front;
+      const edge = terrace?.edge ?? settings.statue.edge;
+      const allowed = building ? lot.points : allowedArea(lot, frame, front, edge, edge);
+      if (!allowed) continue;
+      const rect = building?.rect ?? fitRect(allowed, frame, allowed.map((q) => toLocal(frame, q)), street, width, length, width, length);
+      if (!rect) continue;
+      const mid = (rect.s0 + rect.s1) / 2;
+      const depth = building ? rect.t0 : (rect.t0 + rect.t1) / 2;
+      const at = toWorld(frame, mid, depth);
+      if (building && dist(at, [building.door.x, building.door.z]) > s.lotInset) continue;
+      if ([...reserved.values()].some((plan) => dist(plan.publicSite!.at, at) < settings.statue.gap)) continue;
+      const id = `${kind}-${lot.id}`;
+      const parts: PublicPartPlan[] = [];
+      const box = (id: string, x: number, t: number, w: number, d: number, bottom: number, top: number, color: number, support: Partial<PublicPartPlan> = {}) => {
+        const bounds = { s0: mid + x - w / 2, s1: mid + x + w / 2, t0: depth + t - d / 2, t1: depth + t + d / 2 };
+        parts.push({ id, footprint: rectPoints(bounds).map(([x, t]) => toWorld(frame, x, t)), bottom, top, color, ...support });
+      };
+      const access: Clearance[] = [];
+      let rotor: PublicRotorPlan | undefined;
+      let serviceStalls: ServiceStall[] | undefined;
+      const parking: ParkingSpot[] = [];
+      const marks: Point[][] = [];
+      if ((kind === 'police-station' || kind === 'fire-station') && building) {
+        const p = kind === 'fire-station' ? settings.fireGarage : settings.policeGarage;
+        const stalls: ServiceStall['id'][] = kind === 'fire-station' ? ['fire-engine'] : ['patrol', 'response-van'];
+        const farBay = p.firstBay + (stalls.length - 1) * p.bayWidth;
+        const garageHalf = (stalls.length * p.bayWidth + p.post) / 2;
+        const garageMid = (p.firstBay + farBay) / 2;
+        const side = [1, -1].find((side) => {
+          const offset = mid + side * garageMid;
+          const envelope = { s0: offset - garageHalf, s1: offset + garageHalf, t0: s.lotInset, t1: depth };
+          return rectPoints(envelope).every(([x, t]) => contains(lot.points, toWorld(frame, x, t)));
+        });
+        if (side === undefined) continue;
+        const front = -p.depth;
+        const posts = kind === 'fire-station' ? ['garage-inner-post', 'garage-outer-post']
+          : ['garage-inner-post', 'garage-middle-post', 'garage-outer-post'];
+        for (const [index, post] of posts.entries()) {
+          const offset = side * (garageMid + (index - stalls.length / 2) * p.bayWidth);
+          box(post, offset, front + p.post / 2, p.post, p.post, 0, p.height, building.colors.trim);
+        }
+        box('garage-roof', side * garageMid, front / 2, garageHalf * 2, p.depth, p.height, p.height + p.lintel,
+          building.colors.accent, { supports: posts });
+        serviceStalls = [];
+        for (const [index, stall] of stalls.entries()) {
+          const offset = side * (p.firstBay + index * p.bayWidth);
+          box(`garage-${stall}-raised-door`, offset, front + p.post / 2, p.bayWidth - p.post,
+            p.post, p.height - p.shutter, p.height, building.colors.trim, { supports: ['garage-roof'] });
+          const at = toWorld(frame, mid + offset, depth - p.stallDepth / 2 - p.stallInset);
+          const exit = toWorld(frame, mid + offset, 0);
+          serviceStalls.push({ id: stall, at, exit, facing: facingOf(at, exit) });
+          access.push({ x: exit[0], z: exit[1], r: p.streetClearance });
+          const half = p.bayWidth / 2 - p.stallInset;
+          for (const edge of [-1, 1]) {
+            const x = mid + offset + edge * half;
+            marks.push(line(toWorld(frame, x, depth - p.stallInset), toWorld(frame, x, depth - p.stallInset - p.stallDepth), p.marking));
+          }
+        }
+        box('station-sign', 0, -p.signDepth / 2, p.signWidth, p.signDepth, p.signBottom, p.signBottom + p.signHeight,
+          building.colors.accent, { wall: [at[0], p.signBottom, at[1]] });
+      } else if (terrace) {
+        parts.push(...terraceFurniture(frame, [mid, depth], terrace, rng.fork(kind)));
+        if (parts.some((part) => part.footprint.some((point) =>
+          Math.abs(toLocal(frame, point)[0] - mid) < terrace.walkWidth / 2))) continue;
+      } else if (kind === 'fast-food' && building) {
+        const p = settings.fastFoodFixtures;
+        const width = rect.s1 - rect.s0 - p.fasciaInset * 2;
+        const top = building.height;
+        const anchor = (offset: number, height: number): [number, number, number] => {
+          const [x, z] = toWorld(frame, mid + offset, depth);
+          return [x, height, z];
+        };
+        box('roof-band', 0, -p.fasciaDepth / 2, width, p.fasciaDepth, top - p.fasciaHeight,
+          top, building.colors.accent, { wall: anchor(0, top - p.fasciaHeight / 2) });
+        box('grill-sign', 0, -p.fasciaDepth, p.signWidth, p.fasciaDepth, top - p.signHeight / 2,
+          top + p.signHeight / 2, building.colors.trim, { supports: ['roof-band'] });
+        box('awning', 0, -p.awningDepth / 2, p.awningWidth, p.awningDepth,
+          p.awningHeight, p.awningHeight + p.awningThickness, building.colors.trim, { wall: anchor(0, p.awningHeight) });
+        const sign = rng.fork('order-side').chance(0.5) ? -1 : 1;
+        const offset = sign * p.counterOffset;
+        box('order-counter', offset, -p.counterDepth / 2, p.counterWidth, p.counterDepth,
+          p.counterHeight - p.counterThickness, p.counterHeight, building.colors.trim,
+          { wall: anchor(offset, p.counterHeight) });
+        const menu = offset - sign * (p.counterWidth + p.menuWidth) / 2;
+        const bottom = p.counterHeight + p.menuClearance;
+        box('menu-board', menu, -p.fasciaDepth / 2, p.menuWidth, p.fasciaDepth, bottom, bottom + p.menuHeight,
+          building.colors.accent, { wall: anchor(menu, bottom + p.menuHeight / 2) });
+        for (let row = 1; row <= p.menuRows; row++) {
+          const height = bottom + p.menuHeight * row / (p.menuRows + 1);
+          box(`menu-line-${row}`, menu, -p.fasciaDepth - p.markDepth / 2, p.markWidth * (row % 2 + 1),
+            p.markDepth, height, height + p.markHeight, p.markColor, { supports: ['menu-board'] });
+        }
+      } else if (kind === 'furniture-store' && building) {
+        const p = settings.furnitureFixtures;
+        for (const side of [-1, 1]) {
+          const label = side < 0 ? 'left' : 'right';
+          box(`portal-${label}`, side * (p.portalWidth - p.pillar) / 2, -p.portalDepth / 2,
+            p.pillar, p.portalDepth, 0, p.portalHeight, building.colors.accent);
+          const inner = mid + side * p.walkwayHalfWidth;
+          const outer = mid + side * p.parkingHalfWidth;
+          const bounds = { s0: Math.min(inner, outer), s1: Math.max(inner, outer),
+            t0: p.parkingFront, t1: depth - p.parkingBackGap };
+          const region = rectPoints(bounds).map(([x, t]) => toWorld(frame, x, t));
+          if (region.every((q) => contains(lot.points, q))) {
+            marks.push(...parkingBays(region, frame, s, parking));
+            const [x, z] = toWorld(frame, (inner + outer) / 2, 0);
+            access.push({ x, z, r: s.driveway.width / 2 });
+          }
+        }
+        if (!parking.length) continue;
+        box('portal-header', 0, -p.portalDepth / 2, p.portalWidth, p.portalDepth, p.portalHeight,
+          p.portalHeight + p.header, building.colors.accent, { supports: ['portal-left', 'portal-right'] });
+        box('loading-platform', 0, rect.t1 - depth + p.dockDepth / 2,
+          p.dockWidth, p.dockDepth, 0, p.dockHeight, building.colors.trim);
+        box('sign-post', p.signOffset, p.signSetback - depth, p.signPost, p.signPost,
+          0, p.signHeight, building.colors.trim);
+        box('sign-panel', p.signOffset, p.signSetback - depth, p.signWidth, p.signPost,
+          p.signHeight, p.signHeight + p.signPanel, building.colors.accent, { supports: ['sign-post'] });
+      } else if (kind === 'windmill' && building) {
+        const p = settings.millFixtures;
+        const length = rng.fork('sail-length').range(...p.sailLength);
+        const sweep = Math.hypot(length, p.sailWidth / 2);
+        const axle = depth - p.axleReach;
+        const sweptArea = rectPoints({ s0: mid - sweep, s1: mid + sweep,
+          t0: axle - p.sailDepth / 2, t1: axle + p.sailDepth / 2 });
+        if (!sweptArea.every(([s, t]) => contains(lot.points, toWorld(frame, s, t))) ||
+            p.axleHeight - sweep < s.door.height) continue;
+        const [x, z] = toWorld(frame, mid, axle);
+        rotor = { pivot: [x, p.axleHeight, z], axis: frame.v,
+          phase: rng.fork('sail-phase').range(0, 2 * Math.PI),
+          speed: rng.fork('sail-speed').range(...p.sailSpeed) };
+        box('axle', 0, -(p.axleReach + p.sailDepth / 2) / 2, p.axleWidth,
+          p.axleReach + p.sailDepth / 2, p.axleHeight - p.axleWidth / 2, p.axleHeight + p.axleWidth / 2,
+          building.colors.trim, { wall: [at[0], p.axleHeight, at[1]] });
+        const reach = (length + p.sailRoot) / 2;
+        for (const side of [-1, 1]) {
+          const label = side < 0 ? 'negative' : 'positive';
+          const centre = p.axleHeight + side * reach;
+          box(`sail-vertical-${label}`, 0, -p.axleReach, p.sailWidth, p.sailDepth,
+            centre - (length - p.sailRoot) / 2, centre + (length - p.sailRoot) / 2,
+            p.sailColor, { onRotor: true, supports: ['axle'] });
+          box(`sail-horizontal-${label}`, side * reach, -p.axleReach, length - p.sailRoot, p.sailDepth,
+            p.axleHeight - p.sailWidth / 2, p.axleHeight + p.sailWidth / 2,
+            p.sailColor, { onRotor: true, supports: ['axle'] });
+        }
+      } else if (kind === 'fuel-station' && building) {
+        const p = settings.fuelFixtures;
+        const forecourt = rectPoints({ s0: mid - p.accessOffset - p.accessWidth / 2,
+          s1: mid + p.accessOffset + p.accessWidth / 2, t0: s.lotInset, t1: depth });
+        if (!forecourt.every(([x, t]) => contains(lot.points, toWorld(frame, x, t)))) continue;
+        const height = rng.fork('fuel-canopy').range(...p.canopyHeight);
+        const row = p.canopySetback - depth;
+        for (const side of [-1, 1]) {
+          const label = side < 0 ? 'left' : 'right';
+          box(`canopy-${label}-post`, side * (p.canopyWidth - p.postWidth) / 2, row,
+            p.postWidth, p.postWidth, 0, height, building.colors.trim);
+          box(`pump-${label}`, side * p.pumpOffset, row, p.pumpWidth, p.pumpDepth,
+            0, p.pumpHeight, building.colors.accent);
+          const [x, z] = toWorld(frame, mid + side * p.accessOffset, 0);
+          access.push({ x, z, r: p.accessWidth / 2 });
+        }
+        box('canopy', 0, row, p.canopyWidth, p.canopyDepth, height, height + p.canopyThickness,
+          building.colors.accent, { supports: ['canopy-left-post', 'canopy-right-post'] });
+        box('price-sign', p.signOffset, p.signSetback - depth, p.signWidth, p.signDepth,
+          0, p.signHeight, building.colors.accent);
+      } else if (kind === 'mosque' && building) {
+        const p = settings.mosqueFixtures;
+        const dome = rng.fork('mosque-dome');
+        const radius = dome.range(...p.domeRadius);
+        const middle = (rect.t0 + rect.t1) / 2;
+        const centre = toWorld(frame, mid, middle);
+        const base = building.height;
+        parts.push({
+          id: 'dome', bottom: base, top: base + dome.range(...p.domeHeight), color: building.colors.roof,
+          footprint: Array.from({ length: p.domeSides }, (_, i) => {
+            const angle = 2 * Math.PI * i / p.domeSides;
+            return toWorld(frame, mid + Math.cos(angle) * radius, middle + Math.sin(angle) * radius);
+          }),
+          wall: [centre[0], base, centre[1]], profile: p.domeProfile,
+        });
+        const pierTop = p.pierHeight;
+        for (const side of [-1, 1]) {
+          const label = side < 0 ? 'left' : 'right';
+          const offset = side * p.pierOffset;
+          box(`porch-${label}-pier`, offset, -p.porchDepth / 2, p.pierWidth, p.porchDepth, 0, pierTop, building.colors.trim);
+          box(`porch-${label}-corbel`, offset - side * p.corbelInset, -p.porchDepth / 2,
+            p.corbelWidth, p.porchDepth, pierTop, pierTop + p.corbelRise, building.colors.trim,
+            { supports: [`porch-${label}-pier`] });
+        }
+        const corbelTop = pierTop + p.corbelRise;
+        box('porch-crown', 0, -p.porchDepth / 2, p.lintelWidth, p.porchDepth, corbelTop,
+          corbelTop + p.corbelRise, building.colors.trim, { supports: ['porch-left-corbel', 'porch-right-corbel'] });
+        const tower = rng.fork('mosque-tower');
+        if (tower.chance(p.towerChance)) {
+          const offset = (tower.chance(0.5) ? -1 : 1) * p.towerOffset;
+          const height = tower.range(...p.towerHeight);
+          box('minaret', offset, -p.towerSetback, p.towerWidth, p.towerWidth, 0, height, building.colors.wall);
+          box('minaret-cap', offset, -p.towerSetback, p.towerWidth, p.towerWidth,
+            height, height + p.capHeight, building.colors.roof, { taper: 0, supports: ['minaret'] });
+        }
+      } else if (kind === 'church' && building) {
+        const p = settings.churchFixtures;
+        const tower = rng.fork('church-tower');
+        const offset = (tower.chance(0.5) ? -1 : 1) * p.towerOffset;
+        const height = tower.range(...p.towerHeight);
+        const [x, z] = toWorld(frame, mid + offset, depth);
+        box('tower', offset, -p.towerDepth / 2, p.towerWidth, p.towerDepth, 0, height,
+          building.colors.wall, { wall: [x, building.groundFloorHeight / 2, z] });
+        box('spire', offset, -p.towerDepth / 2, p.towerWidth, p.towerDepth,
+          height, height + rng.fork('church-spire').range(...p.spireHeight),
+          building.colors.roof, { supports: ['tower'], taper: 0 });
+        const width = rect.s1 - rect.s0;
+        for (const side of [-1, 1]) {
+          const wallOffset = side * width / 2;
+          for (const [index, position] of p.buttressPositions.entries()) {
+            const setback = (rect.t1 - rect.t0) * position;
+            const [x, z] = toWorld(frame, mid + wallOffset, depth + setback);
+            box(`buttress-${side < 0 ? 'left' : 'right'}-${index + 1}`,
+              wallOffset + side * p.buttressDepth / 2, setback, p.buttressDepth, p.buttressWidth,
+              0, p.buttressHeight, building.colors.trim, { wall: [x, p.buttressHeight / 2, z], taper: p.buttressTaper });
+          }
+        }
+      } else if (kind === 'library' && building) {
+        const p = settings.libraryFixtures;
+        const top = p.canopyHeight + p.canopyThickness;
+        box('canopy', 0, -p.canopyDepth / 2, p.canopyWidth, p.canopyDepth, p.canopyHeight, top,
+          building.colors.trim, { wall: [at[0], p.canopyHeight, at[1]] });
+        for (const side of [-1, 1]) {
+          const page = side * (p.bookWidth + p.bookGap) / 2;
+          box(side < 0 ? 'book-left' : 'book-right', page, -p.bookDepth / 2, p.bookWidth, p.bookDepth,
+            top, top + p.bookHeight, building.colors.accent, { supports: ['canopy'] });
+          const offset = side * p.skylightSpacing / 2;
+          const [x, z] = toWorld(frame, mid + offset, depth + p.skylightSetback);
+          box(side < 0 ? 'skylight-left' : 'skylight-right', offset, p.skylightSetback, p.skylightWidth,
+            p.skylightDepth, building.height, building.height + p.skylightHeight, p.skylightColor,
+            { wall: [x, building.height, z], taper: 0.75 });
+        }
+      } else if (building) {
+        const p = settings.portico;
+        const width = p.halfSpan * 2 + p.column * 2;
+        const trim = building.colors.trim;
+        const beamY = building.groundFloorHeight;
+        box('step', 0, -(p.depth + p.tread) / 2, width, p.depth + p.tread, 0, p.landing / 2, trim);
+        box('landing', 0, -p.depth / 2, width, p.depth, p.landing / 2, p.landing, trim, { supports: ['step'] });
+        for (const side of [-1, 1]) {
+          box(side < 0 ? 'left-column' : 'right-column', side * p.halfSpan, -p.depth + p.column / 2,
+            p.column, p.column, p.landing, beamY, trim, { supports: ['landing'] });
+        }
+        box('lintel', 0, -p.depth / 2, width, p.depth, beamY, beamY + p.lintel, trim, { supports: ['left-column', 'right-column'] });
+        box('clock', 0, -p.column / 2, p.clockWidth, p.column, beamY + p.lintel, beamY + p.lintel + p.clockWidth, trim,
+          { wall: [at[0], beamY + p.lintel + p.clockWidth / 2, at[1]] });
+        const flag = settings.flagpole;
+        const mastTop = building.height + flag.height;
+        const [mastX, mastZ] = toWorld(frame, mid, depth + flag.setback);
+        box('flagpole', 0, flag.setback, flag.pole, flag.pole, building.height, mastTop, building.colors.frame,
+          { wall: [mastX, building.height, mastZ] });
+        box('flag', (flag.pole + flag.flagWidth) / 2, flag.setback, flag.flagWidth, flag.flagDepth,
+          mastTop - flag.flagHeight, mastTop, building.colors.accent, { supports: ['flagpole'] });
+      } else {
+        const p = settings.sculpture;
+        const scale = rng.fork(kind).range(...settings.statue.scale);
+        const color = rng.fork('sculpture-colour').pick(settings.colors[kind === 'obelisk' ? 'obelisk' : 'arch']);
+        const plinth = p.plinth * scale;
+        const base = p.plinthHeight * scale;
+        box('plinth', 0, 0, plinth, plinth, 0, base, settings.colors.plinth);
+        if (kind === 'obelisk') {
+          box('spire', 0, 0, p.obeliskWidth * scale, p.obeliskWidth * scale, base, base + p.obeliskHeight * scale, color,
+            { supports: ['plinth'], taper: 0.18 });
+        } else {
+          const height = base + p.archHeight * scale;
+          for (const side of [-1, 1]) {
+            box(side < 0 ? 'left-leg' : 'right-leg', side * p.archSpan * scale / 2, 0, p.archLeg * scale, p.archLeg * scale, base, height, color,
+              { supports: ['plinth'] });
+          }
+          box('span', 0, 0, (p.archSpan + p.archLeg) * scale, p.archLeg * scale, height, height + p.archTop * scale, color,
+            { supports: ['left-leg', 'right-leg'] });
+        }
+      }
+      const fixtureArea = building ? lot.points : rectPoints(rect).map(([x, t]) => toWorld(frame, x, t));
+      if (parts.some((part) => !part.footprint.every((q) => contains(fixtureArea, q)))) continue;
+      const gate = toWorld(frame, mid, 0.2);
+      const approach = line(gate, toWorld(frame, mid, terrace ? rect.t1 : building ? depth : rect.t0),
+        terrace?.walkWidth ?? s.paths.width);
+      if (!approach.every((q) => contains(lot.points, q))) continue;
+      const publicSite = { id, kind, lots: [lot.id], at, parts, approach, rotor, serviceStalls };
+      reserved.set(lot.id, {
+        lot: lot.id, zone, use: building ? 'office' : 'empty', rest: 'paving', building,
+        areas: [{ points: inset(lot.points, s.lotInset), color: s.colors.paving, lift: 0.01 }],
+        plants: [], parking, marks,
+        clear: [{ x: gate[0], z: gate[1], r: s.paths.width }, ...access], publicSite,
+      });
+      break;
+    }
+    if (![...reserved.values()].some((plan) => plan.publicSite!.kind === kind)) skipped.push(kind);
+  }
+  return { reserved, skipped };
 }
 
 /** The lot with its door moved to the middle of the street side that faces most nearly `facing` (degrees). */

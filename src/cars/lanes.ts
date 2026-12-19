@@ -296,3 +296,109 @@ export function nearestLane(g: LaneGraph, x: number, z: number, heading: Point):
   }
   return best;
 }
+
+export interface LanePosition {
+  lane: number;
+  s: number;
+}
+
+export interface LaneRoute {
+  segments: number[];
+  seconds: number;
+}
+
+/** Shortest travel time on directed lanes and their legal links. */
+export function findLaneRoute(
+  graph: LaneGraph,
+  from: LanePosition,
+  to: LanePosition,
+  allows: (segment: Segment) => boolean = () => true,
+): LaneRoute | null {
+  const start = graph.segments[from.lane];
+  const end = graph.segments[to.lane];
+  if (!start || !end || !allows(start) || !allows(end) ||
+      !(from.s >= 0 && from.s <= start.length && to.s >= 0 && to.s <= end.length)) return null;
+  if (start.id === end.id && from.s <= to.s) return { segments: [start.id], seconds: (to.s - from.s) / start.limit };
+  const costs = new Map<number, number>();
+  const parents = new Map<number, number>();
+  const pending = new Set<number>();
+  const enqueue = (id: number, cost: number, parent?: number) => {
+    if (!allows(graph.segments[id]) || cost >= (costs.get(id) ?? Infinity)) return;
+    costs.set(id, cost);
+    if (parent !== undefined) parents.set(id, parent);
+    pending.add(id);
+  };
+  for (const id of start.next) enqueue(id, (start.length - from.s) / start.limit);
+  while (pending.size) {
+    let id = -1;
+    let cost = Infinity;
+    for (const candidate of pending) {
+      const time = costs.get(candidate)!;
+      if (time < cost || (time === cost && candidate < id)) {
+        id = candidate;
+        cost = time;
+      }
+    }
+    const segment = graph.segments[id];
+    if (id === end.id) {
+      const segments = [id];
+      while (parents.has(id)) {
+        id = parents.get(id)!;
+        segments.push(id);
+      }
+      segments.push(start.id);
+      return { segments: segments.reverse(), seconds: cost + to.s / end.limit };
+    }
+    pending.delete(id);
+    for (const next of segment.next) enqueue(next, cost + segment.length / segment.limit, id);
+  }
+  return null;
+}
+
+/** Entry point from a roadside apron, on the nearer of the two traffic directions. */
+export function laneAtFrontage(graph: LaneGraph, gate: Point, outward: Point): LanePosition | null {
+  const tangent = rightOf(outward);
+  const a = nearestLane(graph, gate[0], gate[1], tangent);
+  const b = nearestLane(graph, gate[0], gate[1], [-tangent[0], -tangent[1]]);
+  if (!a || !b) return a ?? b;
+  const ahead = pointAt(graph.segments[a.lane], a.s).p;
+  const behind = pointAt(graph.segments[b.lane], b.s).p;
+  return dist(gate, ahead) <= dist(gate, behind) ? a : b;
+}
+
+/** Drive straight out of the bay, then turn into the frontage lane. */
+export function garageExitPath(graph: LaneGraph, stall: Point, gate: Point, merge: LanePosition): Segment {
+  const lane = graph.segments[merge.lane];
+  const destination = pointAt(lane, merge.s);
+  const pts = [stall, ...curve(gate, unit(sub(gate, stall)), destination.p, destination.d, 20)];
+  return { ...lane, ...polyline(pts), next: [], crossings: [] };
+}
+
+/** Road positions nearest a point, in stable distance order. */
+export function nearbyLanePositions(graph: LaneGraph, target: Point, margin: number): LanePosition[] {
+  return graph.lanes.flatMap((id) => {
+    const lane = graph.segments[id];
+    if (lane.length <= margin * 2) return [];
+    const direction = startDir(lane);
+    const s = Math.max(margin, Math.min(lane.length - margin, dot(sub(target, lane.pts[0]), direction)));
+    return [{ lane: id, s, distance: dist(pointAt(lane, s).p, target) }];
+  }).sort((a, b) => a.distance - b.distance || a.lane - b.lane).map(({ lane, s }) => ({ lane, s }));
+}
+
+/** Minimum turn radius of the sampled centreline, in metres. */
+export function minimumTurnRadius(path: Pick<Segment, 'pts'>): number {
+  let radius = Infinity;
+  for (let i = 1; i < path.pts.length - 1; i++) {
+    const a = path.pts[i - 1];
+    const b = path.pts[i];
+    const c = path.pts[i + 1];
+    const area = Math.abs(cross(sub(b, a), sub(c, a)));
+    if (area > Number.EPSILON) radius = Math.min(radius, dist(a, b) * dist(b, c) * dist(c, a) / (2 * area));
+  }
+  return radius;
+}
+
+/** Same apron in the opposite direction, for backing into the original stall. */
+export function reverseGaragePath(path: Segment): Segment {
+  return { ...path, ...polyline([...path.pts].reverse()) };
+}

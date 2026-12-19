@@ -109,6 +109,10 @@ export class LauncherModule implements GameModule {
     this.triggerPulled = true;
   }
 
+  clearTrigger(): void {
+    this.triggerPulled = false;
+  }
+
   afterPhysics(dt: number, world: World): void {
     this.sinceShot += dt;
     if (this.reloadLeft > 0) this.reloadLeft = this.reloadLeft - dt > 1e-9 ? this.reloadLeft - dt : 0;
@@ -141,6 +145,7 @@ export class LauncherModule implements GameModule {
     const eye = this.player.eyePosition(new THREE.Vector3());
     const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(look);
     const mouth = TUBE_MOUTH.clone().applyQuaternion(look).add(eye);
+    world.sound.emit('launch', mouth.x, mouth.y, mouth.z);
     this.backblast(eye, forward, look);
 
     // Pressed up against something: the rocket cannot start past it.
@@ -160,6 +165,7 @@ export class LauncherModule implements GameModule {
     mesh.lookAt(mouth.clone().sub(direction));
     this.group.add(mesh);
     this.rockets.push({ position: mouth, direction, speed: this.settings.speed, age: 0, travelled: 0, trail: 0, mesh });
+    if (world.onCombat) world.reportCombat({ kind: 'shot' }, mouth, this.id, 'player');
   }
 
   private backblast(eye: THREE.Vector3, forward: THREE.Vector3, look: THREE.Quaternion): void {
@@ -210,6 +216,11 @@ export class LauncherModule implements GameModule {
     // A person has no surface worth the name: out of them, back the way it came.
     const normal = hit.person ? direction.clone().negate().setY(Math.max(0.5, -direction.y)).normalize() : hit.normal;
     this.blast.explode({ point: hit.point, normal, collider: hit.collider });
+  }
+
+  /** Where the rockets in flight are now (for their sound). */
+  inFlight(): readonly THREE.Vector3[] {
+    return this.rockets.map((r) => r.position);
   }
 
   snapshot(): LauncherSnapshot {

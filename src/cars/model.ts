@@ -17,6 +17,8 @@ import { carLength, type CarDesign, type CarSettings } from './settings';
 /** What a part is, for a wreck to find it later. */
 export type CarPartName =
   | 'body' | 'bed' | 'glass' | 'bumpers' | 'lights' | 'indicators' | 'plates' | 'grille' | 'mirrors' | 'rails' | 'cladding' | 'wells'
+  | 'equipment-body' | 'roller-shutters' | 'roof-ladder' | 'water-monitor'
+  | 'service-livery' | 'service-lightbar' | 'service-panels'
   | 'wheel-fl' | 'wheel-fr' | 'wheel-rl' | 'wheel-rr';
 
 export interface CarPart {
@@ -366,6 +368,59 @@ function buildParts(d: CarDesign, s: CarSettings): CarPart[] {
     });
   }
 
+  if (d.fireEngine) {
+    const f = s.fireEngine;
+    const rear = L - f.bodyRearInset;
+    parts.push({ name: 'equipment-body', painted: true,
+      geometry: box(f.bodyFront, rear, f.bodyBottom, H, -W, W, WHITE) });
+    const panelStart = f.bodyFront + f.shutterBorder;
+    const panelEnd = rear - f.shutterBorder;
+    const mid = (panelStart + panelEnd) / 2;
+    const panels = [[panelStart, mid - f.shutterGap / 2], [mid + f.shutterGap / 2, panelEnd]];
+    const shutters = panels.flatMap(([start, end]) => {
+      const strip = (f.panelTop - f.panelBottom) / f.shutterSeams;
+      return Array.from({ length: f.shutterSeams }, (_, i) => {
+        const y = f.panelBottom + i * strip;
+        return pair(start, end, y, y + strip - PROUD, W, W + PROUD, c.trim);
+      }).flat();
+    });
+    parts.push({ name: 'roller-shutters', painted: false, geometry: mergeGeometries(shutters) });
+    const ladderStart = rear - f.ladderLength;
+    const rail = f.ladderWidth / 2;
+    const ladder = pair(ladderStart, rear, H, H + f.ladderRail, rail - f.ladderRail, rail, c.trim);
+    for (let i = 0; i < f.rungs; i++) {
+      const x = ladderStart + (f.ladderLength - f.ladderRail) * i / (f.rungs - 1);
+      ladder.push(box(x, x + f.ladderRail, H, H + f.ladderRail, -rail, rail, c.trim));
+    }
+    parts.push({ name: 'roof-ladder', painted: false, geometry: mergeGeometries(ladder) });
+    const pivot = f.bodyFront + f.monitorAt;
+    const mount = paint(new THREE.CylinderGeometry(f.monitorRadius, f.monitorRadius, f.monitorHeight, 8), c.trim);
+    mount.translate(pivot, H + f.monitorHeight / 2, 0);
+    parts.push({ name: 'water-monitor', painted: false, geometry: mount });
+  }
+  if (d.police || d.fireEngine) {
+    const p = s.police;
+    const stripe = d.fireEngine ? p.badge : p.stripe;
+    const start = d.cowl[0] + p.badgeLength / 2;
+    const end = d.roofRear;
+    const top = d.belt - p.stripeHeight / 2;
+    const width = halfWidth(d, top);
+    parts.push({ name: 'service-livery', painted: false, geometry: mergeGeometries([
+      ...pair(start, end, top - p.stripeHeight, top, width - PROUD, width + PROUD, p.stripe),
+      ...pair(start, start + p.badgeLength, top - p.badgeHeight, top, width, width + PROUD * 2, p.badge),
+    ]) });
+    const bar = (d.roofFront + d.roofRear) / 2;
+    parts.push({ name: 'service-lightbar', painted: false, geometry: mergeGeometries([
+      ...pair(bar - p.barDepth / 2, bar + p.barDepth / 2, H, H + p.barHeight, p.barWidth / 6, p.barWidth / 2, stripe),
+      box(bar - p.barDepth / 2, bar + p.barDepth / 2, H, H + p.barHeight, -p.barWidth / 6, p.barWidth / 6, p.light),
+    ]) });
+    if (d.reinforced) {
+      parts.push({ name: 'service-panels', painted: false, geometry: mergeGeometries(pair(start, end,
+        top - p.stripeHeight - p.protectionHeight, top - p.stripeHeight,
+        width - PROUD, width + p.protectionReach, c.trim)) });
+    }
+  }
+
   // Wheel wells: dark behind the tyres, so the arches don't show through to the other side.
   const A = d.tyreRadius + s.archGap;
   const wz = W - d.tyreWidth - 0.05;
@@ -401,7 +456,14 @@ export function buildCar(d: CarDesign, s: CarSettings): CarModel {
   };
   const sig = signalBoxes(d, s);
   const signals = { brake: sig.brake.map(light), left: sig.left.map(light), right: sig.right.map(light) };
-  return { parts, length: L, width: d.width, height: d.height, wheels, wheel: wheelGeo, signals };
+  if (d.fireEngine) {
+    const f = s.fireEngine;
+    return { parts, length: L, width: 2 * Math.max(d.width / 2, halfWidth(d, d.belt + 0.04) + s.mirror.reach),
+      height: d.height + f.monitorHeight, wheels, wheel: wheelGeo, signals };
+  }
+  const sideExtra = d.reinforced ? s.police.protectionReach : d.police ? PROUD * 2 : 0;
+  return { parts, length: L, width: d.width + 2 * sideExtra,
+    height: d.height + (d.police ? s.police.barHeight : 0), wheels, wheel: wheelGeo, signals };
 }
 
 /**

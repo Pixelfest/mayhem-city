@@ -15,7 +15,7 @@ async function boot(page: Page, query: string) {
 test('scenario picker: lists the scenarios and opens one; the game links back', async ({ page }) => {
   await page.goto('/scenarios.html');
   const ids = await page.locator('#scenarios li').evaluateAll((items) => items.map((i) => (i as HTMLElement).dataset.scenario));
-  expect(ids).toEqual(['empty', 'shooting-range', 'rocket-range', 'wounds', 'deaths', 'town-buildings', 'town-people', 'town-crowd', 'building-types', 'building-styles', 'foliage', 'car-styles', 'town-traffic', 'junction', 'zebra', 'car-damage', 'nuke', 'crowd-300']);
+  expect(ids).toEqual(['empty', 'shooting-range', 'rocket-range', 'wounds', 'deaths', 'public-buildings', 'public-library', 'public-church', 'public-mosque', 'public-fuel-station', 'public-windmill', 'public-furniture-store', 'public-fast-food', 'public-terrace', 'police-station', 'police-response', 'fire-station', 'fire-response', 'fire-dispatch', 'fire-station-fire', 'rubble-fires', 'public-town', 'sandbox', 'mission01', 'mission01-check', 'guns-square', 'town-buildings', 'town-people', 'town-crowd', 'building-types', 'building-styles', 'foliage', 'car-styles', 'town-traffic', 'junction', 'zebra', 'sounds', 'car-damage', 'nuke', 'crowd-300']);
   await page.locator('li[data-scenario="foliage"] a', { hasText: 'Open' }).click();
   await page.waitForFunction(() => window.mc?.ready, null, { timeout: 30_000 });
   expect(await page.evaluate(() => window.mc!.scenario)).toBe('foliage');

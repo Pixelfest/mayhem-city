@@ -11,6 +11,8 @@ import { PeopleBatches } from './batches';
 import { Casualties, type Action, type BlastForce } from './casualties';
 import type { DeathKind } from './deaths';
 import { canBeWounded, condition, type Condition, type Gun, type Loss } from './damage';
+import type { InjurySource } from '../core/combatEvents';
+import { MISSION_SKIN } from './look';
 import { WALK_CADENCE, applyWalk, buildPerson, randomLook, rigOf, type PersonLook } from './personModel';
 
 export const PERSON_RADIUS = 0.28;
@@ -52,6 +54,7 @@ export interface PersonSnapshot {
   z: number;
   facing: number;
   height: number;
+  skin: number;
   /** `panic` runs, `crawl` drags themselves away. */
   condition: Condition;
   /** What they are doing; null until something happens to them. */
@@ -105,6 +108,14 @@ export class PeopleModule implements GameModule {
   readonly casualties = new Casualties();
   private readonly bodies = new Set<number>();
   private children: Person[] = [];
+  private missionTarget: string | null = null;
+
+  reserveMissionTarget(id: string): void {
+    if (this.missionTarget !== null || this.people.some((person) => person.id === id))
+      throw new Error('Mission target must be reserved before spawning');
+    this.missionTarget = id;
+    this.casualties.stayAtInjurySite = id;
+  }
   /** The stride every walker advances by: each one's phase is this plus their own offset. */
   stride = 0;
 
@@ -117,13 +128,17 @@ export class PeopleModule implements GameModule {
     for (const spec of world.city.people) this.spawn(world, spec);
   }
 
-  spawn(world: World, spec: PersonSpec): Person {
+  spawn(world: World, spec: PersonSpec, uniform?: Pick<PersonLook, 'shirt' | 'pants' | 'cap'>): Person {
     const rng = spec.seed !== undefined ? new Rng(spec.seed) : world.rng.fork(`person:${spec.id}`);
     const kind = spec.kind ?? 'male';
     const pose = spec.pose ?? 'standing';
-    const look = randomLook(rng, kind, spec.style ?? DEFAULT_STYLE[kind]);
+    const look = { ...randomLook(rng, kind, spec.style ?? DEFAULT_STYLE[kind]), ...uniform };
     // Replaced after drawing, so naming one changes nothing else about the person.
     if (spec.hair) look.hairStyle = spec.hair;
+    if (spec.id === this.missionTarget) {
+      if (this.people.some((person) => person.id === spec.id)) throw new Error('Mission target already exists');
+      look.skin = MISSION_SKIN;
+    }
     // People with the same seed walk in step (handy for comparing models); others do not.
     const phaseRng = spec.seed !== undefined ? new Rng(spec.seed) : world.rng.fork(`walk:${spec.id}`);
     const phase = phaseRng.range(0, Math.PI * 2);
@@ -174,13 +189,13 @@ export class PeopleModule implements GameModule {
    * The first person a ray hits, tested against the parts of their posed model, so it knows a
    * hand from a head however they stand, run or lie. Children are not hit.
    */
-  cast(from: THREE.Vector3, direction: THREE.Vector3, length: number): PersonHit | null {
+  cast(from: THREE.Vector3, direction: THREE.Vector3, length: number, shooter?: Person): PersonHit | null {
     const ray = new THREE.Ray(from, direction);
     const centre = new THREE.Vector3();
     const along = new THREE.Vector3();
     let best: PersonHit | null = null;
     for (const person of this.people) {
-      if (person.away || person.gone || !canBeWounded(person.kind)) continue;
+      if (person === shooter || person.away || person.gone || !canBeWounded(person.kind)) continue;
       const { position } = person.mesh;
       // Roomy enough for outstretched arms, and for lying down.
       const radius = person.look.height * 0.85;
@@ -203,10 +218,10 @@ export class PeopleModule implements GameModule {
   }
 
   /** A blast at `at` tears limbs off someone or knocks them down. */
-  blast(person: Person, effect: 'dismember' | 'knockdown', at: THREE.Vector3, force: BlastForce): void {
+  blast(person: Person, effect: 'dismember' | 'knockdown', at: THREE.Vector3, force: BlastForce, source: InjurySource = 'blast', sourceId: string = source): void {
     this.posed(person);
     const parts = countParts(person.mesh);
-    this.casualties.blast(person, effect, at, force);
+    this.casualties.blast(person, effect, at, force, source, sourceId);
     if (parts !== countParts(person.mesh)) this.batches.refit(person);
   }
 
@@ -284,6 +299,7 @@ export class PeopleModule implements GameModule {
       z: round(p.mesh.position.z),
       facing: round(yawToFacing(p.mesh.rotation.y), 2),
       height: round(p.look.height, 3),
+      skin: p.look.skin,
     };
   }
 

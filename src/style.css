@@ -84,6 +84,30 @@ body {
   font-size: 28px;
   font-variant-numeric: tabular-nums;
 }
+.hud-mission {
+  position: absolute;
+  top: 44px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: calc(100vw - 24px);
+  padding: 8px 14px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.72);
+  text-align: center;
+}
+.hud-mission-result {
+  top: 45%;
+  padding: 14px 22px;
+  pointer-events: auto;
+  font-size: 16px;
+}
+.hud-mission-result p {
+  margin: 0 0 10px;
+}
+.hud-mission-result a {
+  margin-left: 14px;
+  color: inherit;
+}
 .hud-errors {
   position: absolute;
   right: 12px;

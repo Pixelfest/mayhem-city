@@ -98,6 +98,14 @@ export const BLAST_SETTINGS = {
    * felled within `fell`, crowns catch fire within `burn` (foliage settings say how they burn),
    * trees lose some leaves within `leaves`.
    */
+  groundFire: {
+    /** Flames per source per second, with smoke rising from some of them. */
+    rate: 3, smokeShare: 0.35,
+    /** Origin spread, upward speed, size and life of the ground-fire particles. */
+    spread: 0.28, rise: 1.6, flameSize: 0.48, flameLife: 1.1,
+    smokeSize: 0.65, smokeLife: 2.8,
+    flameColor: P.fire.orange, smokeColor: P.smoke.dark,
+  },
   plants: {
     bushes: 3,
     fell: 3,

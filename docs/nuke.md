@@ -13,7 +13,7 @@ The panel is in `src/game/nukePanel.ts` and the ripple in `src/game/shockRipple.
 
 ## The panel
 
-Top view only: the **☢ Nuke** button at the bottom right (or **N**) opens it.
+In sandbox, finding the pistol unlocks the nuke. In top view the **☢ Nuke** button at the bottom right or **N** opens the panel.
 
 - **Yield.** A slider picks it, from 20 t to 8 kt (on a log scale), or a preset: Small 50 t,
   Medium 500 t, Large 2 kt, Huge 8 kt. Under it are the radii that yield gives.
@@ -44,6 +44,10 @@ size, so the biggest bomb reaches across most of a 200-lot town (radius about 26
 somewhere), `standingShare`, `throwSpeed`, `bitSpeed`, `scorchAt`, `jag`).
 
 ## What happens
+
+Freestanding civic sculptures lose their fixtures and colliders when the wave reaches them within
+the flatten radius. Those outside the vaporise radius leave debris. Cutting down or stripping the
+town hall or library removes its attached civic fixtures with the shell. [Public sites](buildings.md#public-sites)
 
 1. **The flash.** The screen goes white and fades. The scene's light is several times brighter
    for a moment, then glows a little for a few seconds. The view shakes.
@@ -88,10 +92,16 @@ somewhere), `standingShare`, `throwSpeed`, `bitSpeed`, `scorchAt`, `jag`).
    - **Trees** are felled within the flatten radius and blown apart as dust; crowns catch fire
      further out.
    - **Cars** are vaporised (hidden, with no collider) or burnt out (dark, and they no longer drive).
+     Either result clears an active car fire and its explosion fuse.
 3. **The cloud.** First a fireball, which cools from white through orange into smoke. Then a
    stem, a cap rolling outward, and a dust skirt round its foot, rising for about 9 s. It stays
    for 20 s, then lifts off with the wind and thins out. Its height is 1.3 × the edge radius, at
    most 300 m. Hot lumps glow and are unlit; cooled lumps are lit smoke that casts shadows.
+
+A bomb can register up to eight fires on reachable surfaces of its surviving ruins,
+with at most one source per 12 m cell. Those sources stay after the dust settles. The
+stumps' other flames are visual effects. Vaporising or reshaping a ruin clears its
+previous source.
 
 There can be at most two bombs at once (`most`); a newer one pushes out the oldest.
 

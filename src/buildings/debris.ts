@@ -42,6 +42,8 @@ export interface Piece {
   lookIn?: number;
   /** Lying still: where it lies (kept until it moves again). */
   lies?: Extent;
+  /** A tagged collapse piece can carry a source only while at rest. */
+  onRest?: (position: THREE.Vector3 | null) => void;
 }
 
 interface Extent {
@@ -351,6 +353,7 @@ export class Debris {
   /** Send a piece flying. Too many in the air: it lands at once. */
   throw(p: Piece): void {
     p.lies = undefined;
+    p.onRest?.(null);
     if (this.flying.length >= this.s.maxFlying) {
       this.drop(p);
       return;
@@ -490,7 +493,7 @@ export class Debris {
       m.p.at.lerpVectors(m.fromAt, m.toAt, k);
       m.p.turn.slerpQuaternions(m.fromTurn, m.toTurn, k);
       if (t < 1) return true;
-      this.settled.push(m.p);
+      this.finishSettling(m.p);
       return false;
     });
 
@@ -592,13 +595,24 @@ export class Debris {
     // It does not jump there: it tips over and slides into place in a moment.
     const way = fromAt.distanceTo(p.at) + fromTurn.angleTo(p.turn) * 0.5;
     if (way < 0.02) {
-      this.settled.push(p);
+      this.finishSettling(p);
       return;
     }
     const e = this.s.ease;
     this.easing.push({ p, fromAt, fromTurn, toAt: p.at.clone(), toTurn: p.turn.clone(), age: 0, time: Math.min(e.most, e.least + e.perMetre * way) });
     p.at.copy(fromAt);
     p.turn.copy(fromTurn);
+  }
+
+  private finishSettling(piece: Piece): void {
+    this.settled.push(piece);
+    if (!piece.onRest) return;
+    const top = new THREE.Vector3(piece.at.x, -Infinity, piece.at.z);
+    for (let i = 0; i < piece.hull.length; i += 3) {
+      v.fromArray(piece.hull, i).applyQuaternion(piece.turn).add(piece.at);
+      if (v.y > top.y) top.copy(v);
+    }
+    piece.onRest(top);
   }
 
   /**

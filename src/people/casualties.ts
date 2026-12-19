@@ -1,16 +1,19 @@
 import RAPIER, { type KinematicCharacterController } from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import { DEG } from '../core/math';
-import type { Rng } from '../core/rng';
+import { hash32, type Rng } from '../core/rng';
+import type { Sound } from '../core/sound';
 import { GRAVITY, type World } from '../core/world';
 import { addWound, exitOf, sever, type ModelHit } from './anatomy';
 import { death, deathTime, goLimp, poseDeath, type Death, type DeathCause, type DeathKind } from './deaths';
+import type { InjurySource } from '../core/combatEvents';
 import { ARM_ZONES, LEG_ZONES, canBeWounded, condition, healthy, severs, takeHit, type BlastEffect, type Gun, type Health, type Side, type Zone } from './damage';
 import type { GoreModule } from './gore';
 import type { Person } from './people';
 import { blend, capture, crawling, flinching, jolt, running, type Posture } from './reactions';
 import { peopleSettings, type PeopleSettings } from './settings';
 import { applyPose, applyWalk, rigOf } from './walk';
+import { SOUND_SETTINGS } from '../audio/settings';
 
 /**
  * Everyone who has been hit, or frightened: what they are doing, where they go, how they are
@@ -100,6 +103,15 @@ const UP = new THREE.Vector3(0, 1, 0);
 const yawTowards = (x: number, z: number) => Math.atan2(-x, -z);
 
 export class Casualties {
+  stayAtInjurySite: string | null = null;
+
+  private reportInjury(c: Casualty, source: InjurySource, sourceId: string = source, actorId: string | null = null): void {
+    if (!this.world.onCombat) return;
+    this.world.reportCombat(
+      { kind: c.health.dead ? 'death' : 'injury', targetId: c.person.id, source },
+      c.person.mesh.position, sourceId, actorId,
+    );
+  }
   readonly all = new Map<Person, Casualty>();
   /** How many people have been taken over (hit or frightened) so far: others check it to see that someone was. */
   taken = 0;
@@ -198,7 +210,10 @@ export class Casualties {
     // What came off takes no mark: there is a stump instead.
     if (!cut) this.wound(c, hit, direction);
     // A hit on a stump hurts, but takes nothing more off.
-    if (!severs(hit.zone) || cut) takeHit(c.health, hit.zone, hit.side, gun);
+    if (!severs(hit.zone) || cut) {
+      takeHit(c.health, hit.zone, hit.side, gun);
+      if (!wasDead) this.reportInjury(c, gun === 'pistol' ? 'player-pistol' : 'player-rifle', gun, 'player');
+    }
     this.react(c, hit.zone, direction, from, wasDead);
   }
 
@@ -211,6 +226,7 @@ export class Casualties {
     this.gore?.spray(at, direction, ground, drops);
     this.gore?.burst(at, direction, this.settings.impact.burst.body, this.settings.impact);
     takeHit(c.health, zone, 'L');
+    this.reportInjury(c, 'rubble');
     this.react(c, zone, direction, from, false);
   }
 
@@ -241,7 +257,7 @@ export class Casualties {
    * Caught in a blast at `at`: limbs torn off or knocked down (`gib` and `panic` have their own
    * calls). The model must be posed. Returns the stumps' places, for the mess.
    */
-  blast(person: Person, effect: Extract<BlastEffect, 'dismember' | 'knockdown'>, at: THREE.Vector3, force: BlastForce): void {
+  blast(person: Person, effect: Extract<BlastEffect, 'dismember' | 'knockdown'>, at: THREE.Vector3, force: BlastForce, source: InjurySource, sourceId: string): void {
     if (!canBeWounded(person.kind) || person.gone) return;
     const c = this.of(person, at);
     const wasDead = c.health.dead;
@@ -272,6 +288,7 @@ export class Casualties {
       lost = zone;
     }
     if (dies) c.health.dead = true;
+    if (!wasDead && (c.health.dead || lost)) this.reportInjury(c, source, sourceId);
     person.revision++;
     c.sinceHit = 0;
     c.calm = null;
@@ -310,15 +327,18 @@ export class Casualties {
   }
 
   /** Blown to pieces: nothing is left of them but what the blast module throws about. */
-  obliterate(person: Person, at: THREE.Vector3): void {
+  obliterate(person: Person, at: THREE.Vector3, source: InjurySource = 'blast'): void {
     if (!canBeWounded(person.kind) || person.gone) return;
     const c = this.of(person, at);
+    const wasDead = c.health.dead;
     c.health.dead = true;
+    if (!wasDead) this.reportInjury(c, source);
     c.action = 'gone';
     c.shove = null;
     person.gone = true;
     person.body.setEnabled(false);
     const { position } = person.mesh;
+    this.world.sound.emit('splat', position.x, position.y + 1, position.z, 2);
     this.gore?.pool(position.x, this.groundAt(position.x, position.y + 1, position.z), position.z, 0.7);
   }
 
@@ -327,7 +347,7 @@ export class Casualties {
    * a while; the hurt and the fallen go on as they were.
    */
   panic(person: Person, from: THREE.Vector3, heading: number, force: BlastForce): void {
-    if (person.gone) return;
+    if (person.gone || person.id === this.stayAtInjurySite) return;
     const c = this.of(person, from);
     this.stopping = force.stopping;
     if (c.health.dead || c.action === 'fall' || c.action === 'crawl') return;
@@ -358,6 +378,8 @@ export class Casualties {
   private die(c: Casualty, cause: DeathCause, local: THREE.Vector3, down: boolean): void {
     const { person } = c;
     const settings = this.settings.death;
+    // Shot through the head, there is no last breath.
+    if (cause !== 'head') this.cry(person, 'death');
     this.begin(c, 'die');
     if (down) {
       c.dying = goLimp(person.look, settings.limp);
@@ -454,11 +476,25 @@ export class Casualties {
   }
 
   private begin(c: Casualty, action: Action): void {
+    if (action === 'flee' && (c.action !== 'flee' || c.time === 0)) this.scream(c.person);
+    else if ((action === 'flinch' || action === 'fall') && c.action !== 'fall' && c.action !== 'crawl') this.cry(c.person, 'pain');
     c.action = action;
     c.time = 0;
     c.from = capture(c.person.mesh);
     // Down on the ground you no longer stand in anyone's way.
     if (action === 'fall' || action === 'die') c.person.body.setEnabled(false);
+  }
+
+  /** A sound from someone's mouth. */
+  private cry(person: Person, sound: Sound): void {
+    const p = person.mesh.position;
+    this.world.sound.emit(sound, p.x, p.y + person.look.height * 0.9, p.z);
+  }
+
+  /** Off they run, screaming: every child, and some grown-ups (the same ones every run). */
+  private scream(person: Person): void {
+    if (!canBeWounded(person.kind)) this.cry(person, 'screamChild');
+    else if ((hash32(person.id) % 1000) / 1000 < SOUND_SETTINGS.cues.grownUpsScream) this.cry(person, 'scream');
   }
 
   /** Before physics: decide and move. */
@@ -474,6 +510,7 @@ export class Casualties {
       if (c.action === 'flinch' && c.time >= FLINCH_TIME) this.begin(c, 'flee');
       else if (c.action === 'fall' && c.time >= FALL_TIME) this.begin(c, 'crawl');
       else if (c.action === 'die' && c.time >= deathTime(c.dying!)) this.finishDying(c);
+      if (c.person.id === this.stayAtInjurySite) continue;
       if (c.action === 'flee') this.run(c, dt);
       else if (c.action === 'crawl') this.crawl(c, dt);
     }
@@ -530,6 +567,7 @@ export class Casualties {
     c.action = 'dead';
     c.time = 0;
     const { mesh, look } = c.person;
+    this.world.sound.emit('bodyFall', mesh.position.x, mesh.position.y + 0.2, mesh.position.z, look.height / 1.8);
     this.fallTo(c, poseDeath(mesh, c.from, c.dying!, deathTime(c.dying!)));
     c.person.revision++;
     mesh.updateMatrixWorld(true);

@@ -1,3 +1,4 @@
+import type { FireOwner, FireRegistry } from '../fire/registry';
 import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import { BUILDING_TYPES } from '../core/city';
@@ -8,8 +9,8 @@ import type { GameModule } from '../core/module';
 import type { Rng } from '../core/rng';
 import { mergeSettings } from '../core/settings';
 import type { World } from '../core/world';
-import { chunkOf, Debris, pieceFromTriangles, pieceOf, type Block, type Floor } from './debris';
-import { near, type Part } from './fracture';
+import { chunkOf, Debris, pieceFromTriangles, pieceOf, type Block, type Floor, type Piece } from './debris';
+import { near, WALL, type Part } from './fracture';
 import { Fracturer } from './fracturer';
 import { GlassDebris } from './glass';
 import { Wreck } from './wreck';
@@ -18,15 +19,18 @@ import type { RoadsModule } from '../world/roads/roadsModule';
 import { ROAD_SETTINGS } from '../world/roads/settings';
 import { zoneSettings } from '../world/zones';
 import { buildBuilding, Mesher, paneMatrix, topOf, type Pane } from './model';
-import { planTown, type BuildingPlan, type LotPlan } from './plan';
+import { planTownLayout, type BuildingPlan, type LotPlan, type PublicSiteKind } from './plan';
+import { PublicSites } from './publicSites';
 import { BUILDING_SETTINGS, type BuildingSettings } from './settings';
+import { SOUND_SETTINGS } from '../audio/settings';
 
 /** What a bullet that hits a building did: which building, glass or wall, and whether it left a mark. */
 export interface BuildingHit {
   /** The building's id. */
   target: string;
   /** `part`: a part of a building that was hit before (it has been broken up). */
-  part: 'glass' | 'wall' | 'part';
+  part: string;
+  ownMark?: boolean;
   /** Index of the pane on its building. */
   pane?: number;
 }
@@ -134,6 +138,8 @@ export class BuildingsModule implements GameModule {
   private world!: World;
   private fracturer: Fracturer | null = null;
   private debris: Debris | null = null;
+  private publicSites: PublicSites | null = null;
+  private skippedPublicSites: PublicSiteKind[] = [];
   private readonly wrecks: Wreck[] = [];
   /** Which building part a collider is. */
   private readonly partOf = new Map<number, { built: Built; i: number }>();
@@ -147,6 +153,12 @@ export class BuildingsModule implements GameModule {
   /** Something landed (a part, a falling section): where, how big (m) and how fast (m/s). */
   onImpact: ((at: THREE.Vector3, size: number, speed: number) => void) | null = null;
 
+  private readonly collapses = new Map<string, number>();
+  private station?: Built;
+  private stationFire?: { supportOrder: number[]; heatToFailure: number; anchor: number; probe: THREE.Vector3 };
+
+  constructor(private readonly fires?: FireRegistry) {}
+
   init(world: World): void {
     this.settings = mergeSettings(BUILDING_SETTINGS, world.city.settings?.buildings, 'settings.buildings');
     this.rng = world.rng.fork('buildings');
@@ -157,9 +169,20 @@ export class BuildingsModule implements GameModule {
     }
     this.ground = ROAD_SETTINGS.kerbHeight;
     this.world = world;
-    this.lots = planTown(town, this.settings, zoneSettings(world.city), world.seed, world.city.buildings);
+    const city = world.city;
+    const protectedPoints = [...(city.pickups ?? []), ...(city.plants ?? []), ...(city.cars ?? []), city.player, ...(city.pickupStart ? [city.pickupStart] : [])];
+    const layout = planTownLayout(town, this.settings, zoneSettings(city), world.seed, city.buildings, city.publicSites,
+      protectedPoints.map(({ x, z }) => [x, z]), city.policeStation, city.fireStation);
+    if (city.fireStation && layout.skipped.includes('fire-station'))
+      throw new Error('Invalid city file: fireStation requires a free lot with room for its garage and apron');
+    if (city.policeStation && layout.skipped.includes('police-station'))
+      throw new Error('Invalid city file: policeStation requires a free lot with room for both garage bays');
+    this.lots = layout.lots;
+    this.skippedPublicSites = layout.skipped;
     this.group.name = 'buildings';
     this.build(world);
+    const stationId = this.lots.find(({ publicSite }) => publicSite?.kind === 'fire-station')?.building?.id;
+    if (stationId) this.station = this.byId.get(stationId);
     world.scene.add(this.group);
     this.fracturer = new Fracturer(this.settings, this.ground);
     this.debris = new Debris(
@@ -167,12 +190,21 @@ export class BuildingsModule implements GameModule {
       this.material,
       this.settings.damage,
       (x, y, z) => this.floorAt(x, y, z),
-      (at, size, speed) => this.onImpact?.(at, size, speed),
+      (at, size, speed) => {
+        // Big pieces land with a roar, small ones clatter.
+        const big = SOUND_SETTINGS.cues.collapseSize;
+        if (speed > 0) world.sound.emit(size >= big ? 'collapse' : 'rubble', at.x, at.y, at.z, size >= big ? size / big : size);
+        this.onImpact?.(at, size, speed);
+      },
       (block, floor) => this.landed(block, floor),
       (from, to) => this.solidBetween(from, to),
       (at) => this.outOf(at),
     );
     this.debris.setLimit(this.maxWreck);
+    if (city.publicSites) {
+      this.publicSites = new PublicSites(world, this.settings.publicSites, this.ground, this.group, this.material, this.lots,
+        (...args) => this.throwPiece(...args), () => this.shadowVersion++);
+    }
   }
 
   private build(world: World): void {
@@ -182,6 +214,7 @@ export class BuildingsModule implements GameModule {
     const up = new THREE.Vector3(0, 1, 0);
     for (const lot of this.lots) {
       for (const a of lot.areas) flatPolygon(lots, a.points, this.ground + a.lift, a.color, up);
+      if (lot.publicSite) flatPolygon(lots, lot.publicSite.approach, this.ground + 0.02, s.colors.path, up);
       for (const m of lot.marks) flatPolygon(lots, m, this.ground + 0.03, s.colors.mark, up);
     }
     if (lots.triangles) {
@@ -270,6 +303,7 @@ export class BuildingsModule implements GameModule {
       return hit ? down.origin.y - hit.timeOfImpact : 0;
     }, MAX_SHARD_SLOTS);
     this.glass.setBudget(this.maxShards);
+    this.glass.landed = (x, y, z) => world.sound.emit('tinkle', x, y, z);
   }
 
   /** Lot plants for the foliage module (PlantSource). */
@@ -307,6 +341,8 @@ export class BuildingsModule implements GameModule {
 
   /** What a bullet hit, when the collider is a building's; breaks the pane it went through. */
   resolve(collider: number, point: THREE.Vector3, direction: THREE.Vector3): BuildingHit | null {
+    const fixture = this.publicSites?.shoot(collider, direction);
+    if (fixture) return fixture;
     const built = this.byCollider.get(collider);
     if (!built) return null;
     const d = new THREE.Vector3();
@@ -327,6 +363,7 @@ export class BuildingsModule implements GameModule {
     p.broken = true;
     this.broken++;
     this.markBroken(p);
+    this.world.sound.emit('glass', p.centre.x, p.centre.y, p.centre.z, p.width * p.height);
     this.glass?.shatter(p, hit, direction, options);
   }
 
@@ -350,7 +387,8 @@ export class BuildingsModule implements GameModule {
     const way = to.clone().sub(from);
     const length = way.length();
     if (length < 1e-3) return false;
-    return world.physics.castRay(new RAPIER.Ray(from, way.divideScalar(length)), length, false, undefined, undefined, undefined, undefined, (c) => this.byCollider.has(c.handle)) !== null;
+    return world.physics.castRay(new RAPIER.Ray(from, way.divideScalar(length)), length, false, undefined, undefined, undefined, undefined,
+      (c) => this.byCollider.has(c.handle) || !!this.publicSites?.has(c.handle)) !== null;
   }
 
   /** How far along the way from `from` to `to` a building is, or null when none is in it. */
@@ -392,6 +430,7 @@ export class BuildingsModule implements GameModule {
     const s = this.settings.damage;
     const reach = d.radius * s.crack;
     const removed: Blown['removed'] = [];
+    this.publicSites?.blast(d, removed);
     for (const built of this.buildings) {
       if (built.gone) continue;
       const off = built.box.distanceToPoint(d.point);
@@ -401,6 +440,7 @@ export class BuildingsModule implements GameModule {
       const wreck = built.wreck ?? this.convert(built);
       const box = new THREE.Box3();
       const centre = new THREE.Vector3();
+      const removedBefore = removed.length;
       wreck.f.parts.forEach((part, i) => {
         if (!wreck.standing[i]) return;
         const b = part.box;
@@ -424,10 +464,72 @@ export class BuildingsModule implements GameModule {
         removed.push({ point: centre.clone(), color: new THREE.Color(part.color[t] ?? 0.6, part.color[t + 1] ?? 0.6, part.color[t + 2] ?? 0.6), area: part.area });
       });
       wreck.last = d.point.clone();
+      if (built === this.station && removed.length > removedBefore) this.igniteStation(built, wreck, d.point);
     }
     if (!removed.length) return null;
     this.hits++;
     return { centre: d.point.clone(), normal: d.normal.clone(), radius: d.radius, removed };
+  }
+
+  private igniteStation(built: Built, wreck: Wreck, impact: THREE.Vector3): void {
+    const fires = this.fires;
+    if (!fires || this.stationFire || wreck.down) return;
+    const { ignitionHeight, firstFailure } = fires.settings.station;
+    const order = wreck.f.parts.flatMap((part, index) => {
+      if (!wreck.standing[index] || part.kind !== WALL || part.storey !== 0) return [];
+      return [{ index, distance: Math.hypot(part.centre[0] - impact.x, part.centre[2] - impact.z) }];
+    }).sort((a, b) => b.distance - a.distance || b.index - a.index);
+    if (!order.length) return;
+    const anchor = order[order.length - 1].index;
+    const probe = impact.clone().setY(this.ground + ignitionHeight);
+    const position = this.stationFirePosition(wreck, anchor, probe);
+    this.stationFire = { supportOrder: order.map(({ index }) => index), heatToFailure: firstFailure, anchor, probe };
+    fires.ignite({ kind: 'building', id: built.plan.id }, position, () => { this.stationFire = undefined; });
+    this.world.sound.emit('ignite', position.x, position.y, position.z);
+  }
+
+  private stationFirePosition(wreck: Wreck, index: number, probe: THREE.Vector3) {
+    const collider = this.world.physics.getCollider(wreck.colliders[index]);
+    return collider?.projectPoint(probe, false)?.point ?? new THREE.Vector3(...wreck.f.parts[index].centre);
+  }
+
+  private heatStation(dt: number): void {
+    const built = this.station;
+    const fire = this.stationFire;
+    const wreck = built?.wreck;
+    const registry = this.fires;
+    if (!built || !fire || !wreck || !registry) return;
+    const source = registry.get(`building:${built.plan.id}`);
+    if (!source) return;
+    fire.heatToFailure -= source.strength * dt;
+    while (fire.heatToFailure <= 0) {
+      const index = fire.supportOrder.pop();
+      if (index === undefined) break;
+      if (!wreck.standing[index]) continue;
+      this.takePart(built, index);
+      fire.heatToFailure += registry.settings.station.supportFailure;
+    }
+    if (!wreck.standing[fire.anchor]) {
+      // The next intact support nearest the original point becomes the visible fire.
+      while (fire.supportOrder.length && !wreck.standing[fire.supportOrder[fire.supportOrder.length - 1]]) {
+        fire.supportOrder.pop();
+      }
+      const next = fire.supportOrder[fire.supportOrder.length - 1];
+      if (next !== undefined) {
+        fire.anchor = next;
+        registry.move(source.owner, this.stationFirePosition(wreck, next, fire.probe));
+      }
+    }
+  }
+
+  private clearStationFire(built: Built): void {
+    if (built !== this.station || !this.stationFire) return;
+    this.fires?.remove({ kind: 'building', id: built.plan.id });
+    this.stationFire = undefined;
+  }
+
+  ownsCollider(collider: number, building: string): boolean {
+    return this.byCollider.get(collider)?.plan.id === building;
   }
 
   /** The buildings still there whose middle is within `radius` of (x, z), nearest first, with how far their middle is. */
@@ -529,6 +631,8 @@ export class BuildingsModule implements GameModule {
 
   /** Out of the meshes, its colliders gone, a wreck's standing parts gone without pieces. */
   private takeAway(built: Built): void {
+    this.clearStationFire(built);
+    this.publicSites?.strip(built.plan.id);
     this.outOfChunk(built);
     for (const handle of built.colliders) {
       this.world.physics.removeCollider(this.world.physics.getCollider(handle), false);
@@ -589,6 +693,7 @@ export class BuildingsModule implements GameModule {
     p.broken = true;
     this.broken++;
     this.markBroken(p);
+    this.world.sound.emit('glass', p.centre.x, p.centre.y, p.centre.z, p.width * p.height);
   }
 
   /** The pane is broken from now on: the glass shader lights it up a moment, then it is dark. */
@@ -811,8 +916,9 @@ export class BuildingsModule implements GameModule {
     const s = this.settings.damage;
     const middle = built.box.getCenter(new THREE.Vector3());
     // In chunks of a few parts that hung together: fewer, bigger pieces.
-    for (const chunk of this.chunksOf(wreck, wreck.crumbling(k, side))) {
-      const piece = this.takeChunk(built, chunk);
+    const pieces = this.chunksOf(wreck, wreck.crumbling(k, side)).map((chunk) => this.takeChunk(built, chunk));
+    this.collapseFires(built, pieces);
+    for (const piece of pieces) {
       const out = new THREE.Vector3(piece.at.x - middle.x, 0, piece.at.z - middle.z);
       if (out.lengthSq() > 1e-6) out.normalize();
       piece.velocity.copy(out.multiplyScalar(this.rng.range(...s.crumble)).setY(this.rng.range(0, s.crumble[1])));
@@ -834,6 +940,7 @@ export class BuildingsModule implements GameModule {
         continue;
       }
       const pieces = this.chunksOf(wreck, group).map((chunk) => this.takeChunk(built, chunk));
+      this.collapseFires(built, pieces);
       const area = pieces.reduce((s, p) => s + p.area, 0);
       const centre = pieces.reduce((c, p) => c.addScaledVector(p.at, p.area), new THREE.Vector3()).divideScalar(area || 1);
       // It leans towards the hole, else outwards.
@@ -841,7 +948,43 @@ export class BuildingsModule implements GameModule {
       if (towards.lengthSq() < 1) towards.copy(centre).sub(middle).setY(0);
       if (towards.lengthSq() < 1e-6) towards.set(1, 0, 0);
       const axis = new THREE.Vector3(0, 1, 0).cross(towards.normalize()).normalize();
+      this.world.sound.emit('collapse', centre.x, centre.y, centre.z, Math.sqrt(area) / SOUND_SETTINGS.cues.collapseSize);
       this.debris!.fall({ pieces, velocity: new THREE.Vector3(), axis, leanSpeed: 0, leaned: 0, from: centre.y, area, owner: wreck });
+    }
+  }
+
+  /** Seed each collapse independently; reserve sites only after their rubble has settled. */
+  private collapseFires(built: Built, pieces: Piece[]): void {
+    const fires = this.fires;
+    if (!fires || !pieces.length) return;
+    const { count, spacing, candidates, reachHeight } = fires.settings.rubble;
+    const building = built.plan.id;
+    const event = (this.collapses.get(building) ?? 0) + 1;
+    this.collapses.set(building, event);
+    const rng = this.world.rng.fork(`collapse-fire:${building}:${event}`);
+    const settled = new Map<string, THREE.Vector3>();
+    const ranked = pieces.map((piece, index) => ({ piece, index, rank: rng.next() }));
+    ranked.sort((a, b) => a.rank - b.rank);
+    for (const { piece, index } of ranked.slice(0, candidates)) {
+      const owner: FireOwner = { kind: 'rubble', id: `${building}:${event}:${index}` };
+      let extinguished = false;
+      piece.onRest = (at) => {
+        if (extinguished) return;
+        if (!at) {
+          if (settled.delete(owner.id)) fires.remove(owner);
+          return;
+        }
+        if (settled.size >= count || [...settled.values()].some((p) => Math.hypot(p.x - at.x, p.z - at.z) < spacing)) return;
+        const floor = this.floorAt(at.x, at.y, at.z);
+        if (floor.owner !== null || at.y - floor.y > reachHeight ||
+            this.solidBetween(at, at.clone().setY(floor.y + reachHeight))) return;
+        settled.set(owner.id, at);
+        fires.ignite(owner, at, () => {
+          settled.delete(owner.id);
+          // A piece that moves again cannot reignite this extinguished source.
+          extinguished = true;
+        });
+      };
     }
   }
 
@@ -868,7 +1011,8 @@ export class BuildingsModule implements GameModule {
 
   /** How far to move a point that is inside a building (whole, or a standing part) to get it out, sideways. */
   private outOf(at: THREE.Vector3): THREE.Vector3 {
-    const p = this.world.physics.projectPoint(at, false, undefined, undefined, undefined, undefined, (c) => this.byCollider.has(c.handle));
+    const p = this.world.physics.projectPoint(at, false, undefined, undefined, undefined, undefined,
+      (c) => this.byCollider.has(c.handle) || !!this.publicSites?.has(c.handle));
     if (!p || !p.isInside) return new THREE.Vector3();
     const out = new THREE.Vector3(p.point.x - at.x, 0, p.point.z - at.z);
     const d = out.length();
@@ -883,7 +1027,8 @@ export class BuildingsModule implements GameModule {
     let ground = this.groundCache.get(key);
     if (ground === undefined) {
       const down = new RAPIER.Ray({ x, y: 300, z }, { x: 0, y: -1, z: 0 });
-      const hit = this.world.physics.castRay(down, 400, true, undefined, undefined, undefined, undefined, (c) => !this.byCollider.has(c.handle) && (c.parent()?.isFixed() ?? true));
+      const hit = this.world.physics.castRay(down, 400, true, undefined, undefined, undefined, undefined,
+        (c) => !this.byCollider.has(c.handle) && !this.publicSites?.has(c.handle) && (c.parent()?.isFixed() ?? true));
       ground = hit ? 300 - hit.timeOfImpact : 0;
       this.groundCache.set(key, ground);
     }
@@ -897,9 +1042,14 @@ export class BuildingsModule implements GameModule {
     return best;
   }
 
+  update(dt: number): void {
+    this.publicSites?.update(dt);
+  }
+
   afterPhysics(dt: number): void {
     this.shatteredNow = 0;
     this.glass?.update(dt);
+    this.heatStation(dt);
     // Buildings that were hit: look again at what holds, now and then, while things give way.
     for (const built of this.buildings) {
       const w = built.wreck;
@@ -908,7 +1058,12 @@ export class BuildingsModule implements GameModule {
       if (w.next > 1e-9) continue;
       w.next = Infinity;
       this.settle(built);
+      if (built === this.station && w.down) {
+        this.clearStationFire(built);
+        this.publicSites?.strip(built.plan.id, true);
+      }
     }
+    this.publicSites?.updateWallSupport((id, [x, y, z]) => this.wallStands(this.byId.get(id), x, y, z));
     this.debris?.update(dt);
     for (const w of this.wrecks) w.redraw();
   }
@@ -971,6 +1126,43 @@ export class BuildingsModule implements GameModule {
     };
   }
 
+  publicSitesSnapshot() {
+    return {
+      sites: this.publicSites?.snapshot().map((site) => {
+        const built = site.building ? this.byId.get(site.building) : undefined;
+        const wreck = built?.wreck;
+        return {
+          ...site,
+          door: built?.plan.door ?? null,
+          entranceOpen: built ? this.publicEntranceOpen(built.plan.id) : null,
+          shell: built ? (built.gone || (wreck && !wreck.standing.some(Boolean)) ? 'gone' : wreck ? 'damaged' : 'whole') : null,
+        };
+      }) ?? [],
+      skipped: this.skippedPublicSites.map((kind) => ({ kind, reason: 'no-suitable-lot' as const })),
+    };
+  }
+
+  private wallStands(built: Built | undefined, x: number, y: number, z: number): boolean {
+    if (!built || built.gone) return false;
+    const wreck = built.wreck;
+    return !wreck || wreck.f.parts.some((part, i) => wreck.standing[i] &&
+      near(part, x, this.ground + y, z, this.settings.publicSites.damage.supportTolerance));
+  }
+
+  serviceGarageOpen(id: string): boolean {
+    return this.publicEntranceOpen(id) && !!this.publicSites?.fixtureStanding(id, 'garage-roof');
+  }
+
+  publicEntranceOpen(id: string): boolean {
+    const built = this.byId.get(id);
+    if (!built) return false;
+    return this.wallStands(built, built.plan.door.x, this.settings.door.height, built.plan.door.z);
+  }
+
+  publicSitesWave(origin: THREE.Vector3, from: number, to: number, vaporise: number): void {
+    this.publicSites?.wave(origin, from, to, vaporise);
+  }
+
   /** How many buildings the worker had ready when hit, and how many were broken up on the spot (timing: not in the snapshot). */
   fractureStats(): { ready: number; late: number } {
     return { ready: this.fracturer?.early ?? 0, late: this.fracturer?.late ?? 0 };
@@ -990,6 +1182,7 @@ export class BuildingsModule implements GameModule {
   }
 
   dispose(world: World): void {
+    this.publicSites?.dispose();
     this.fracturer?.dispose();
     this.debris?.dispose();
     for (const w of this.wrecks) w.dispose();

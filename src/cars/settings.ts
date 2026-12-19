@@ -54,6 +54,10 @@ export interface CarDesign {
   /** Two rear windows side by side (van doors) instead of one. */
   splitRear?: boolean;
   roofRails?: boolean;
+  /** Service livery and optional protected door panels. */
+  police?: boolean;
+  fireEngine?: boolean;
+  reinforced?: boolean;
   /** Black plastic along the sills, between the wheels. */
   cladding?: boolean;
   /** Wheel arches: half octagons (`round`) or cut square with slanted corners (`square`). */
@@ -225,7 +229,44 @@ const VANS = {
 } satisfies Record<string, CarDesign>;
 
 export const CAR_SETTINGS = {
-  models: { ...SEDANS, ...MPVS, ...PICKUPS, ...VANS } as Record<CarStyle, CarDesign>,
+  models: {
+    ...SEDANS, ...MPVS, ...PICKUPS, ...VANS,
+    'sedan-police': { ...SEDANS['sedan-notchback'], label: 'Police patrol', police: true },
+    'truck-fire': {
+      label: 'Fire engine', fireEngine: true,
+      frontOverhang: 1.25, wheelbase: 4.1, rearOverhang: 1.85, width: 2.45, height: 3.25,
+      tyreRadius: 0.51, tyreWidth: 0.3, clearance: 0.27,
+      noseHeight: 1.27, cowl: [0.42, 1.35], roofFront: 0.8, roofRear: 2.45, deck: [2.65, 1.42],
+      tailHeight: 1.35, belt: 1.35, glassTo: 2.2, pillars: [], tumblehome: 0.06,
+      rearLights: { low: 0.67, high: 1.05, width: 0.23 }, paintedBumpers: false, arches: 'square',
+    },
+    'van-police': { ...VANS['van-high'], label: 'Police response van', police: true, reinforced: true },
+  } as Record<CarStyle, CarDesign>,
+  fireEngine: {
+    /** Equipment body and roller shutter dimensions, measured from the front bumper (m). */
+    bodyFront: 2.65, bodyRearInset: 0.12, bodyBottom: 1.25, panelBottom: 1.6,
+    panelTop: 2.8, shutterSeams: 7, shutterGap: 0.21, shutterBorder: 0.24,
+    /** Roof fixtures (m). */
+    ladderLength: 3.1, ladderWidth: 0.45, ladderRail: 0.08, rungs: 8,
+    monitorAt: 0.13, monitorHeight: 0.32, monitorRadius: 0.15, barrelLength: 0.54, barrelWidth: 0.12,
+    /** Garage speed and reach, full-pose sampling interval, and minimum centreline turn radius (m). */
+    exitSpeed: 2, turnReach: 10, exitClearance: 0.2, checkStep: 0.5, turnRadius: 4.5,
+    colour: PALETTE.fireEngine.paint, flash: PALETTE.fireEngine.flash,
+  },
+  /** Police side markings and roof bar measurements (m), shared by both service models. */
+  police: {
+    /** Garage exit speed, merge reach, and clearance beyond the nose (m/s, m, m). */
+    exitSpeed: 2, turnReach: 4.5, exitClearance: 0.35,
+    /** Sidewalk distance from the vehicle flank, and longitudinal spacing for disembarking (m). */
+    footClearance: 1.75, footSpacing: 0.85,
+    /** Seconds at the response site and between failed return-route attempts. */
+    inspectionTime: 9, returnRetry: 1,
+    stripeHeight: 0.18, badgeHeight: 0.32, badgeLength: 0.48, barWidth: 0.94,
+    barDepth: 0.24, barHeight: 0.1, protectionHeight: 0.48, protectionReach: 0.085,
+    /** Alternating roof light segments per simulation second. */
+    flashRate: 6, flashColor: PALETTE.police.blueLight,
+    stripe: PALETTE.accent.blue, badge: PALETTE.plaster.white, light: PALETTE.glass.glint,
+  },
   /**
    * Real-world ranges per class (m), what every model must stay inside (tests/unit/cars.test.ts):
    * length, width, height, wheelbase, tyre diameter.
@@ -234,6 +275,7 @@ export const CAR_SETTINGS = {
     sedan: { length: [4.3, 4.95], width: [1.72, 1.88], height: [1.38, 1.52], wheelbase: [2.6, 2.9], tyre: [0.6, 0.7] },
     mpv: { length: [4.3, 5.05], width: [1.78, 1.95], height: [1.58, 1.85], wheelbase: [2.65, 3.05], tyre: [0.63, 0.72] },
     pickup: { length: [5.2, 6.0], width: [1.82, 2.06], height: [1.75, 1.98], wheelbase: [3.05, 3.7], tyre: [0.75, 0.82] },
+    truck: { length: [6.8, 8.5], width: [2.3, 2.55], height: [3.05, 3.6], wheelbase: [3.9, 4.8], tyre: [0.95, 1.1] },
     van: { length: [4.9, 6.1], width: [1.9, 2.07], height: [1.9, 2.75], wheelbase: [2.95, 3.75], tyre: [0.66, 0.74] },
   } as Record<CarClass, Record<'length' | 'width' | 'height' | 'wheelbase' | 'tyre', [number, number]>>,
   /**
@@ -245,6 +287,7 @@ export const CAR_SETTINGS = {
     'mpv-compact': 0.07, 'mpv-tallbox': 0.07, 'mpv-long': 0.07, 'mpv-slopednose': 0.07, 'mpv-seven': 0.07,
     'van-low': 0.0467, 'van-high': 0.0467, 'van-minibus': 0.0466,
     'pickup-single': 0.0183, 'pickup-double': 0.0184, 'pickup-extended': 0.0183, 'pickup-wedge': 0.005,
+    'sedan-police': 0, 'van-police': 0, 'truck-fire': 0,
   } as Record<CarStyle, number>,
   /** Paint colours by name (the city file names one), and how often each is picked (shares). */
   paints: { ...PALETTE.car.paint } as Record<CarPaint, number>,
@@ -275,7 +318,7 @@ export const CAR_SETTINGS = {
   /**
    * What hurts a car and what it does then. A car has `health`; each bullet that hits it takes
    * `bullet[gun]` (glass and wheels take nothing), a blast takes up to `blast.power`. Below
-   * `smokeBelow` the engine smokes; at 0 it burns for `burn.time` s and then blows up into pieces.
+   * `smokeBelow` the engine smokes; at 0 it catches fire. In timed profiles it blows up after `burn.time` s.
    */
   damage: {
     health: 100,
@@ -413,6 +456,13 @@ export const CAR_SETTINGS = {
     /** A turn of more than this (degrees) is a turn (indicators on); less is straight on. */
     turnAngle: 30,
   },
+  /**
+   * Honking: a driver standing still longer than `after` s honks, and again every `every` s while
+   * still standing. Only `share` of drivers do (picked by their id, so the same ones every run).
+   */
+  honk: { after: 7, every: 6, share: 0.4 },
+  /** Shot at, a parked car's alarm goes off (the first time only). */
+  alarm: true,
   /** Sides of a wheel (a low-poly cylinder), and the wheel's hub as a share of the tyre's radius. */
   wheelSides: 10,
   rimShare: 0.6,

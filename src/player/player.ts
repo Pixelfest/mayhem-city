@@ -6,6 +6,7 @@ import type { GameModule } from '../core/module';
 import { GRAVITY, type World } from '../core/world';
 import { personCapsule } from '../people/people';
 import { applyWalk, buildPerson, personDims, randomLook, type PersonLook } from '../people/personModel';
+import { SOUND_SETTINGS } from '../audio/settings';
 
 export const WALK_SPEED = 5;
 export const RUN_SPEED = 12;
@@ -91,7 +92,13 @@ export class PlayerModule implements GameModule {
 
     this.controller.computeColliderMovement(this.collider, { x: mx * dt, y: this.vy * dt, z: mz * dt });
     const m = this.controller.computedMovement();
+    const wasGrounded = this.grounded;
     this.grounded = this.controller.computedGrounded();
+    // Coming down hard enough to hear.
+    if (this.grounded && !wasGrounded && this.vy < -SOUND_SETTINGS.cues.landSpeed) {
+      const t = this.body.translation();
+      this.world.sound.emit('land', t.x, t.y - this.centerY, t.z, Math.min(2, -this.vy / JUMP_SPEED));
+    }
     const t = this.body.translation();
     this.body.setNextKinematicTranslation({ x: t.x + m.x, y: t.y + m.y, z: t.z + m.z });
   }
@@ -108,7 +115,14 @@ export class PlayerModule implements GameModule {
     this.rememberPosition();
     const target = this.grounded ? Math.min(1.25, speed / 1.4) : 0;
     this.swing += (target - this.swing) * Math.min(1, dt * 10);
+    const before = this.stride;
     this.stride = (this.stride + dt * Math.min(2.2, speed * 0.45) * Math.PI * 2) % (Math.PI * 2);
+    // A foot comes down twice a stride: at 0 and at half way round.
+    const half = (x: number) => Math.floor(x / Math.PI);
+    if (this.grounded && this.swing > 0.3 && half(this.stride) !== half(before)) {
+      const p = this.mesh.position;
+      this.world.sound.emit('step', p.x, p.y, p.z, Math.min(1.5, speed / WALK_SPEED));
+    }
     applyWalk(this.mesh, this.stride, this.swing < 0.01 ? 0 : this.swing);
   }
 

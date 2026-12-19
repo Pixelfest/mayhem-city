@@ -1,3 +1,4 @@
+import type { FireRegistry } from '../fire/registry';
 import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import type { BuildingsModule } from '../buildings/buildingsModule';
@@ -15,14 +16,14 @@ import { isCrossing, type Way } from '../people/pedestrians/network';
 import type { PlayerModule } from '../player/player';
 import type { RoadsModule } from '../world/roads/roadsModule';
 import { ROAD_SETTINGS } from '../world/roads/settings';
-import { buildLanes, nearestLane, type LaneGraph } from './lanes';
+import { buildLanes, nearestLane, pointAt, reverseGaragePath, type LaneGraph, type LanePosition, type Segment } from './lanes';
 import type { DetailSettings } from '../core/detail';
 import type { BlastForce } from '../people/casualties';
 import { canBeWounded, type Gun } from '../people/damage';
 import type { Impact } from '../weapon/gun';
 import { buildCar, carGeometries, partAt, type CarModel, type LightBox, type PartRange } from './model';
 import { CAR_SETTINGS, type CarSettings } from './settings';
-import { Traffic, type Driver } from './traffic';
+import { Traffic, type Driver, type TrafficObstacle } from './traffic';
 
 export interface Car {
   id: string;
@@ -40,6 +41,8 @@ export interface Car {
   collider: number;
   body: RAPIER.RigidBody | null;
   damage: CarDamage;
+  monitor?: { barrel: THREE.Mesh; yaw: number; pitch: number; broken: boolean };
+  emergency?: { siren: boolean; light: boolean; broken: boolean };
   /** Caught by a nuke: burnt out (stands for good), or gone altogether. */
   nuked?: 'burnt' | 'gone';
 }
@@ -51,14 +54,19 @@ export interface CarDamage {
   hits: number;
   /** Its broken glass panes (model.ts `PartRange.pane`). */
   broken: Set<number>;
-  /** On fire: seconds until it blows up; null when not burning. */
-  burning: number | null;
+  /** Whether the car is producing fire. */
+  burning: boolean;
+  /** Seconds to explosion in timed profiles. */
+  explosionFuse: number | null;
+  extinguished?: boolean;
   /** Blown to pieces: gone from the street. */
   wrecked: boolean;
   /** Its own meshes, once it is damaged (see `Own`). */
   own: Own | null;
   /** Smoke and flames owed (fractions of a puff carried over to the next step). */
   owed: { smoke: number; flames: number; soot: number };
+  /** Its alarm has gone off (parked cars, once). */
+  alarm: boolean;
 }
 
 /**
@@ -134,10 +142,27 @@ function pick<K extends string>(weights: Record<K, number>, rng: Rng): K {
  * that are on are one more InstancedMesh for all cars. Parked cars have fixed box colliders,
  * driving ones kinematic boxes that follow them. Damage: holes, broken glass, fire, blowing up and running people over (docs/cars.md#damage).
  */
+interface GarageDeparture {
+  path: Segment;
+  merge: LanePosition;
+  route: number[];
+  destination: LanePosition;
+  travelled: number;
+  phase: 'waiting' | 'leaving';
+  reverse?: boolean;
+  baseOpen?: () => boolean;
+  blocker?: 'person' | 'vehicle' | 'solid';
+}
+
 export class CarsModule implements GameModule {
   readonly id = 'cars';
   readonly group = new THREE.Group();
   readonly cars: Car[] = [];
+  private readonly departures = new Map<Car, GarageDeparture>();
+  private readonly parkedDrivers = new WeakMap<Car, Driver>();
+  private readonly serviceCars: Car[] = [];
+  private readonly stoppedTraffic = new Set<Car>();
+  private readonly trafficObstacles: TrafficObstacle[] = [];
   settings!: CarSettings;
   readonly models = new Map<CarStyle, CarModel>();
   lanes: LaneGraph | null = null;
@@ -176,6 +201,8 @@ export class CarsModule implements GameModule {
   constructor(
     private readonly crowd: PeopleModule | null = null,
     private readonly player: PlayerModule | null = null,
+    private readonly fires: FireRegistry | null = null,
+    private readonly persistentFire = false,
   ) {}
 
   init(world: World): void {
@@ -214,6 +241,19 @@ export class CarsModule implements GameModule {
           if (c) this.crossingOf.set(w, c.id);
         }
       this.townCars(world, rng);
+    }
+    for (const { publicSite } of this.buildings?.lots ?? []) {
+      if (!publicSite) continue;
+      for (const stall of publicSite.serviceStalls ?? []) {
+        const style = stall.id === 'fire-engine' ? 'truck-fire' : stall.id === 'patrol' ? 'sedan-police' : 'van-police';
+        const paint = this.paintFor(style, rng.fork(stall.id), style === 'truck-fire' ? 'red' : 'white');
+        const colour = style === 'truck-fire' ? this.settings.fireEngine.colour : paint.colour;
+        const car = this.addParked(`${publicSite.id}-${stall.id}`, style, paint.paint, colour,
+          stall.at[0], this.ground, stall.at[1], stall.facing);
+        car.emergency = { siren: false, light: false, broken: false };
+        if (style === 'truck-fire') car.monitor = this.addMonitor(car);
+        this.serviceCars.push(car);
+      }
     }
     for (const spec of world.city.cars ?? []) this.placeByHand(spec, world);
     this.draw();
@@ -258,8 +298,9 @@ export class CarsModule implements GameModule {
     }
     const driving = Math.round(owners.length * s.drivingShare);
     const looks = rng.fork('looks');
+    const { 'sedan-police': _patrol, 'van-police': _response, 'truck-fire': _fire, ...civilianMix } = s.mix;
     const car = (n: number) => {
-      const style = pick(s.mix, looks);
+      const style = pick(civilianMix, looks);
       return { id: `car-${n}`, style, ...this.paintFor(style, looks) };
     };
 
@@ -349,22 +390,23 @@ export class CarsModule implements GameModule {
     this.addParked(spec.id, spec.style, paint, colour, spec.x, 0, spec.z, spec.facing);
   }
 
-  private addParked(id: string, style: CarStyle, paint: CarPaint | 'steel', colour: number, x: number, y: number, z: number, facing: number): void {
+  private addParked(id: string, style: CarStyle, paint: CarPaint | 'steel', colour: number, x: number, y: number, z: number, facing: number): Car {
     const d = this.settings.models[style];
     const m = this.model(style);
     const body = this.fixedBody();
-    const h = (d.height - d.clearance) / 2;
+    const h = (m.height - d.clearance) / 2;
     const q = new THREE.Quaternion().setFromAxisAngle(THREE.Object3D.DEFAULT_UP, facingToYaw(facing));
     const collider = this.world.physics.createCollider(RAPIER.ColliderDesc.cuboid(m.width / 2, h, m.length / 2).setTranslation(x, y + d.clearance + h, z).setRotation(q), body);
     const car: Car = { id, style, paint, colour, x, y, z, facing, driver: null, collider: collider.handle, body: null, damage: this.freshDamage() };
     this.cars.push(car);
     this.byCollider.set(collider.handle, car);
+    return car;
   }
 
   private addDriver(id: string, style: CarStyle, paint: CarPaint | 'steel', colour: number, driver: Driver): void {
     const d = this.settings.models[style];
     const m = this.model(style);
-    const h = (d.height - d.clearance) / 2;
+    const h = (m.height - d.clearance) / 2;
     const body = this.world.physics.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(driver.x, d.clearance + h, driver.z));
     const collider = this.world.physics.createCollider(RAPIER.ColliderDesc.cuboid(m.width / 2, h, m.length / 2), body);
     const car: Car = { id, style, paint, colour, x: driver.x, y: 0, z: driver.z, facing: 0, driver, collider: collider.handle, body, damage: this.freshDamage() };
@@ -374,12 +416,190 @@ export class CarsModule implements GameModule {
   }
 
   private freshDamage(): CarDamage {
-    return { health: this.settings.damage.health, hits: 0, broken: new Set(), burning: null, wrecked: false, own: null, owed: { smoke: 0, flames: 0, soot: 0 } };
+    return { health: this.settings.damage.health, hits: 0, broken: new Set(), burning: false, explosionFuse: null, wrecked: false, own: null, owed: { smoke: 0, flames: 0, soot: 0 }, alarm: false };
   }
 
   private fixedBodyRef: RAPIER.RigidBody | null = null;
   private fixedBody(): RAPIER.RigidBody {
     return (this.fixedBodyRef ??= this.world.physics.createRigidBody(RAPIER.RigidBodyDesc.fixed()));
+  }
+
+  private addMonitor(car: Car): NonNullable<Car['monitor']> {
+    const f = this.settings.fireEngine;
+    const geometry = new THREE.BoxGeometry(f.barrelWidth, f.barrelWidth, f.barrelLength);
+    geometry.translate(0, 0, -f.barrelLength / 2);
+    const colours = new Float32Array(geometry.attributes.position.count * 3);
+    const colour = new THREE.Color(this.settings.colours.trim);
+    for (let i = 0; i < colours.length; i += 3) colour.toArray(colours, i);
+    geometry.setAttribute('color', new THREE.BufferAttribute(colours, 3));
+    const barrel = new THREE.Mesh(geometry, this.ownMaterial);
+    barrel.name = `${car.id}-water-monitor`;
+    this.group.add(barrel);
+    return { barrel, yaw: 0, pitch: 0, broken: false };
+  }
+
+  aimMonitor(car: Car, yaw: number, pitch = 0): void {
+    if (!car.monitor || car.monitor.broken) return;
+    car.monitor.yaw = yaw;
+    car.monitor.pitch = pitch;
+  }
+
+  monitorPosition(car: Car, x = car.x, z = car.z, yaw = facingToYaw(car.facing)): THREE.Vector3 {
+    const f = this.settings.fireEngine;
+    const pivot = f.bodyFront + f.monitorAt - this.model(car.style).length / 2;
+    return new THREE.Vector3(Math.sin(yaw) * pivot,
+      (car.driver ? ROAD_SETTINGS.asphaltY : car.y) + this.settings.models[car.style].height + f.monitorHeight - f.barrelWidth / 2,
+      Math.cos(yaw) * pivot).add(new THREE.Vector3(x, 0, z));
+  }
+
+  redirectServiceCar(car: Car, route: number[], destination: LanePosition): boolean {
+    return !!car.driver && !!this.traffic?.assign(car.driver, route, destination);
+  }
+
+  serviceStopClear(car: Car, point: Point, heading: Point): boolean {
+    return !this.exitBlocked(car, point, heading, this.model(car.style).length, this.settings.fireEngine.exitClearance);
+  }
+
+  haltServiceCar(car: Car): void {
+    const onApron = (this.departures.get(car)?.travelled ?? 0) > 0;
+    this.departures.delete(car);
+    if (car.driver && !car.driver.gone) this.traffic?.remove(car.driver);
+    if ((car.driver || onApron) && !car.damage.wrecked && car.nuked !== 'gone') this.stoppedTraffic.add(car);
+    this.setEmergency(car, false, false);
+  }
+
+  setEmergency(car: Car, siren: boolean, light: boolean): void {
+    if (!car.emergency) return;
+    const working = !car.nuked && !car.damage.wrecked && !car.damage.burning;
+    car.emergency.siren = working && siren;
+    car.emergency.light = working && light && !car.emergency.broken;
+  }
+
+  queueDeparture(car: Car, path: Segment, merge: LanePosition, route: number[], destination: LanePosition, baseOpen?: () => boolean): boolean {
+    if (!this.traffic || car.driver || this.departures.has(car) || car.nuked || car.damage.wrecked) return false;
+    this.departures.set(car, { path, merge, route: route.slice(1), destination, travelled: 0, phase: 'waiting', baseOpen });
+    return true;
+  }
+
+  departurePhase(car: Car): GarageDeparture['phase'] | null {
+    return this.departures.get(car)?.phase ?? null;
+  }
+
+  /** Back through the same apron after arriving stopped at its road end. */
+  backIntoStall(car: Car, path: Segment): boolean {
+    const driver = car.driver;
+    if (!driver?.destination || driver.cause !== 'destination' || this.departures.has(car) || !this.traffic) return false;
+    this.traffic.remove(driver);
+    this.parkedDrivers.set(car, driver);
+    car.driver = null;
+    this.departures.set(car, {
+      path: reverseGaragePath(path), merge: driver.destination, route: [], destination: driver.destination,
+      travelled: 0, phase: 'waiting', reverse: true,
+    });
+    return true;
+  }
+
+  departureBlocker(car: Car): GarageDeparture['blocker'] {
+    return this.departures.get(car)?.blocker;
+  }
+
+  /** Check the oriented truck envelope along a path against fixed scenery. */
+  servicePathClear(car: Car, segment: Segment, start = 0, end = segment.length): boolean {
+    const { width, height, length } = this.model(car.style);
+    const bottom = this.settings.models[car.style].clearance;
+    const { checkStep, exitClearance } = this.settings.fireEngine;
+    const shape = new RAPIER.Cuboid(width / 2 + exitClearance, (height - bottom) / 2, length / 2 + exitClearance);
+    const y = car.y + (height + bottom) / 2;
+    const rotation = new THREE.Quaternion();
+    const samples = Math.ceil((end - start) / checkStep);
+    for (let i = 0; i <= samples; i++) {
+      const { p, d } = pointAt(segment, start + (end - start) * i / Math.max(1, samples));
+      rotation.setFromAxisAngle(UP, Math.atan2(-d[0], -d[1]));
+      if (this.world.physics.intersectionWithShape({ x: p[0], y, z: p[1] }, rotation, shape,
+        RAPIER.QueryFilterFlags.ONLY_FIXED, undefined, undefined, undefined,
+        (hit) => !this.byCollider.has(hit.handle) && hit.shapeType() !== RAPIER.ShapeType.Capsule)) return false;
+    }
+    return true;
+  }
+
+  /** A full-width sweep of the garage corridor, and an oriented check at the next pose. */
+  private exitBlocked(car: Car, point: Point, heading: Point, length: number, extra: number): GarageDeparture['blocker'] {
+    const model = this.model(car.style);
+    const y = car.y + (model.height + this.settings.models[car.style].clearance) / 2;
+    const shape = new RAPIER.Cuboid(model.width / 2, (model.height - this.settings.models[car.style].clearance) / 2,
+      length / 2 + extra);
+    const rotation = new THREE.Quaternion().setFromAxisAngle(THREE.Object3D.DEFAULT_UP, Math.atan2(-heading[0], -heading[1]));
+    const hit = this.world.physics.intersectionWithShape({ x: point[0], y, z: point[1] }, rotation, shape,
+      undefined, undefined, this.world.physics.getCollider(car.collider));
+    if (!hit) return undefined;
+    if (this.byCollider.has(hit.handle)) return 'vehicle';
+    return hit.shapeType() === RAPIER.ShapeType.Capsule ? 'person' : 'solid';
+  }
+
+  private advanceDepartures(dt: number): void {
+    for (const [car, trip] of this.departures) {
+      if (car.nuked || car.damage.wrecked || car.damage.burning ||
+          (trip.travelled === 0 && trip.baseOpen && !trip.baseOpen())) {
+        this.departures.delete(car);
+        continue;
+      }
+      const model = this.model(car.style);
+      const design = this.settings.models[car.style];
+      const settings = car.monitor ? this.settings.fireEngine : this.settings.police;
+      if (trip.travelled === 0 && !trip.reverse) {
+        const [start, gate] = trip.path.pts;
+        const length = trip.path.cum[1];
+        const heading: Point = [(gate[0] - start[0]) / length, (gate[1] - start[1]) / length];
+        const midpoint: Point = [(start[0] + gate[0]) / 2, (start[1] + gate[1]) / 2];
+        trip.blocker = this.exitBlocked(car, midpoint, heading, length + model.length, settings.exitClearance);
+        if (trip.blocker) continue;
+      }
+      const next = Math.min(trip.path.length, trip.travelled + settings.exitSpeed * dt);
+      const pose = pointAt(trip.path, next);
+      let heading: Point = trip.reverse ? [-pose.d[0], -pose.d[1]] : pose.d;
+      if (trip.reverse && next === trip.path.length) {
+        const last = trip.path.pts.length - 1;
+        const [x, z] = trip.path.pts[last];
+        const [beforeX, beforeZ] = trip.path.pts[last - 1];
+        const straight = trip.path.length - trip.path.cum[last - 1];
+        heading = [(beforeX - x) / straight, (beforeZ - z) / straight];
+      }
+      trip.blocker = this.exitBlocked(car, pose.p, heading, model.length, settings.exitClearance);
+      if (trip.blocker) continue;
+      if (!car.body) {
+        const old = this.world.physics.getCollider(car.collider);
+        this.world.physics.removeCollider(old, false);
+        this.byCollider.delete(car.collider);
+        const h = (model.height - design.clearance) / 2;
+        car.body = this.world.physics.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased()
+          .setTranslation(car.x, car.y + design.clearance + h, car.z)
+          .setRotation(new THREE.Quaternion().setFromAxisAngle(THREE.Object3D.DEFAULT_UP, facingToYaw(car.facing))));
+        car.collider = this.world.physics.createCollider(RAPIER.ColliderDesc.cuboid(model.width / 2, h, model.length / 2), car.body).handle;
+        this.byCollider.set(car.collider, car);
+      }
+      trip.travelled = next;
+      trip.phase = 'leaving';
+      car.x = pose.p[0];
+      car.z = pose.p[1];
+      car.facing = yawToFacing(Math.atan2(-heading[0], -heading[1]));
+      const apron = trip.reverse ? next / trip.path.cum[trip.path.cum.length - 2] :
+        (trip.path.length - next) / (trip.path.length - trip.path.cum[1]);
+      car.y = this.ground * Math.min(1, apron);
+      car.body.setNextKinematicTranslation({ x: car.x, y: car.y + (model.height + design.clearance) / 2, z: car.z });
+      car.body.setNextKinematicRotation(new THREE.Quaternion().setFromAxisAngle(THREE.Object3D.DEFAULT_UP, facingToYaw(car.facing)));
+      if (next < trip.path.length) continue;
+      if (trip.reverse) {
+        this.departures.delete(car);
+        continue;
+      }
+      const driver = this.traffic!.add(car.id, { length: model.length, width: model.width, wheelbase: design.wheelbase },
+        trip.merge.lane, trip.merge.s, this.world.rng.fork(car.id), { route: trip.route, destination: trip.destination },
+        this.parkedDrivers.get(car));
+      this.parkedDrivers.delete(car);
+      driver.rolled = trip.travelled;
+      car.driver = driver;
+      this.departures.delete(car);
+    }
   }
 
   /** A driving car's place, facing and collider from its driver. */
@@ -389,7 +609,7 @@ export class CarsModule implements GameModule {
     car.z = d.z;
     car.facing = yawToFacing(Math.atan2(-d.heading[0], -d.heading[1]));
     const design = this.settings.models[car.style];
-    const h = (design.height - design.clearance) / 2;
+    const h = (this.model(car.style).height - design.clearance) / 2;
     const pos = { x: d.x, y: design.clearance + h, z: d.z };
     const q = new THREE.Quaternion().setFromAxisAngle(THREE.Object3D.DEFAULT_UP, facingToYaw(car.facing));
     if (now) {
@@ -410,7 +630,7 @@ export class CarsModule implements GameModule {
 
   /**
    * A blast: cars close by stop and stand still for a while. Those it reaches are hurt (the closer,
-   * the harder), lose their windows, and their drivers flee after a moment; the closest blow up.
+   * the harder), lose their windows, and their drivers flee after a moment. The closest catch fire.
    */
   blast(at: THREE.Vector3): void {
     this.traffic?.blast(at.x, at.z);
@@ -423,14 +643,11 @@ export class CarsModule implements GameModule {
       if (d < b.glass) for (const r of this.shape(car.style).ranges) if (r.pane >= 0) this.breakPane(car, r.pane);
       if (d < b.wreck) {
         dm.health = 0;
-        // Shorter than a fire: the next car in a row goes off soon after.
-        const fuse = this.damageRng.range(...b.fuse);
-        dm.burning = dm.burning === null ? fuse : Math.min(dm.burning, fuse);
-        this.stall(car);
+        this.ignite(car, b.fuse);
         continue;
       }
       this.hurt(car, b.power * (1 - d / b.reach));
-      if (car.driver && dm.burning === null && this.traffic) {
+      if (car.driver && !dm.burning && this.traffic) {
         car.driver.stun = Math.min(car.driver.stun, this.settings.traffic.shock);
         this.traffic.panic(car.driver);
       }
@@ -465,10 +682,11 @@ export class CarsModule implements GameModule {
       caught++;
       if (car.driver) car.driver.stun = Infinity;
       // Past its own fire: a nuked car is done, and does not blow up after.
-      car.damage.burning = null;
+      this.clearFire(car);
       const own = car.damage.own;
       if (distance < vaporise) {
         car.nuked = 'gone';
+        this.stoppedTraffic.delete(car);
         if (own) own.group.visible = false;
         if (car.collider >= 0) {
           this.world.physics.removeCollider(this.world.physics.getCollider(car.collider), false);
@@ -478,6 +696,7 @@ export class CarsModule implements GameModule {
         for (const id of [d.body, ...d.wheels]) batch?.setVisibleAt(id, false);
       } else if (!car.nuked) {
         car.nuked = 'burnt';
+        if (car.driver) this.stoppedTraffic.add(car);
         batch?.setColorAt(d.body, burnt);
         for (const w of d.wheels) batch?.setColorAt(w, charred);
         if (own) this.burnOut(own, burnt, charred);
@@ -510,18 +729,45 @@ export class CarsModule implements GameModule {
     // Burnt out by a nuke: a shell, the gun marks it as it would a wall.
     if (car.nuked) return { target: car.id };
     const hit = this.pick(car, point, direction);
-    if (car.driver && car.damage.burning === null) this.traffic?.panic(car.driver);
+    if (car.driver && !car.damage.burning) this.traffic?.panic(car.driver);
     if (!hit) return { target: car.id, part: 'none', nothing: true };
     const { range, at, normal } = hit;
-    if (!range) return { target: car.id, part: 'wheel', point: at, normal, ownMark: true };
+    this.soundAlarm(car);
+    if (!range) return { target: car.id, part: 'wheel', point: at, normal, ownMark: true, sound: 'hitWood' };
     if (range.pane >= 0) {
       this.breakPane(car, range.pane);
       return { target: car.id, part: 'glass', pane: range.pane, point: at, normal };
     }
     car.damage.hits++;
+    if (range.name === 'service-lightbar' && car.emergency) {
+      car.emergency.broken = true;
+      car.emergency.light = false;
+    }
+    if (range.name === 'water-monitor' && car.monitor) car.monitor.broken = true;
     this.mark(car, at, normal);
     this.hurt(car, this.settings.damage.bullet[gun]);
-    return { target: car.id, part: range.name, point: at, normal, ownMark: true };
+    return { target: car.id, part: range.name, point: at, normal, ownMark: true, sound: 'hitMetal' };
+  }
+
+  /** A parked car that is shot at: its alarm goes off, once. */
+  private soundAlarm(car: Car): void {
+    if (!this.settings.alarm || car.driver || car.damage.alarm) return;
+    car.damage.alarm = true;
+    this.world.sound.emit('carAlarm', car.x, car.y + 1, car.z);
+  }
+
+  /** Drivers who have stood still a long time honk now and then (the same ones every run). */
+  private honk(dt: number): void {
+    const h = this.settings.honk;
+    for (const car of this.cars) {
+      const d = car.driver;
+      if (!d || d.gone || car.damage.wrecked || car.damage.burning || d.stun > 0 || d.wait < h.after) continue;
+      if ((hash32(car.id) % 1000) / 1000 >= h.share) continue;
+      // A honk each time the wait passes after, after + every, after + 2 × every…
+      const was = Math.floor((d.wait - dt - h.after) / h.every);
+      const now = Math.floor((d.wait - h.after) / h.every);
+      if (now > was) this.world.sound.emit('horn', d.x, 1, d.z);
+    }
   }
 
   /**
@@ -550,13 +796,43 @@ export class CarsModule implements GameModule {
     this.trimMarks();
   }
 
+  private emergencyTime = 0;
+  private physicsReady = false;
+  private readonly burningCars = new Set<Car>();
+
+  afterPhysics(): void {
+    this.physicsReady = true;
+    if (!this.fires) return;
+    for (const car of this.burningCars)
+      this.fires.move({ kind: 'car', id: car.id }, this.firePosition(car));
+  }
+
   update(dt: number): void {
+    this.emergencyTime += dt;
     this.burnAndSmoke(dt);
-    if (!this.traffic || !this.traffic.drivers.length) return;
+    for (const car of this.serviceCars) {
+      if (car.nuked || car.damage.wrecked || car.damage.burning) this.setEmergency(car, false, false);
+    }
+    if (!this.traffic) return;
+    if (this.physicsReady) this.advanceDepartures(dt);
+    if (!this.traffic.drivers.length) {
+      if (this.departures.size || this.serviceCars.length) this.sync();
+      return;
+    }
     this.people.length = 0;
     for (const p of this.crowd?.people ?? []) if (!p.away && !p.gone) this.people.push({ x: p.mesh.position.x, z: p.mesh.position.z });
     if (this.player) this.people.push({ x: this.player.position.x, z: this.player.position.z });
-    this.traffic.step(dt, this.people);
+    this.trafficObstacles.length = 0;
+    const addObstacle = (car: Car) => {
+      const model = this.model(car.style);
+      const yaw = car.facing * Math.PI / 180;
+      this.trafficObstacles.push({ x: car.x, z: car.z, heading: [Math.sin(yaw), -Math.cos(yaw)],
+        halfLength: model.length / 2, halfWidth: model.width / 2, v: 0 });
+    };
+    for (const car of this.stoppedTraffic) addObstacle(car);
+    for (const [car, trip] of this.departures) if (trip.travelled > 0 || trip.reverse) addObstacle(car);
+    this.traffic.step(dt, this.people, this.trafficObstacles);
+    this.honk(dt);
     for (const car of this.cars) if (car.driver && !car.damage.wrecked) this.follow(car);
     this.runOver();
     this.sync();
@@ -666,6 +942,7 @@ export class CarsModule implements GameModule {
     dm.broken.add(pane);
     const range = this.shape(car.style).ranges.find((r) => r.pane === pane);
     if (!range) return;
+    this.world.sound.emit('glass', car.x, car.y + 1.1, car.z, 0.4);
     const colour = this.own(car).body.geometry.attributes.color as THREE.BufferAttribute;
     const black = new THREE.Color(this.settings.damage.colours.brokenGlass);
     for (let i = range.start; i < range.start + range.count; i++) colour.setXYZ(i, black.r, black.g, black.b);
@@ -695,11 +972,41 @@ export class CarsModule implements GameModule {
   /** Takes health; at none it catches fire. */
   private hurt(car: Car, amount: number): void {
     const dm = car.damage;
-    if (dm.wrecked) return;
+    if (dm.wrecked || amount <= 0) return;
     dm.health = Math.max(0, dm.health - amount);
-    if (dm.health > 0 || dm.burning !== null) return;
-    dm.burning = this.damageRng.range(...this.settings.damage.burn.time);
+    if (dm.health > 0 || dm.burning) return;
+    this.ignite(car, this.settings.damage.burn.time);
+  }
+
+  private ignite(car: Car, duration: [number, number]): void {
+    const dm = car.damage;
+    if (!this.persistentFire) {
+      const fuse = this.damageRng.range(...duration);
+      dm.explosionFuse = dm.explosionFuse === null ? fuse : Math.min(dm.explosionFuse, fuse);
+    }
+    if (dm.burning) return;
+    dm.burning = true;
+    dm.extinguished = false;
+    this.burningCars.add(car);
+    const position = this.firePosition(car);
+    this.fires?.ignite({ kind: 'car', id: car.id }, position, () => {
+      this.clearFire(car);
+      dm.extinguished = true;
+    });
+    this.world.sound.emit('ignite', position.x, position.y, position.z);
     this.stall(car);
+  }
+
+  private firePosition(car: Car) {
+    return { x: car.x, y: car.y + this.settings.models[car.style].height * this.settings.damage.middle, z: car.z };
+  }
+
+  private clearFire(car: Car): void {
+    if (!car.damage.burning) return;
+    car.damage.burning = false;
+    this.burningCars.delete(car);
+    car.damage.explosionFuse = null;
+    this.fires?.remove({ kind: 'car', id: car.id });
   }
 
   /** It burns: the driver stops where they are and goes nowhere any more. */
@@ -723,14 +1030,14 @@ export class CarsModule implements GameModule {
     };
     for (const car of this.cars) {
       const dm = car.damage;
-      if (dm.wrecked || (dm.burning === null && dm.health >= s.smokeBelow)) continue;
+      if (dm.wrecked || (!dm.burning && (dm.extinguished || dm.health >= s.smokeBelow))) continue;
       const m = this.matrixOf(car, new THREE.Matrix4());
       const model = this.model(car.style);
       const design = this.settings.models[car.style];
       // The bonnet: just behind the front, at the nose's height.
       const bonnet = new THREE.Vector3(0, design.noseHeight, -model.length / 2 + design.frontOverhang * s.bonnet).applyMatrix4(m);
       const middle = new THREE.Vector3(0, design.height * s.middle, 0).applyMatrix4(m);
-      if (dm.burning === null) {
+      if (!dm.burning) {
         const { spread, drift } = s.smoke;
         for (let i = owe(dm, 'smoke', s.smoke.rate * (1 - dm.health / s.smokeBelow)); i > 0; i--)
           fx?.smoke(bonnet.clone().add(new THREE.Vector3(r.range(-spread, spread), 0, r.range(-spread, spread))), new THREE.Vector3(r.range(-drift, drift), r.range(...s.smoke.rise), r.range(-drift, drift)), r.range(...s.smoke.size), r.range(...s.smoke.life), s.smoke.color);
@@ -746,8 +1053,10 @@ export class CarsModule implements GameModule {
         fx?.flame(inside(r.chance(0.5) ? bonnet : middle), new THREE.Vector3(sideways(), r.range(...b.flameRise), sideways()), r.range(...b.flameSize), r.range(...b.flameLife), r.pick(b.flameColors));
       for (let i = owe(dm, 'soot', b.smoke); i > 0; i--)
         fx?.smoke(inside(middle).setY(middle.y + b.above), new THREE.Vector3(sideways(), r.range(...b.smokeRise), sideways()), r.range(...b.smokeSize), r.range(...b.smokeLife), b.smokeColor);
-      dm.burning -= dt;
-      if (dm.burning <= 0) this.blowUp(car);
+      if (dm.explosionFuse !== null) {
+        dm.explosionFuse -= dt;
+        if (dm.explosionFuse <= 0) this.blowUp(car);
+      }
     }
   }
 
@@ -763,7 +1072,8 @@ export class CarsModule implements GameModule {
     const own = this.own(car);
     const centre = new THREE.Vector3(0, design.height / 2, 0).applyMatrix4(m);
     dm.wrecked = true;
-    dm.burning = null;
+    this.clearFire(car);
+    this.stoppedTraffic.delete(car);
     this.blownUp++;
 
     // Off the street: collider, body, driver, meshes and holes.
@@ -821,6 +1131,7 @@ export class CarsModule implements GameModule {
       this.buildings?.throwPiece(new Float32Array(list.pos), new Float32Array(list.col), false, velocity, spin);
       this.pieces++;
     }
+    this.world.sound.emit('crash', centre.x, centre.y, centre.z, 1.5);
     this.effects?.explode(centre);
   }
 
@@ -860,7 +1171,8 @@ export class CarsModule implements GameModule {
           crowd.casualties.panic(person, from, Math.atan2(-rx, -rz), force);
           continue;
         }
-        crowd.blast(person, 'knockdown', from, force);
+        crowd.blast(person, 'knockdown', from, force, 'traffic', car.id);
+        this.world.sound.emit('crash', position.x, position.y + 0.6, position.z, 0.4);
         this.ranOver++;
       }
     }
@@ -897,9 +1209,9 @@ export class CarsModule implements GameModule {
       this.drawnOf = new Map(this.drawn.map((x) => [x.car, x]));
       this.group.add(batch);
     }
-    const drivers = this.cars.filter((c) => c.driver).length;
+    const drivers = this.cars.filter((c) => c.driver || c.emergency).length;
     if (drivers) {
-      this.signals = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ toneMapped: false }), drivers * 4);
+      this.signals = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ toneMapped: false }), drivers * 5);
       this.signals.name = 'cars-signals';
       this.signals.count = 0;
       this.signals.setColorAt(0, new THREE.Color());
@@ -921,7 +1233,7 @@ export class CarsModule implements GameModule {
     if (!this.batch) return;
     const blinkOn = this.traffic ? Math.floor(this.traffic.time * this.settings.traffic.blink * 2) % 2 === 0 : false;
     const lights = { lit: 0 };
-    for (const drawn of this.drawn) if (drawn.car.driver || all) this.syncOne(drawn, blinkOn, lights);
+    for (const drawn of this.drawn) if (drawn.car.driver || drawn.car.emergency || all) this.syncOne(drawn, blinkOn, lights);
     if (this.signals) {
       this.signals.count = lights.lit;
       this.signals.instanceMatrix.needsUpdate = true;
@@ -935,15 +1247,23 @@ export class CarsModule implements GameModule {
     const { m, w, q, e, v, one } = this;
     const batch = this.batch!;
     const d = c.driver;
-    const own = c.damage.own;
-    if (c.damage.wrecked) return;
     q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, facingToYaw(c.facing));
     m.compose(v.set(c.x, d ? ROAD_SETTINGS.asphaltY : c.y, c.z), q, one);
+    if (c.monitor) {
+      const { barrel, yaw, pitch, broken } = c.monitor;
+      barrel.visible = !broken && !c.nuked && !c.damage.wrecked;
+      barrel.position.copy(this.monitorPosition(c));
+      barrel.rotation.set(pitch, facingToYaw(c.facing) + yaw, 0, 'YXZ');
+    }
+    const own = c.damage.own;
+    if (c.damage.wrecked) return;
     if (own) {
       own.group.matrix.copy(m);
       own.group.matrixWorldNeedsUpdate = true;
     } else batch.setMatrixAt(body, m);
-    const roll = d ? -d.rolled / this.settings.models[c.style].tyreRadius : 0;
+    const trip = this.departures.get(c);
+    const distance = d?.rolled ?? (trip ? (trip.reverse ? -1 : 1) * trip.travelled : 0);
+    const roll = -distance / this.settings.models[c.style].tyreRadius;
     model.wheels.forEach((at, k) => {
       const front = k < 2;
       const left = k % 2 === 0;
@@ -953,17 +1273,27 @@ export class CarsModule implements GameModule {
       if (own) own.wheels[k].matrix.copy(w);
       else batch.setMatrixAt(wheels[k], w.premultiply(m));
     });
-    if (!d || !this.signals || !lights || d.gone) return;
-    q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, facingToYaw(c.facing));
-    const boxes: LightBox[] = [];
-    if (d.braking) boxes.push(...model.signals.brake);
-    if (d.signal !== 0 && blinkOn) boxes.push(...(d.signal < 0 ? model.signals.left : model.signals.right));
-    for (const b of boxes) {
-      if (lights.lit >= this.signals.instanceMatrix.count) break;
-      w.compose(b.centre, q.identity(), b.size);
-      this.signals.setMatrixAt(lights.lit, w.premultiply(m));
-      this.signals.setColorAt(lights.lit, this.colour.setHex(model.signals.brake.includes(b) ? this.settings.colours.brakeOn : this.settings.colours.indicatorOn));
+    if (!this.signals || !lights || d?.gone) return;
+    const write = (box: LightBox, color: number) => {
+      if (lights.lit >= this.signals!.instanceMatrix.count) return;
+      w.compose(box.centre, q.identity(), box.size);
+      this.signals!.setMatrixAt(lights.lit, w.premultiply(m));
+      this.signals!.setColorAt(lights.lit, this.colour.setHex(color));
       lights.lit++;
+    };
+    if (d?.braking) for (const box of model.signals.brake) write(box, this.settings.colours.brakeOn);
+    if (d?.signal && blinkOn) {
+      for (const box of d.signal < 0 ? model.signals.left : model.signals.right) write(box, this.settings.colours.indicatorOn);
+    }
+    if (c.emergency?.light) {
+      const p = this.settings.police;
+      const design = this.settings.models[c.style];
+      const side = Math.floor(this.emergencyTime * p.flashRate) % 2 ? -1 : 1;
+      write({
+        centre: new THREE.Vector3(side * p.barWidth / 3, design.height + p.barHeight / 2,
+          (design.roofFront + design.roofRear - model.length) / 2),
+        size: new THREE.Vector3(p.barWidth / 3 + 0.02, p.barHeight + 0.02, p.barDepth + 0.02),
+      }, c.monitor ? this.settings.fireEngine.flash : p.flashColor);
     }
   }
 
@@ -974,6 +1304,7 @@ export class CarsModule implements GameModule {
       return {
         id: c.id,
         style: c.style,
+        ...(c.emergency ? { emergency: { ...c.emergency } } : {}),
         class: carClass(c.style),
         paint: c.paint,
         x: round(c.x, 3),
@@ -981,7 +1312,7 @@ export class CarsModule implements GameModule {
         facing: round(c.facing, 1),
         driving: !!d,
         speed: d && !d.gone ? round(d.v, 3) : 0,
-        state: c.damage.wrecked ? ('wrecked' as const) : c.damage.burning !== null ? ('burning' as const) : d ? d.state : ('parked' as const),
+        state: c.damage.wrecked ? ('wrecked' as const) : c.damage.burning ? ('burning' as const) : d ? d.state : ('parked' as const),
         health: round(c.damage.health, 1),
         hits: c.damage.hits,
         broken: c.damage.broken.size,

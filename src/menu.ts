@@ -45,5 +45,5 @@ document.querySelector('#city-random')!.addEventListener('click', () => {
 form.addEventListener('submit', (e) => {
   e.preventDefault();
   const above = (e.submitter as HTMLElement | null)?.id === 'city-above';
-  location.href = `./?scenario=town-buildings&seed=${Number(seed.value)}&lots=${Number(lots.value)}&people=${Number(people.value)}${above ? '' : '&view=fps'}`;
+  location.href = `./?scenario=sandbox&seed=${Number(seed.value)}&lots=${Number(lots.value)}&people=${Number(people.value)}${above ? '&view=top' : ''}`;
 });

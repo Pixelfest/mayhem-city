@@ -1,3 +1,4 @@
+import type { Weapon } from '../weapon/weapon';
 import * as THREE from 'three';
 import { clamp } from '../core/math';
 import { TUBE_MOUTH, type LauncherModule } from '../weapon/launcher';
@@ -70,8 +71,6 @@ const ease = (p: number, a: number, b: number): number => {
  * and is drawn over the world, so it never pokes into a wall or a person. The pose follows the
  * pistol's simulation state, so pause and slow motion apply to it too.
  */
-export type Weapon = 'pistol' | 'rifle' | 'launcher';
-export const WEAPONS: readonly Weapon[] = ['pistol', 'rifle', 'launcher'];
 
 export class ViewModel {
   readonly scene = new THREE.Scene();

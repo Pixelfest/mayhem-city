@@ -1,3 +1,5 @@
+import type { PickupPosition, WeaponPickupSpec } from '../pickups/spec';
+import { isWeapon } from '../weapon/weapon';
 /**
  * The city file: everything that is placed in the world, as plain JSON. It's the base the world
  * is built from; today it comes from `public/cities/<name>.json`, later from an API (see
@@ -92,10 +94,10 @@ export const CAR_STYLES = [
   'sedan-notchback', 'sedan-fastback', 'sedan-long', 'sedan-compact', 'sedan-upright',
   'mpv-compact', 'mpv-tallbox', 'mpv-long', 'mpv-slopednose', 'mpv-seven',
   'pickup-single', 'pickup-double', 'pickup-extended', 'pickup-wedge',
-  'van-low', 'van-high', 'van-minibus',
+  'van-low', 'van-high', 'van-minibus', 'sedan-police', 'van-police', 'truck-fire',
 ] as const;
 export type CarStyle = (typeof CAR_STYLES)[number];
-export const CAR_CLASSES = ['sedan', 'mpv', 'pickup', 'van'] as const;
+export const CAR_CLASSES = ['sedan', 'mpv', 'pickup', 'van', 'truck'] as const;
 export type CarClass = (typeof CAR_CLASSES)[number];
 export const carClass = (style: CarStyle): CarClass => style.slice(0, style.indexOf('-')) as CarClass;
 export const isCarStyle = (v: unknown): v is CarStyle => (CAR_STYLES as readonly unknown[]).includes(v);
@@ -114,7 +116,7 @@ export interface CarSpec extends Spawn {
   seed?: number;
 }
 
-/** Generic building types (buildings/settings.ts). Public and service buildings come later. */
+/** Generic building types (buildings/settings.ts). */
 export const BUILDING_TYPES = ['office', 'apartments', 'small-apartments', 'house'] as const;
 export type BuildingType = (typeof BUILDING_TYPES)[number];
 /** What a lot can hold: a building type, or no building at all. */
@@ -164,7 +166,17 @@ export interface CityData {
   town?: TownSpec;
   /** Overrides for what is generated on the lots (default: everything drawn from the seed). */
   buildings?: BuildingSpec[];
+  /** Reserve lots for civic landmarks before filling ordinary lots. */
+  publicSites?: boolean;
+  /** Require a police base among the reserved public sites. */
+  policeStation?: boolean;
+  /** Reserve a fire station and its service bay. */
+  fireStation?: boolean;
   plants?: PlantSpec[];
+  /** Fixed positions override generated locations for these weapons. */
+  pickups?: WeaponPickupSpec[];
+  /** Pistol location to use when the town has no square. */
+  pickupStart?: PickupPosition;
   cars?: CarSpec[];
   /**
    * Changes to module settings: `{ buildings: {...}, foliage: {...}, zones: {...} }`, each a partial
@@ -198,6 +210,33 @@ export function validateCity(data: unknown): string[] {
   if (data.roads !== undefined) errors.push(...validateRoads(data.roads));
   if (data.town !== undefined) errors.push(...validateTown(data.town));
   if (data.settings !== undefined && !isObj(data.settings)) errors.push('settings: expected an object');
+  const ground = data.ground;
+  const onField = (p: Record<string, unknown>) => isNum(p.x) && isNum(p.z)
+    && isObj(ground) && isNum(ground.size) && Math.max(Math.abs(p.x), Math.abs(p.z)) < ground.size / 2;
+  if (data.pickupStart !== undefined && (!isObj(data.pickupStart) || !onField(data.pickupStart)))
+    errors.push('pickupStart: expected { x, z } inside the field');
+  if (data.pickups !== undefined) {
+    if (!Array.isArray(data.pickups)) errors.push('pickups: expected an array');
+    else {
+      const ids = new Set<string>();
+      const weapons = new Set<string>();
+      const positions = new Set<string>();
+      data.pickups.forEach((p, i) => {
+        const path = `pickups[${i}]`;
+        if (!isObj(p) || typeof p.id !== 'string' || !p.id.trim() || p.kind !== 'weapon' || !isWeapon(p.weapon) || !onField(p)) {
+          errors.push(`${path}: expected { id, kind: "weapon", weapon, x, z } inside the field`);
+          return;
+        }
+        const position = `${p.x},${p.z}`;
+        if (ids.has(p.id)) errors.push(`${path}.id: duplicate "${p.id}"`);
+        if (weapons.has(p.weapon)) errors.push(`${path}.weapon: duplicate "${p.weapon}"`);
+        if (positions.has(position)) errors.push(`${path}: duplicate position`);
+        ids.add(p.id);
+        weapons.add(p.weapon);
+        positions.add(position);
+      });
+    }
+  }
   if (data.plants !== undefined) {
     if (!Array.isArray(data.plants)) errors.push('plants: expected an array');
     else
@@ -224,6 +263,18 @@ export function validateCity(data: unknown): string[] {
       });
     }
   }
+  if (data.policeStation !== undefined && typeof data.policeStation !== 'boolean')
+    errors.push('policeStation: expected true or false');
+  if (data.policeStation === true && data.publicSites !== true)
+    errors.push('policeStation: requires publicSites');
+  if (data.fireStation !== undefined && typeof data.fireStation !== 'boolean')
+    errors.push('fireStation: expected true or false');
+  if (data.fireStation === true && data.publicSites !== true)
+    errors.push('fireStation: requires publicSites');
+  if (data.publicSites !== undefined && typeof data.publicSites !== 'boolean')
+    errors.push('publicSites: expected true or false');
+  if (data.publicSites === true && ((!data.roads && !data.town) || (isObj(data.town) && data.town.buildings === false)))
+    errors.push('publicSites: requires streets and enabled buildings');
   if (data.buildings !== undefined) {
     if (!Array.isArray(data.buildings)) errors.push('buildings: expected an array');
     else

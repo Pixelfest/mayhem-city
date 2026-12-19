@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { Pose } from '../core/city';
+import { MISSION_SKIN } from './look';
 import { FarModel, type FarBuffers } from './farModel';
 import type { PersonLook } from './look';
 import { BOX } from './parts';
@@ -99,6 +100,7 @@ const colorOf = (part: THREE.Mesh): THREE.Color => (part.material as THREE.MeshS
 const keyOf = (part: THREE.Mesh): string => `${part.geometry.uuid}:${(part.material as THREE.MeshStandardMaterial).map?.uuid ?? ''}`;
 
 export class PeopleBatches {
+  private farBlockSize = FarModel.BOXES;
   /** What goes in the scene. */
   readonly group = new THREE.Group();
   private readonly entries: Entry[] = [];
@@ -121,6 +123,7 @@ export class PeopleBatches {
 
   add(person: Drawn): void {
     const entry: Entry = { person, parts: [], joints: [], far: new FarModel(person.mesh, person.look), block: 0, level: 'hidden', shown: NaN, drawn: 0, placed: false, at: { x: 0, y: 0, z: 0, yaw: 0, pose: 'standing' } };
+    if (person.look.skin === MISSION_SKIN) this.farBlockSize = FarModel.MISSION_BOXES;
     this.entries.push(entry);
     this.byPerson.set(person, entry);
     this.stale = true;
@@ -223,7 +226,7 @@ export class PeopleBatches {
     } else if (e.level === 'simple' && this.far) {
       const last = this.blocks.pop()!;
       if (last !== e) {
-        const size = FarModel.BOXES;
+        const size = this.farBlockSize;
         const from = last.block * size;
         const to = e.block * size;
         const { mesh, pivot, axis } = this.far;
@@ -236,7 +239,7 @@ export class PeopleBatches {
         this.moved.add(mesh);
         this.recoloured.add(mesh);
       }
-      this.far.mesh.count = this.blocks.length * FarModel.BOXES;
+      this.far.mesh.count = this.blocks.length * this.farBlockSize;
     }
     e.level = 'hidden';
   }
@@ -257,7 +260,7 @@ export class PeopleBatches {
     if (!this.far) return;
     e.block = this.blocks.length;
     this.blocks.push(e);
-    this.far.mesh.count = this.blocks.length * FarModel.BOXES;
+    this.far.mesh.count = this.blocks.length * this.farBlockSize;
     e.level = 'simple';
     this.writeBoxes(e, view);
     this.recoloured.add(this.far.mesh);
@@ -268,7 +271,7 @@ export class PeopleBatches {
     if (!this.far) return;
     const { pose, mesh } = e.person;
     const phase = pose === 'walking' ? e.person.phase - (view.stride ?? 0) : null;
-    e.far.write(this.far, e.block * FarModel.BOXES, phase);
+    e.far.write(this.far, e.block * this.farBlockSize, phase, this.farBlockSize);
     e.at = { x: mesh.position.x, y: mesh.position.y, z: mesh.position.z, yaw: mesh.rotation.y, pose };
     this.moved.add(this.far.mesh);
   }
@@ -276,7 +279,7 @@ export class PeopleBatches {
   private shiftBoxes(e: Entry): void {
     if (!this.far) return;
     const { position } = e.person.mesh;
-    e.far.shift(this.far, e.block * FarModel.BOXES, position.x - e.at.x, position.y - e.at.y, position.z - e.at.z);
+    e.far.shift(this.far, e.block * this.farBlockSize, position.x - e.at.x, position.y - e.at.y, position.z - e.at.z);
     e.at.x = position.x;
     e.at.y = position.y;
     e.at.z = position.z;
@@ -359,7 +362,7 @@ export class PeopleBatches {
       entry.level = 'hidden';
       this.collect(entry, (key, geometry, map) => this.batchFor(key, geometry, map, sizes.get(key)!));
     }
-    if (this.entries.length) this.far = this.farBuffers(this.entries.length * FarModel.BOXES);
+    if (this.entries.length) this.far = this.farBuffers(this.entries.length * this.farBlockSize);
     this.stale = false;
   }
 

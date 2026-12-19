@@ -1,9 +1,15 @@
+import type { FireService } from '../services/fire';
+import type { PoliceService } from '../services/police';
+import RAPIER from '@dimforge/rapier3d-compat';
+import type { SessionProfile } from '../game/inventory';
 import * as THREE from 'three';
+import type { PublicSiteKind } from '../buildings/plan';
 import type { CarsModule } from '../cars/carsModule';
 import { BODY_KINDS, type CityData, type PersonSpec } from '../core/city';
 import { dist, lerp, offsetPolygon } from '../core/geometry2d';
 import { Rng } from '../core/rng';
 import type { Game } from '../game/game';
+import type { WalkNetwork } from '../people/pedestrians/network';
 import { DEATHS } from '../people/deaths';
 import { deriveTown, KERB_OFFSET } from '../world/roads/derive';
 import { generateTown } from '../world/roads/voronoi';
@@ -20,12 +26,25 @@ export interface Scenario {
   description: string;
   /** Name of the file in public/cities/ (without .json). */
   city: string;
+  profile?: SessionProfile;
+  /** Fixed outdoor walk network for a mission check. */
+  walkNetwork?: WalkNetwork;
   view?: ViewMode;
   projection?: Projection;
   /** Changes the city before the world is built (with the seed the world will use). */
   prepare?(city: CityData, seed: number): CityData;
   /** Runs after the world is built, before the first frame. */
   setup?(game: Game): void | Promise<void>;
+}
+
+function facePublicEntrance(kind: PublicSiteKind, distance: number): Scenario['setup'] {
+  return (game) => {
+    const door = game.buildings.publicSitesSnapshot().sites.find((site) => site.kind === kind)?.door;
+    if (!door) return;
+    const { x, z, facing } = door;
+    const angle = facing * Math.PI / 180;
+    game.player.teleport(x + distance * Math.sin(angle), z - distance * Math.cos(angle), (facing + 180) % 360);
+  };
 }
 
 export const SCENARIOS: Scenario[] = [
@@ -82,6 +101,267 @@ export const SCENARIOS: Scenario[] = [
         game.people.casualties.preset.set(person, kind);
         game.world.scene.add(label(kind, person.mesh.position.x, 2.35, person.mesh.position.z));
       }
+    },
+  },
+  {
+    id: 'public-buildings',
+    title: 'Civic square',
+    description: 'A town hall, a library, a church, a mosque, a fuel station, a windmill, a furniture store, a corner grill, an obelisk and an arch on their own lots. Press 3 and fire a rocket at the base of either sculpture or at the hall facade.',
+    city: 'public-buildings',
+    view: 'fps',
+    setup: facePublicEntrance('town-hall', 13),
+  },
+  {
+    id: 'public-library',
+    title: 'Public library',
+    description: 'Start across from the library. Press 1 to shoot the canopy beneath the book sign or 3 to fire a rocket at the reading hall.',
+    city: 'public-buildings',
+    view: 'fps',
+    setup: facePublicEntrance('library', 9),
+  },
+  {
+    id: 'public-church',
+    title: 'Public church',
+    description: 'Start across from a church with a gabled nave, side buttresses and a breakable spire.',
+    city: 'public-buildings',
+    view: 'fps',
+    setup: facePublicEntrance('church', 11),
+  },
+  {
+    id: 'public-mosque',
+    title: 'Public mosque',
+    description: 'Start across from a prayer hall with a faceted dome and a breakable porch arch.',
+    city: 'public-buildings',
+    view: 'fps',
+    setup: facePublicEntrance('mosque', 13),
+  },
+  {
+    id: 'public-fuel-station',
+    title: 'Public fuel station',
+    description: 'Start across from a fuel station with a shop, independent pumps and a breakable canopy.',
+    city: 'public-buildings',
+    view: 'fps',
+    setup: facePublicEntrance('fuel-station', 19),
+  },
+  {
+    id: 'public-windmill',
+    title: 'Public windmill',
+    description: 'Watch the sails turn. Press 1 and shoot the hub to bring down the sails while the mill stays standing.',
+    city: 'public-buildings',
+    view: 'fps',
+    setup: facePublicEntrance('windmill', 13),
+  },
+  {
+    id: 'public-furniture-store',
+    title: 'Public furniture store',
+    description: 'Find the broad furniture hall, roadside sign, parking bays and rear loading platform.',
+    city: 'public-buildings',
+    view: 'fps',
+    setup: facePublicEntrance('furniture-store', 18),
+  },
+  {
+    id: 'public-fast-food',
+    title: 'Corner grill',
+    description: 'Find the grill, order counter and menu board. The awning and signs break separately.',
+    city: 'public-buildings',
+    view: 'fps',
+    setup: facePublicEntrance('fast-food', 11),
+  },
+  {
+    id: 'public-terrace',
+    title: 'Public terrace',
+    description: 'Walk between the two seating areas. The tables, chairs, parasols and planters break separately.',
+    city: 'public-buildings',
+    view: 'fps',
+    setup: (game) => {
+      const terrace = game.buildings.publicSitesSnapshot().sites.find(({ kind }) => kind === 'terrace');
+      if (!terrace) return;
+      const [a, b] = terrace.approach;
+      const x = (a[0] + b[0]) / 2;
+      const z = (a[1] + b[1]) / 2;
+      const dx = terrace.at[0] - x;
+      const dz = terrace.at[1] - z;
+      const length = Math.hypot(dx, dz);
+      const distance = 6;
+      game.player.teleport(x - distance * dx / length, z - distance * dz / length,
+        Math.atan2(dx, -dz) * 180 / Math.PI);
+    },
+  },
+  {
+    id: 'police-station',
+    title: 'Police station',
+    description: 'Inspect the public entrance, open garage and the two reserved service bays.',
+    city: 'public-buildings',
+    view: 'fps',
+    prepare: (city) => ({ ...city, policeStation: true }),
+    setup: facePublicEntrance('police-station', 19),
+  },
+  {
+    id: 'police-response',
+    title: 'First police response',
+    description: 'You are blocking the garage exit. Move onto the sidewalk to let the patrol leave and follow its planned route.',
+    city: 'public-buildings',
+    view: 'fps',
+    prepare: (city) => ({ ...city, policeStation: true, settings: {
+      ...city.settings, cars: { perLot: { core: 0, inner: 0, outskirts: 0 } },
+    } }),
+    setup: (game) => {
+      const service = game.world.get<PoliceService>('police');
+      const station = game.buildings.publicSitesSnapshot().sites.find(({ kind }) => kind === 'police-station');
+      const bay = station?.serviceStalls?.find(({ id }) => id === 'patrol');
+      if (!bay || !service.startExercise()) throw new Error('Police exercise needs a usable patrol route');
+      game.player.teleport(bay.exit[0], bay.exit[1], (bay.facing + 180) % 360);
+    },
+  },
+  {
+    id: 'fire-station',
+    title: 'Fire station departure',
+    description: 'Clear the fire station apron to let the engine drive to its exercise stop.',
+    city: 'public-buildings',
+    view: 'fps',
+    prepare: (city) => ({ ...city, fireStation: true, settings: {
+      ...city.settings, cars: { perLot: { core: 0, inner: 0, outskirts: 0 } },
+    } }),
+    setup: (game) => {
+      const service = game.world.get<FireService>('fire-service');
+      const stall = service.startExercise();
+      if (!stall) throw new Error('Fire exercise needs an engine bay');
+      const [x, z] = service.apronTurnStart(stall);
+      game.player.teleport(x, z, (stall.facing + 180) % 360);
+    },
+  },
+  {
+    id: 'fire-response',
+    title: 'Persistent car fire',
+    description: 'Fire the rifle at the blue car body. Once it catches fire, it keeps burning.',
+    profile: 'fire-response',
+    city: 'public-buildings',
+    view: 'fps',
+    prepare: (city) => ({
+      ...city,
+      player: { x: 7, z: 45, facing: 270 },
+      cars: [{ id: 'fire-car', style: 'mpv-tallbox', paint: 'blue', x: 0, z: 45, facing: 0 }],
+      settings: { ...city.settings, cars: { perLot: { core: 0, inner: 0, outskirts: 0 } } },
+    }),
+    setup: (game) => { game.selectWeapon('rifle'); },
+  },
+  {
+    id: 'fire-dispatch',
+    title: 'Fire engine response',
+    description: 'Ignite the parked blue car with the rifle. The engine approaches and sprays the burning car.',
+    profile: 'fire-response',
+    city: 'public-buildings',
+    view: 'fps',
+    prepare: (city) => ({
+      ...city, fireStation: true,
+      player: { x: 15, z: 50, facing: 0 },
+      cars: [
+        { id: 'blue-car', style: 'mpv-tallbox', paint: 'blue', x: 15, z: 43, facing: 90 },
+        { id: 'white-car', style: 'mpv-tallbox', paint: 'white', x: 22, z: 43, facing: 90 },
+      ],
+      settings: { ...city.settings, cars: { perLot: { core: 0, inner: 0, outskirts: 0 }, traffic: { bendTrim: 9 } } },
+    }),
+    setup: (game) => { game.selectWeapon('rifle'); },
+  },
+  {
+    id: 'fire-station-fire',
+    title: 'Fire at the station',
+    description: 'Fire a rocket into the lower brick wall of the station. Watch the fire weaken its supports.',
+    profile: 'fire-response',
+    city: 'public-buildings',
+    view: 'fps',
+    prepare: (city) => ({ ...city, fireStation: true, settings: {
+      ...city.settings, cars: { perLot: { core: 0, inner: 0, outskirts: 0 } },
+    } }),
+    setup: (game) => {
+      facePublicEntrance('fire-station', 20)?.(game);
+      game.selectWeapon('launcher');
+    },
+  },
+  {
+    id: 'rubble-fires',
+    title: 'Rubble and tree fires',
+    description: 'Use the launcher on the apartment building across the road. Fires appear on parts that settle outside.',
+    city: 'rocket-range',
+    view: 'fps',
+    prepare: (city) => ({
+      ...city, people: [],
+      plants: [...(city.plants ?? []), { species: 'tree', x: -6, z: 100 }, { species: 'tree', x: 6, z: 100 }],
+      settings: { ...city.settings, people: { perLot: 0 }, cars: { perLot: { core: 0, inner: 0, outskirts: 0 } } },
+    }),
+    setup: (game) => { game.selectWeapon('launcher'); },
+  },
+  {
+    id: 'public-town',
+    title: 'Public buildings in a generated town',
+    description: 'Find the town hall, library, church, mosque, fuel station, windmill, furniture store, grill, terrace and two sculptures. Change the seed to see where the town reserves other lots for them.',
+    city: 'town-buildings',
+    view: 'top',
+    prepare: (city) => ({ ...city, publicSites: true }),
+  },
+  {
+    id: 'sandbox',
+    title: 'Sandbox',
+    description: 'Start empty-handed at the town square. Walk up to the pistol, then look for the AK-47 and launcher around town.',
+    profile: 'sandbox',
+    city: 'town-buildings',
+    view: 'fps',
+    prepare: (city) => ({ ...city, publicSites: true }),
+    setup: (game) => {
+      game.ground.grid.visible = false;
+    },
+  },
+  {
+    id: 'mission01',
+    title: 'Mission 01',
+    description: 'Find the green person in town. Use only your pistol. Hurt nobody else.',
+    profile: 'mission01',
+    city: 'town-buildings',
+    view: 'fps',
+    setup: (game) => { game.ground.grid.visible = false; },
+  },
+  {
+    id: 'mission01-check',
+    title: 'Mission 01 check',
+    description: 'A clear starting sightline to the green walker with two adults nearby.',
+    profile: 'mission01',
+    city: 'empty',
+    view: 'fps',
+    walkNetwork: {
+      nodes: [{ x: 0, z: -4, ways: [0] }, { x: 0, z: -24, ways: [0] }],
+      ways: [{ a: 0, b: 1, kind: 'sidewalk', length: 20 }],
+      doors: [],
+    },
+    prepare: (city) => ({
+      ...city,
+      people: [
+        { id: 'bystander-left', kind: 'male', x: -2, z: -6, facing: 180 },
+        { id: 'bystander-right', kind: 'female', x: 2, z: -6, facing: 180 },
+      ],
+    }),
+  },
+  {
+    id: 'guns-square',
+    title: 'Weapon pickups',
+    description: 'Walk north past the locked AK-47 to the pistol, then turn back for the AK-47. The launcher lies east of the pistol, beyond the low wall.',
+    profile: 'sandbox',
+    city: 'empty',
+    view: 'fps',
+    prepare: (city) => ({
+      ...city,
+      people: [],
+      pickups: [
+        { id: 'square-pistol', kind: 'weapon', weapon: 'pistol', x: 0, z: -8 },
+        { id: 'square-rifle', kind: 'weapon', weapon: 'rifle', x: 0, z: -3 },
+        { id: 'square-launcher', kind: 'weapon', weapon: 'launcher', x: 5, z: -8 },
+      ],
+    }),
+    setup: (game) => {
+      const wall = new THREE.Mesh(new THREE.BoxGeometry(0.2, 1.2, 3), new THREE.MeshStandardMaterial({ color: 0x7d817e, flatShading: true }));
+      wall.position.set(4.4, 0.6, -8);
+      game.world.scene.add(wall);
+      const body = game.world.physics.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(4.4, 0.6, -8));
+      game.world.physics.createCollider(RAPIER.ColliderDesc.cuboid(0.1, 0.6, 1.5), body);
     },
   },
   {
@@ -244,6 +524,24 @@ export const SCENARIOS: Scenario[] = [
       game.rig.target.set(0, 0, 20);
       game.rig.placeTop();
     },
+  },
+  {
+    id: 'sounds',
+    title: 'Sounds',
+    description:
+      'The rocket range with sound: click once (browsers start sound on a click or key), M turns it off and on. To your left three people stand together and talk, one at a time with pauses (ids group-0 to group-2); behind them two walk side by side on the spot and talk now and then (pair-0, pair-1, footsteps too); one man stands alone and is silent (alone). All louder in the ear they are on, and quiet a few steps further off, a parked car stands to your right (id car). Shoot a person (pain, a scream as others run, a last breath and the fall), a window across the road (glass, then shards tinkling down), the car (metal, its windows, and the alarm), the ground (ricochets). Right click reloads; empty, it clicks. Press 3 for rockets: launch, the hiss in flight, a boom later the further away, rubble and collapse, trees cracking, fire. Press V for the top view: high up it all goes soft and the wind takes over. T for slow motion: sounds slow and drop with it.',
+    city: 'rocket-range',
+    view: 'fps',
+    prepare: (city) => ({
+      ...city,
+      people: [
+        ...city.people,
+        ...[0, 1, 2].map((i): PersonSpec => ({ id: `group-${i}`, kind: BODY_KINDS[i % 3], x: 13 + [0, 1.1, 0.5][i], z: 33 + [0, 0, 0.9][i], facing: [60, 300, 180][i] })),
+        ...[0, 1].map((i): PersonSpec => ({ id: `pair-${i}`, kind: BODY_KINDS[i], x: 14 + i * 0.9, z: 38, facing: 0, pose: 'walking' })),
+        { id: 'alone', kind: 'male', x: 8, z: 30, facing: 90 },
+      ],
+      cars: [...(city.cars ?? []), { id: 'car', style: 'sedan-compact', x: 33, z: 31, facing: 0 }],
+    }),
   },
   {
     id: 'car-damage',

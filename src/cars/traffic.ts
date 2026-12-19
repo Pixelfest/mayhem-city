@@ -26,6 +26,8 @@ export interface Driver {
   seg: number;
   s: number;
   route: number[];
+  /** A service route ends on this lane instead of extending randomly. */
+  destination?: { lane: number; s: number };
   /** Speed (m/s) and acceleration (m/s²) in the last step. */
   v: number;
   acc: number;
@@ -62,10 +64,12 @@ export interface Driver {
   rng: Rng;
 }
 
+export type TrafficObstacle = Pick<Driver, 'x' | 'z' | 'heading' | 'halfLength' | 'halfWidth' | 'v'>;
+
 interface Entry {
   x: number;
   z: number;
-  car: Driver | null;
+  car: TrafficObstacle | null;
 }
 
 const CELL = 4;
@@ -91,16 +95,18 @@ export class Traffic {
   ) {}
 
   /** A car on `lane`, `s` metres along it. */
-  add(id: string, size: { length: number; width: number; wheelbase: number }, lane: number, s: number, rng: Rng): Driver {
+  add(id: string, size: { length: number; width: number; wheelbase: number }, lane: number, s: number, rng: Rng,
+    trip?: { route: number[]; destination: NonNullable<Driver['destination']> }, previous?: Driver): Driver {
     const d: Driver = {
-      index: this.drivers.length,
+      index: previous?.index ?? this.drivers.length,
       id,
       halfLength: size.length / 2,
       halfWidth: size.width / 2,
       wheelbase: size.wheelbase,
       seg: lane,
       s,
-      route: [],
+      route: trip?.route ?? [],
+      destination: trip?.destination,
       v: 0,
       acc: 0,
       lateral: 0,
@@ -122,21 +128,33 @@ export class Traffic {
       rolled: 0,
       rng,
     };
-    this.drivers.push(d);
-    this.extend(d, 60);
+    if (previous) this.drivers[previous.index] = d;
+    else this.drivers.push(d);
+    if (!trip) this.extend(d, 60);
     this.place(d);
     return d;
+  }
+
+  /** Set the next fixed itinerary on an already stopped car. */
+  assign(d: Driver, route: number[], destination: NonNullable<Driver['destination']>): boolean {
+    if (d.gone || d.v >= 0.1 || route[0] !== d.seg || d.committed !== null) return false;
+    d.route = route.slice(1);
+    d.destination = destination;
+    d.cause = 'free';
+    return true;
   }
 
   /** A blast at (x, z): cars close by stop hard and stand still for a while. */
   blast(x: number, z: number): void {
     const t = this.s.traffic;
-    for (const d of this.drivers) if (Math.hypot(d.x - x, d.z - z) < t.blastReach) d.stun = t.blastStop;
+    for (const d of this.drivers) {
+      if (d.stun !== Infinity && Math.hypot(d.x - x, d.z - z) < t.blastReach) d.stun = t.blastStop;
+    }
   }
 
   /** Hit or shaken: drive away as fast as it can for `flee.time` seconds (after any stun). */
   panic(d: Driver): void {
-    if (!d.gone) d.flee = this.s.traffic.flee.time;
+    if (!d.gone && !d.destination) d.flee = this.s.traffic.flee.time;
   }
 
   /** Whether it is fleeing now (not standing stunned first). */
@@ -171,15 +189,15 @@ export class Traffic {
   }
 
   /** One step: everyone decides, then everyone moves. `people` are where people (and you) stand. */
-  step(dt: number, people: readonly { x: number; z: number }[]): void {
+  step(dt: number, people: readonly { x: number; z: number }[], obstacles: readonly TrafficObstacle[] = []): void {
     this.time += dt;
-    this.index(people);
+    this.index(people, obstacles);
     const on = this.drivers.filter((d) => !d.gone);
     const acc = on.map((d) => this.decide(d, dt));
     on.forEach((d, i) => this.move(d, acc[i], dt));
   }
 
-  private index(people: readonly { x: number; z: number }[]): void {
+  private index(people: readonly { x: number; z: number }[], obstacles: readonly TrafficObstacle[]): void {
     this.grid.clear();
     const put = (e: Entry) => {
       const k = key(e.x, e.z);
@@ -188,9 +206,12 @@ export class Traffic {
       else this.grid.set(k, [e]);
     };
     for (const p of people) put({ x: p.x, z: p.z, car: null });
-    for (const d of this.drivers)
-      if (!d.gone)
-        for (const k of [-1, 0, 1]) put({ x: d.x + d.heading[0] * d.halfLength * k * 0.9, z: d.z + d.heading[1] * d.halfLength * k * 0.9, car: d });
+    const addCar = (d: TrafficObstacle) => {
+      for (const k of [-1, 0, 1])
+        put({ x: d.x + d.heading[0] * d.halfLength * k * 0.9, z: d.z + d.heading[1] * d.halfLength * k * 0.9, car: d });
+    };
+    for (const d of this.drivers) if (!d.gone) addCar(d);
+    for (const obstacle of obstacles) addCar(obstacle);
     this.bySeg = new Map();
     for (const d of this.drivers) {
       if (d.gone) continue;
@@ -258,7 +279,7 @@ export class Traffic {
     const limit = (seg: Segment) =>
       !fleeing ? seg.limit : seg.limit >= t.maxSpeed - 0.01 || (seg.kind === 'link' && seg.turn === 'straight') ? t.flee.speed : seg.limit * t.flee.turn;
     const look = t.lookAhead + (v * v) / (2 * t.brake) + d.halfLength;
-    this.extend(d, look + 20);
+    if (!d.destination) this.extend(d, look + 20);
     const path = [d.seg, ...d.route];
     let best = 0;
     let cause = 'free';
@@ -277,6 +298,12 @@ export class Traffic {
 
     // How fast it may go: this segment's limit, and slow enough for what lies ahead.
     let v0 = limit(segs[d.seg]);
+    const goal = d.destination;
+    if (goal && !d.route.length && d.seg === goal.lane) {
+      const remaining = goal.s - d.s;
+      if (remaining <= 0) return -t.emergency;
+      v0 = Math.min(v0, Math.sqrt(2 * t.brake * remaining));
+    }
     if (d.pass) v0 = Math.min(v0, t.passSpeed);
     let off = -d.s;
     let reach = 0;
@@ -363,7 +390,7 @@ export class Traffic {
     cause = d.cause;
     if (cause === 'person' && v < 0.2) d.blocked += dt;
     else if (cause !== 'person') d.blocked = 0;
-    if (d.blocked >= t.passAfter && !d.pass && !fleeing) this.tryPass(d, personAhead);
+    if (d.blocked >= t.passAfter && !d.pass && !fleeing && !d.destination) this.tryPass(d, personAhead);
     if (d.stun > 0) {
       d.stun -= dt;
       return -t.emergency;
@@ -470,6 +497,11 @@ export class Traffic {
       d.s -= leaving.length;
       d.seg = d.route.shift()!;
       if (segs[d.seg].kind === 'link') d.pass = null;
+    }
+    if (d.destination && !d.route.length && d.seg === d.destination.lane && d.s >= d.destination.s) {
+      d.s = d.destination.s;
+      d.v = 0;
+      d.cause = 'destination';
     }
     // Passing: out into the other lane, back in once past.
     const target = d.pass && d.s < d.pass.until && segs[d.seg].kind === 'lane' ? -2 * t.laneOffset : 0;

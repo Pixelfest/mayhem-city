@@ -5,11 +5,11 @@ import { isDetailLevel, loadDetailLevel } from './core/detail';
 import { TOWN_LOTS } from './core/roads';
 import { isPerLot } from './people/settings';
 import { Game } from './game/game';
-import { DEFAULT_SCENARIO } from './scenarios';
 
 /**
  * URL options:
- *   ?scenario=empty   which test scenario (see src/scenarios)
+ *   ?scenario=empty   which scenario (default: sandbox)
+ *   &cheats=1         start sandbox with all weapons and the nuke unlocked
  *   &seed=7           override the city's random seed
  *   &detail=low       low | medium | high | ultra (otherwise the last choice, or medium)
  *   &view=fps         start in first person (or top)
@@ -23,6 +23,7 @@ import { DEFAULT_SCENARIO } from './scenarios';
  *   &cars=1           cars per lot in a town, every zone (0 to 4, fractions too; 0 for none)
  *   &parts=2          how finely buildings break when hit (0.25 to 4; 1 is normal, 2 twice the parts)
  *   &perf=1           show the timing overlay (the I key toggles it)
+ *   &sound=0          start with the sound off (the M key toggles it)
  *   &style=house-vakwerk  every building of that style's type in that style, each its own version
  *                     (styles in src/buildings/styles.ts)
  */
@@ -44,7 +45,7 @@ Game.create({
   canvas: document.querySelector<HTMLCanvasElement>('#view')!,
   hudRoot: document.querySelector<HTMLElement>('#hud')!,
   citySource: new JsonCitySource(),
-  scenario: params.get('scenario') ?? DEFAULT_SCENARIO,
+  scenario: params.get('scenario') ?? 'sandbox',
   seed: seedParam !== null && Number.isFinite(Number(seedParam)) ? Number(seedParam) : undefined,
   detail: isDetailLevel(detailParam) ? detailParam : loadDetailLevel(),
   view: view === 'fps' || view === 'top' ? view : undefined,
@@ -57,6 +58,8 @@ Game.create({
   parts,
   perf: params.get('perf') === '1',
   buildingStyle: params.get('style') ?? undefined,
+  muted: params.get('sound') === '0',
+  cheats: params.get('cheats') === '1',
 })
   .then((game) => {
     window.mc = createTestApi(game);

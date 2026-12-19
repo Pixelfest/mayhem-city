@@ -3,6 +3,10 @@
  * plants pick from these; a new colour goes here first, so the whole city stays in one style.
  */
 export const PALETTE = {
+  people: { missionSkin: 0x37b85a },
+  waterStream: 0x8dd3f2,
+  fireEngine: { paint: 0xb72626, flash: 0xff413d },
+  police: { patrol: 0x314e67, response: 0x343e4a, trousers: 0x303743, shotLight: 0xffe6aa, blueLight: 0x59a1ff },
   plaster: { cream: 0xe8dcc4, sand: 0xd9c9a8, terracotta: 0xc98f6b, greyBlue: 0xb7c4c9, white: 0xeeebe2 },
   brick: { red: 0x9e5b45, dark: 0x7e4a3a, light: 0xb07a5a, yellow: 0xc2a46e, brown: 0x6a4a3c, grey: 0x7d7670 },
   /** Limburg marl (mergel), Belgian bluestone for plinths and sills, dark timber for half-timbering. */
@@ -55,6 +59,7 @@ export const PALETTE = {
     smoke: 0x5a5856,
     soot: 0x262422,
   },
+  pickup: { ready: 0xffd24f, locked: 0xa2a9ae },
   weapon: { olive: 0x4d5636, wood: 0x7a4a28, black: 0x1d1f22, steel: 0x33363b, bluing: 0x26282c, orange: 0x8a4a22 },
   /** A nuke: its mushroom cloud's smoke (dark to light), the flash, and the target rings in the top view. */
   nuke: {

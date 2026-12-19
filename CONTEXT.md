@@ -56,13 +56,17 @@ Read the page in the last column before changing what its row names.
 | `src/core/settings.ts` | `mergeSettings` / `checkSettings`: a city file's `settings` override merged over a module's defaults. | |
 | `src/world/` | Modules: ground and roads (`world/roads/`). `palette.ts` (the colours), `zones.ts` (core, inner ring, outskirts). | [Streets, blocks and lots](docs/town.md) |
 | `src/buildings/` | Buildings and lot contents: `settings.ts`, `styles.ts` (how each style looks, part of the settings), `plan.ts` (what stands on each lot, no three.js), `model.ts` (plan to triangles and glass panes), `buildingsModule.ts` (chunks, colliders, breaking glass, `damage()`). Damage: `fracture.ts` (breaking a building into irregular parts, pure), `fractureWorker.ts` + `fracturer.ts` (doing that in a Web Worker ahead of a hit), `wreck.ts` (a hit building: what stands, the collapse rules), `debris.ts` (falling sections and parts, the heap). | [Buildings and lots](docs/buildings.md), [Damage to buildings](docs/buildings.md#damage-to-buildings) |
+| `src/fire/` | Per-world register of active car, foliage, rubble and ruin fires. Their owners register lifecycle changes. Session profiles control the car explosion timer. | [Car damage](docs/cars.md#damage) |
 | `src/foliage/` | The plant library: `settings.ts`, `species.ts` (tree and bush shapes), `placement.ts` (parks, street trees, no three.js), `foliageModule.ts` (planting, instanced drawing, trunk colliders, burning), `fell.ts` (breaking a tree up, pure). | [Foliage](docs/foliage.md) |
 | `src/cars/` | Cars: `settings.ts` (each model's measurements, the real ranges per class, the mix, colours and traffic numbers), `model.ts` (a design to named low-poly parts, pure), `lanes.ts` (the lane graph from the road graph: lanes, junction links, conflicts, crossings; pure), `traffic.ts` (the drivers and the traffic rules; pure), `carsModule.ts` (town and city-file cars: owners, parking, instanced drawing, colliders, lights; damage: bullet holes, broken windows, fire, blowing up, running people over). | [Cars](docs/cars.md) |
 | `src/people/`, `src/player/` | Modules: other people, you. `people/batches.ts` draws the crowd. | [People](docs/people.md), [Looking around](docs/game.md#looking-around) |
 | `src/people/pedestrians/`, `src/people/settings.ts` | The town's walkers and their settings. | [Walkers](docs/walkers.md) |
 | `src/weapon/launcher.ts`, `launcherModel.ts`, `cast.ts`, `weapon/settings.ts`, `src/blast/` | The rocket launcher (loading and rockets, its model, what a shot meets first) and explosions: what they do to people and surroundings (`blastModule.ts`), the fireball (`fireball.ts`), fire and smoke (`particles.ts`), thrown pieces that stay (`scatter.ts`), numbers (`blast/settings.ts`). Buildings take the damage themselves (`BuildingsModule.damage`). | [Rocket launcher and explosions](docs/explosions.md) |
 | `src/weapon/`, `people/damage.ts`, `anatomy.ts`, `casualties.ts`, `reactions.ts`, `deaths.ts`, `gore.ts` | The guns, pistol and AK-47 (`gun.ts`: one module per gun with trigger, aim, spread and bullets; `magazine.ts`; numbers in `weapon/settings.ts`; the models `pistolModel.ts`, `rifleModel.ts`) and what bullets do to people. `game/viewModel.ts` draws the gun in your hands. | [Guns and damage](docs/combat.md) |
+| `src/pickups/`, `src/game/inventory.ts` | Session profiles, weapon ownership and selection, seeded placement and sim-time collection of pickups. | [Weapon pickups](docs/combat.md#weapon-pickups), [Streets, blocks and lots](docs/town.md) |
 | `src/nuke/`, `game/nukePanel.ts` | The nuke: numbers (`settings.ts`), radii and the shockwave from the yield (`effects.ts`, pure), cutting a building's triangles and solid parts into chunks, lids and dust (`shapes.ts`, pure), the dust that flies and the stump flames, drawn on the graphics card (`bits.ts`), what is left standing (`ruins.ts`), the mushroom cloud (`cloud.ts`), what the wave does to buildings, people, windows, trees and cars, and getting ready during the countdown (`nukeModule.ts`); the top-view panel, target rings and flash (`nukePanel.ts`); the ripple through the picture (`game/shockRipple.ts`). | [The nuke](docs/nuke.md) |
+| `src/core/sound.ts`, `src/audio/`, `game/soundscape.ts` | Sound. `core/sound.ts`: the cues modules emit (`world.sound.emit`: what made a noise, where, how big; counted for tests, no audio). `audio/synth.ts`: the synthesiser (every sound and bed from noise, oscillators and filters, the mixer with its echo; pure), run on the audio thread by `audio/worklet.ts`; `audio/engine.ts` (AudioContext, starting on a click); `audio/space.ts` (placing a sound around the listener, pure); `audio/settings.ts` (`SOUND_SETTINGS`). `game/soundscape.ts`: each frame, the cues and the beds (groups talking, footsteps, engines, fire, wind) placed around the camera. | [Sound](docs/sound.md) |
+| `src/missions/` | Mission 01 evaluates injuries and deaths at the end of the simulation step. `core/combatEvents.ts` defines the shot and casualty events sent by the world. The pedestrians module reserves the target ID before model creation. | [Mission 01](docs/game.md#mission-01) |
 | `src/game/` | The page side: `game.ts` (ties it together, the step budget), `loop.ts` (the only real-time code), `perfMeter.ts` (the timing overlay), `cameraRig.ts`, `renderer.ts`, `shadows.ts`, `ambientOcclusion.ts`, `shockRipple.ts`, `input.ts`, `hud.ts`, `nukePanel.ts`. | [Looking around, sun and shadows, ambient occlusion, frame rate](docs/game.md) |
 | `src/scenarios/` | Test scenarios (city file, optional `prepare` of the city and `setup` of the game), opened with `?scenario=` or from the picker page. | [Test targets](docs/people.md#test-targets) |
 | `scenarios.html`, `src/menu.ts` | The scenario picker: built from the `SCENARIOS` list, so a new scenario shows up by itself. | |
@@ -72,6 +76,20 @@ Read the page in the last column before changing what its row names.
 
 Code anywhere that moves, poses, loops over or reads the parts of people first needs
 [Drawing many people](docs/people.md#drawing-many-people).
+
+The optional police station reserves a base before other civic lots and exposes service bays to
+`src/services/police.ts`, which handles assignments, crew and response phases (see [Police station](docs/game.md#police-response)).
+
+An optional fire station reserves a taller bay and clear approach for a truck.
+`src/services/fire.ts` groups nearby fires, plans departures and alternate stops with bend-radius
+and full-vehicle clearance checks, traces the monitor's water against simulation colliders,
+and routes the engine back into its original bay after a call. A fire at the station can
+damage supports through the normal building fracture and collapse rules.
+See [Fire station](docs/game.md#fire-station).
+
+Civic lots include the town hall, library, church, mosque, fuel station, windmill, furniture store, grill, terrace and sculptures. Reservation runs in `src/buildings/plan.ts` before the ordinary lot mix.
+`src/buildings/publicSites.ts` draws civic fixtures and owns their colliders within BuildingsModule.
+Read [Public sites](docs/buildings.md#public-sites) before changing either.
 
 ## Rules
 
@@ -95,7 +113,7 @@ Code anywhere that moves, poses, loops over or reads the parts of people first n
    file is degrees (0 north, 90 east), `rotation.y = -facing` in radians (`core/math.ts`).
 7. **Numbers live in settings.** Every number or choice that describes the world or how things
    behave in it (mixes, shares, sizes, distances, counts, colours, times, speed factors) is in its module's settings file: one typed object per
-   module (`BUILDING_SETTINGS`, `FOLIAGE_SETTINGS`, `ZONE_SETTINGS`, `ROAD_SETTINGS`, `PEOPLE_SETTINGS`, `BLAST_SETTINGS`, `LAUNCHER_SETTINGS`, `GUN_SETTINGS`, `CAR_SETTINGS`, `NUKE_SETTINGS`, `PALETTE`),
+   module (`BUILDING_SETTINGS`, `FOLIAGE_SETTINGS`, `ZONE_SETTINGS`, `ROAD_SETTINGS`, `PEOPLE_SETTINGS`, `BLAST_SETTINGS`, `LAUNCHER_SETTINGS`, `GUN_SETTINGS`, `CAR_SETTINGS`, `NUKE_SETTINGS`, `SOUND_SETTINGS`, `PALETTE`),
    with a comment per value. Code keeps only maths (0, 1, ½, π) and the few-centimetre offsets that
    keep surfaces apart (a frame standing proud of its glass). A module merges a
    city file's `settings.<module>` over its defaults when it starts (`mergeSettings`, which refuses

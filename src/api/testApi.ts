@@ -1,3 +1,6 @@
+import type { FireRegistry } from '../fire/registry';
+import type { FireService } from '../services/fire';
+import type { PoliceService } from '../services/police';
 import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import { DETAIL_LEVELS, isDetailLevel, type DetailLevel } from '../core/detail';
@@ -5,7 +8,7 @@ import { round } from '../core/math';
 import type { Projection, ViewMode } from '../game/cameraRig';
 import type { Game } from '../game/game';
 import type { Renderer } from '../game/renderer';
-import type { Weapon } from '../game/viewModel';
+import type { Weapon } from '../weapon/weapon';
 import type { PerfReport } from '../game/perfMeter';
 import { zoneOf } from '../people/anatomy';
 import type { Side, Zone } from '../people/damage';
@@ -49,7 +52,8 @@ export interface MayhemTestApi {
   hold(): void;
   release(): void;
   /** What you hold; switches when given. */
-  weapon(weapon?: Weapon): Weapon;
+  weapon(weapon?: Weapon): Weapon | null;
+  pickup(id: string): ReturnType<Game['pickups']['snapshot']>[number] | null;
   /**
    * An explosion at a spot, as a rocket would make it. `normal` is the way out of the surface
    * (default up); a building's wall there is found by itself.
@@ -135,16 +139,24 @@ export interface WorldSnapshot {
   people: ReturnType<Game['people']['snapshot']>;
   pistol: ReturnType<Game['pistol']['snapshot']>;
   rifle: ReturnType<Game['rifle']['snapshot']>;
-  weapon: Weapon;
+  weapon: Weapon | null;
+  inventory: ReturnType<Game['inventory']['snapshot']>;
+  pickups: ReturnType<Game['pickups']['snapshot']>;
   launcher: ReturnType<Game['launcher']['snapshot']>;
   blast: ReturnType<Game['blast']['snapshot']>;
   nuke: ReturnType<Game['nuke']['snapshot']>;
+  mission: ReturnType<NonNullable<Game['mission']>['snapshot']> | null;
   gore: ReturnType<GoreModule['snapshot']>;
   physics: { bodies: number; colliders: number };
   roads: ReturnType<Game['roads']['snapshot']>;
   buildings: ReturnType<Game['buildings']['snapshot']>;
+  publicSites: ReturnType<Game['buildings']['publicSitesSnapshot']>;
   foliage: ReturnType<Game['foliage']['snapshot']>;
   cars: ReturnType<CarsModule['snapshot']>;
+  police?: ReturnType<PoliceService['snapshot']>;
+  fire: ReturnType<FireRegistry['snapshot']> & Partial<ReturnType<FireService['snapshot']>>;
+  /** Sound cues so far, per sound (`core/sound.ts`): what the world said made a noise. */
+  sound: ReturnType<Game['world']['sound']['snapshot']>;
   /** Counts of the town's walkers, or null without any. */
   pedestrians: ReturnType<PedestriansModule['snapshot']>;
 }
@@ -167,8 +179,8 @@ export function createTestApi(game: Game): MayhemTestApi {
     game,
     scenarios: () => SCENARIOS.map(({ id, title, description }) => ({ id, title, description })),
     pause: () => void (clock.paused = true),
-    resume: () => void (clock.paused = false),
-    setTimeScale: (s) => clock.setTimeScale(s),
+    resume: () => { if (game.acceptsInput) clock.paused = false; },
+    setTimeScale: (s) => { if (game.acceptsInput) clock.setTimeScale(s); },
     step(n = 1) {
       game.step(Math.max(0, Math.floor(n)));
       return clock.time;
@@ -178,6 +190,7 @@ export function createTestApi(game: Game): MayhemTestApi {
       return clock.time;
     },
     setInput(input) {
+      if (!game.acceptsInput) return;
       game.inputOverride = true;
       const { facing, ...intent } = input;
       game.player.intent = { ...game.player.intent, ...intent };
@@ -188,11 +201,13 @@ export function createTestApi(game: Game): MayhemTestApi {
       game.player.intent = idleIntent();
     },
     teleport(x, z, facing) {
+      if (game.mission) return;
       game.player.teleport(x, z, facing);
       game.render();
     },
     enterAt: (x, z) => game.enterAt(x, z),
     aim(facing, pitch = 0) {
+      if (!game.acceptsInput) return;
       game.player.yaw = (-facing * Math.PI) / 180;
       game.rig.fpsPitch = (pitch * Math.PI) / 180;
       game.render();
@@ -202,10 +217,12 @@ export function createTestApi(game: Game): MayhemTestApi {
     release: () => game.release(),
     reload: () => game.reload(),
     weapon(weapon) {
-      if (weapon) game.selectWeapon(weapon);
+      if (weapon && game.selectWeapon(weapon)) game.render();
       return game.weapon;
     },
+    pickup: (id) => game.pickups.snapshot().find((item) => item.id === id) ?? null,
     blast(x, y, z, normal = [0, 1, 0]) {
+      if (game.mission) return;
       const point = new THREE.Vector3(x, y, z);
       const n = new THREE.Vector3(...normal).normalize();
       // The wall there, when there is one just behind the spot.
@@ -214,10 +231,11 @@ export function createTestApi(game: Game): MayhemTestApi {
       game.blast.explode({ point, normal: n, collider });
     },
     nuke(x, z, kt = game.nuke.settings.yield.start, countdown) {
-      game.nuke.drop(x, z, kt, countdown);
+      game.dropNuke(x, z, kt, countdown);
     },
     cancelNuke: () => game.nuke.cancel(),
     shoot(id, zone, side = 'L', gun = 'pistol') {
+      if (!game.selectWeapon(gun)) return;
       const model = game.people.posed(game.people.byId(id));
       // The biggest part of that zone is the easiest to hit.
       let best: THREE.Mesh | null = null;
@@ -234,16 +252,15 @@ export function createTestApi(game: Game): MayhemTestApi {
       const way = target.sub(game.player.eyePosition(new THREE.Vector3()));
       game.player.yaw = Math.atan2(-way.x, -way.z);
       game.rig.fpsPitch = Math.atan2(way.y, Math.hypot(way.x, way.z));
-      game.selectWeapon(gun);
-      game[gun].pull();
+      game.fire();
     },
     shootCar(id, part = 'door', gun = 'pistol') {
+      if (!game.selectWeapon(gun)) return;
       const eye = game.player.eyePosition(new THREE.Vector3());
       const way = game.world.get<CarsModule>('cars').spotOn(id, part, eye).sub(eye);
       game.player.yaw = Math.atan2(-way.x, -way.z);
       game.rig.fpsPitch = Math.atan2(way.y, Math.hypot(way.x, way.z));
-      game.selectWeapon(gun);
-      game[gun].pull();
+      game.fire();
     },
     targets: () => game.people.people.map((p) => p.id),
     target: (id) => game.people.describe(game.people.byId(id)),
@@ -255,7 +272,7 @@ export function createTestApi(game: Game): MayhemTestApi {
       return game.rig.mode;
     },
     projection(p) {
-      if (p) {
+      if (p && game.acceptsInput) {
         game.rig.projection = p;
         game.render();
       }
@@ -305,15 +322,25 @@ export function createTestApi(game: Game): MayhemTestApi {
         people: game.people.snapshot(),
         roads: game.roads.snapshot(),
         buildings: game.buildings.snapshot(),
+        publicSites: game.buildings.publicSitesSnapshot(),
         foliage: game.foliage.snapshot(),
         pistol: game.pistol.snapshot(),
         rifle: game.rifle.snapshot(),
         weapon: game.weapon,
+        inventory: game.inventory.snapshot(),
+        pickups: game.pickups.snapshot(),
         launcher: game.launcher.snapshot(),
         blast: game.blast.snapshot(),
         nuke: game.nuke.snapshot(),
+        mission: game.mission?.snapshot() ?? null,
         pedestrians: game.world.get<PedestriansModule>('pedestrians').snapshot(),
         cars: game.world.get<CarsModule>('cars').snapshot(),
+        fire: {
+          ...game.world.get<FireRegistry>('fire').snapshot(),
+          ...(game.world.city.fireStation ? game.world.get<FireService>('fire-service').snapshot() : {}),
+        },
+        ...(game.world.city.policeStation ? { police: game.world.get<PoliceService>('police').snapshot() } : {}),
+        sound: game.world.sound.snapshot(),
         gore: game.world.get<GoreModule>('gore').snapshot(),
         physics: { bodies: game.world.physics.bodies.len(), colliders: game.world.physics.colliders.len() },
       };

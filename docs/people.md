@@ -63,7 +63,8 @@ The model (`person.mesh`: rig and named parts) is the source of truth and is **n
   geometry and face texture; each instance has its own matrix and colour. A few dozen batches for
   any number of people.
 - **Simple** (beyond `DETAIL[level].peopleDetailDistance` from the camera, or `?lod=<metres>`): 7–8
-  plain boxes per person (`farModel.ts`) in one more `InstancedMesh`. The vertex shader swings arms
+  plain boxes per person (`farModel.ts`) in one more `InstancedMesh`. The Mission 01 walker also has
+  two separate hand boxes for the reserved skin colour. The vertex shader swings arms
   and legs from one shared stride (`swing.ts`), in the shadow pass too. They are written when someone
   appears, turns or changes pose; someone who only moved on has theirs shifted.
 - **Hidden** (outside the camera's view, with 2 m to spare for their shadow): no instances at all.

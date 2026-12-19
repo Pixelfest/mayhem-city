@@ -39,7 +39,8 @@ and burn is the foliage's (`settings.foliage.burn`, `fell`).
   shrinks to nothing in 10 s, with flames, smoke and glowing leaves from it, fewer as it burns
   down. A tree keeps its trunk and branches, charred (`Shape.bare`); a bush is gone. Drawn with two
   more InstancedMeshes per variant (bare wood, burning crown), refreshed every frame while
-  something burns. Fire does not spread.
+  something burns. Each burning crown contributes one source to `mc.snapshot().fire.sources`.
+  Felling, removal and burnout clear that source. Fire does not spread.
 - **Shaken** (trees within 10 m): some leaves blown off.
 - `snapshot().foliage` has `felled`, `burning`, `burnt`; `mc.trees()` lists every tree. Test: in
   `tests/e2e/rocket.spec.ts`; `fellPieces` in `tests/unit/fracture.test.ts`.

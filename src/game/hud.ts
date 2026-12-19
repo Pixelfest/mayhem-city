@@ -1,3 +1,4 @@
+import type { MissionState } from '../missions/assessment';
 import { DETAIL_LEVELS, type DetailLevel } from '../core/detail';
 
 export interface HudState {
@@ -14,14 +15,15 @@ export interface HudState {
   detail: DetailLevel;
   pointerLocked: boolean;
   captureRefused: boolean;
-  weapon: string;
+  pickupHint: string | null;
+  weapon: string | null;
   ammo: number;
   magazineSize: number;
   reloading: boolean;
 }
 
 const HELP = `
-<b>Always</b> V first person / top view · P pause · . one step (paused) · T slow motion · [ ] slower / faster · G grid · I timing · H hide help
+<b>Always</b> V first person / top view · P pause · . one step (paused) · T slow motion · [ ] slower / faster · G grid · I timing · M sound on/off · H hide help
 <b>Top view</b> WASD / arrows pan · drag pan · double-click go there in first person · right-drag rotate &amp; tilt · wheel zoom · Q / E rotate · O orthographic · F find yourself · N nuke (choose a yield, click a target)
 <b>First person</b> click to capture the mouse (Esc releases it) · WASD walk · Shift run · Space jump · left click shoot · right click reload
 <b>Weapons</b> 1 pistol · 2 AK-47 (hold to fire) · 3 rocket launcher (loads by itself) · wheel next weapon`;
@@ -36,6 +38,7 @@ export class Hud {
   private readonly ammo: HTMLDivElement;
   private readonly perf: HTMLDivElement;
   private readonly detail: HTMLSelectElement;
+  private readonly mission: HTMLDivElement;
   private last = '';
 
   constructor(readonly root: HTMLElement, onDetail: (level: DetailLevel) => void) {
@@ -48,11 +51,13 @@ export class Hud {
       <div class="hud-crosshair"></div>
       <div class="hud-ammo"></div>
       <div class="hud-perf" hidden></div>
+      <div class="hud-mission" role="status" hidden></div>
       <div class="hud-errors"></div>`;
     this.status = root.querySelector('.hud-status')!;
     this.help = root.querySelector('.hud-help')!;
     this.hint = root.querySelector('.hud-hint')!;
     this.crosshair = root.querySelector('.hud-crosshair')!;
+    this.mission = root.querySelector('.hud-mission')!;
     this.errors = root.querySelector('.hud-errors')!;
     this.ammo = root.querySelector('.hud-ammo')!;
     this.perf = root.querySelector('.hud-perf')!;
@@ -61,6 +66,32 @@ export class Hud {
       onDetail(this.detail.value as DetailLevel);
       this.detail.blur();
     });
+  }
+
+  showMission(state: MissionState): void {
+    this.mission.hidden = false;
+    if (state.status === 'running') {
+      this.mission.textContent = 'Find the green person. Use only your pistol. Hurt nobody else.';
+      this.help.innerHTML = '<b>First person</b> click to capture the mouse · WASD walk · Shift run · Space jump · left click shoot · right click reload · V change view';
+      return;
+    }
+    const reasons = {
+      'bystander-hurt': 'A bystander was hurt.',
+      'player-died': 'You died.',
+      'wrong-cause': 'The green person died from another cause.',
+    };
+    this.mission.classList.add('hud-mission-result');
+    const message = document.createElement('p');
+    message.textContent = state.status === 'won' ? 'Mission complete' : reasons[state.reason];
+    const retry = document.createElement('button');
+    retry.textContent = 'Retry';
+    retry.addEventListener('click', () => location.reload());
+    const menu = document.createElement('a');
+    menu.href = './scenarios.html';
+    menu.textContent = 'Main menu';
+    this.mission.replaceChildren(message, retry, menu);
+    this.crosshair.style.display = 'none';
+    this.hint.style.display = 'none';
   }
 
   toggleHelp(): void {
@@ -72,18 +103,18 @@ export class Hud {
     // Shown in steps of 10% once the world falls behind, so the line does not flicker.
     const behind = !s.paused && s.worldSpeed < 0.95 ? ` (world at ${Math.round(s.worldSpeed * 10) * 10}%)` : '';
     const text = `Mayhem City · ${s.scenario} · seed ${s.seed} · ${s.view === 'fps' ? 'first person' : `top view (${s.projection})`} · ${speed}${behind} · t ${s.time.toFixed(1)} s · ${Math.round(s.fps)} fps`;
-    const key = `${text}|${s.detail}|${s.view}|${s.pointerLocked}|${s.captureRefused}|${s.weapon}|${s.ammo}|${s.reloading}`;
+    const key = `${text}|${s.detail}|${s.view}|${s.pointerLocked}|${s.captureRefused}|${s.weapon}|${s.ammo}|${s.reloading}|${s.pickupHint}`;
     if (key === this.last) return;
     this.last = key;
     this.status.textContent = text;
     this.detail.value = s.detail;
     this.crosshair.hidden = s.view !== 'fps';
-    this.ammo.hidden = s.view !== 'fps';
+    this.ammo.hidden = s.view !== 'fps' || s.weapon === null;
     this.ammo.textContent = `${s.weapon} · ${s.reloading ? 'Reloading…' : `${s.ammo} / ${s.magazineSize}`}`;
-    this.hint.hidden = !(s.view === 'fps' && !s.pointerLocked);
-    this.hint.textContent = s.captureRefused
+    this.hint.hidden = s.view !== 'fps' || (s.pointerLocked && !s.pickupHint);
+    this.hint.textContent = s.pickupHint ?? (s.captureRefused
       ? 'Mouse capture is not available right now: drag to look around'
-      : 'Click to capture the mouse';
+      : 'Click to capture the mouse');
   }
 
   /** The timing overlay's text, or null to hide it. */

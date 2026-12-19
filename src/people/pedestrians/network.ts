@@ -35,6 +35,7 @@ export interface Way {
 export interface Door {
   node: number;
   building: string;
+  publicSite?: boolean;
   /** The building's floor space (m²): bigger buildings let more people out. */
   floor: number;
 }
@@ -200,7 +201,7 @@ export function buildNetwork(town: Town, lots: readonly LotPlan[], trunks: reado
     const street = join(out);
     if (crosses(before, out, b.footprint.outline) || crosses(out, pos(street), b.footprint.outline)) continue;
     const door = node(sill);
-    nodes[door].door = doors.push({ node: door, building: b.id, floor: floorSpace(b) }) - 1;
+    nodes[door].door = doors.push({ node: door, building: b.id, floor: floorSpace(b), ...(plan.publicSite && { publicSite: true }) }) - 1;
     // Door, doorstep, (front gate), sidewalk. A building right on its lot's edge has its doorstep
     // on the walkway itself: then that spot is the sidewalk's.
     let last = door;

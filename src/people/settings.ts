@@ -80,11 +80,19 @@ export const PEOPLE_SETTINGS = {
   /** Walkers this close to you (m) have a body you can bump into. */
   bodyRange: 12,
   /**
-   * Groups further than this from you (m, along x or z) take a step every other simulation step,
-   * half of them in turn, covering two steps' time: far away nobody sees the difference, and it
-   * halves what a big town's walkers cost.
+   * Groups further than `beyond` from you (m, along x or z) take a step only every `every`
+   * simulation steps, the far groups in turn, each covering that many steps' time: far away
+   * nobody sees the difference, and it cuts what a big town's walkers cost. Nearest first.
    */
-  fullRateRange: 80,
+  rateTiers: [
+    { beyond: 80, every: 2 },
+    { beyond: 200, every: 4 },
+  ],
+  /**
+   * Stepping aside is worked out about every this many simulation steps (walkers in turn, each
+   * covering that much time): it changes slowly, and it is the dearest part of a walker's step.
+   */
+  avoidEvery: 3,
 
   /** Dying (see deaths.ts for what each looks like). */
   death: {

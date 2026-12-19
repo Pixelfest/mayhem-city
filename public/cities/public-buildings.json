@@ -1,0 +1,28 @@
+{
+  "format": "mayhem-city",
+  "version": 1,
+  "name": "Civic square",
+  "seed": 7,
+  "ground": { "size": 400 },
+  "player": { "x": 0, "z": 36, "facing": 0 },
+  "people": [],
+  "publicSites": true,
+  "roads": {
+    "lotArea": 1350,
+    "nodes": [
+      { "id": "sw", "x": -90, "z": 36 },
+      { "id": "se", "x": 90, "z": 36 },
+      { "id": "ne", "x": 90, "z": -36 },
+      { "id": "nw", "x": -90, "z": -36 }
+    ],
+    "edges": [
+      { "a": "sw", "b": "se", "type": "normal" },
+      { "a": "se", "b": "ne", "type": "normal" },
+      { "a": "ne", "b": "nw", "type": "normal" },
+      { "a": "nw", "b": "sw", "type": "normal" }
+    ]
+  },
+  "buildings": [
+    { "at": { "x": -74, "z": -20 }, "use": "house", "style": "house-cottage", "storeys": 1, "facing": 0 }
+  ]
+}

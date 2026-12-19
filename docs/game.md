@@ -142,3 +142,73 @@ shows a low processor percentage usually means one core is busy (on a 16-thread 
 busy thread is about 6%). Large "per step" numbers: the simulation; large "three.js render": too
 many draw calls; large "graphics card" or "other": the graphics card (resolution, shadows).
 
+
+## Mission 01
+
+Open **Mission 01** from the scenario picker or use `?scenario=mission01`. The player starts
+with a loaded pistol and can reload normally. Pickups, other weapons, the nuke, sandbox cheats
+and top-view teleporting are disabled. The HUD gives the objective without identifying a location.
+
+The mission chooses a lone adult on the outdoor walking network using the city seed and a
+separate random stream. It keeps the walker outdoors and gives them green skin at model
+construction, including in the distant drawing model. When no eligible walker exists, the mission
+adds one at a clear spot on the connected sidewalk network. After a nonlethal hit, the target
+stays at the injury site.
+
+The simulation evaluates the whole tick before deciding the outcome. A direct lethal pistol
+shot on the target wins unless another person is hurt or the player dies in the same tick.
+Injury to another person from any cause fails the mission. Fear alone is harmless. A target
+death from another cause also fails the mission. Retry reloads the world using the same URL
+and seed. Main menu returns to the scenario picker.
+
+`?scenario=mission01-check&paused=1` starts with a clear view of the target and two bystanders.
+`mc.snapshot().mission` gives the target ID, status and failure reason. `mc.target(id).skin`
+reports the model's skin colour.
+
+## Fire station
+
+In `fire-station`, the player starts on the apron and blocks the fire engine. Move sideways
+with **A** or **D**. The engine follows the shared traffic rules to its exercise stop. The
+route planner checks bend radii and samples the truck's oriented clearance against fixed
+scenery. The departure checks for people and vehicles, too.
+In `fire-dispatch`, the engine combines nearby fire sources into one call and reserves
+the sources for that engine. It chooses a clear road stop within the monitor's reach.
+Once stopped, it aims the monitor and shows the stream and splashes at the first contact.
+A wall stops the stream and the target keeps its strength. After two seconds of blockage
+the engine searches for another clear stop. Contact reduces only the targeted fire's
+strength, on the simulation clock. At zero, its source and emission stop. A damaged,
+extinguished car stays stopped and can ignite again after a new hit.
+
+The engine takes the next reachable source or call before driving back and reversing
+into its bay. If the road offers no legal return route, it waits at its stop and retries.
+When the engine or monitor fails, or the station loses its exit, the stream stops and
+the remaining fire sources become available for dispatch again. With a single base and
+engine, those calls stay open when the engine is out of service.
+
+`mc.snapshot().fire` shows the sources, calls, bay, vehicle, planned route, blocker,
+phase and alternate-stop count. Its `jet` gives the target ID, nozzle position,
+first contact point and whether the water reached the fire.
+
+## Police response
+
+The `police-station` scenario shows an opt-in police base with a public entrance and two garage
+bays. In `police-response`, the player's collider initially blocks the patrol's garage apron.
+Step to the side and watch the same sedan drive out, merge, pass the first bend and stop. The
+crew steps onto a clear part of the sidewalk and the sedan later returns to its own garage bay.
+
+The police module plans legal directed road routes by travel time. The apron uses the vehicle's
+full-width collision shape when leaving or backing in. On the road, drivers use normal traffic
+spacing and junction rules. Street trees are kept clear of each garage exit. A stopped service
+car remains a traffic obstacle. A lost garage
+blocks departure, and a lost vehicle stops its assignment and lets its crew out where possible.
+
+In a city with a police station, a player's fired projectile opens a single case. Further shots
+update the latest position. Officers investigate that position using the outdoor walking network where needed and
+fire only when the shared shot cast reaches the player first. Each officer manages their own
+ammunition. Hits are counted and published for future player health rules. A confirmed player
+gunshot death of a patrol officer requests the response van once. Ordinary injuries and
+independent traffic deaths leave the case at patrol level.
+
+`mc.snapshot().police` shows the case, both vehicles' phases and routes, crew, shots and hits.
+The roof light and positional siren run during the dispatch. Only the light stays on at the
+scene, and both are off on the return trip. Pausing the simulation stops the siren bed.

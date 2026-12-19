@@ -4,6 +4,7 @@ import type { GameModule } from '../core/module';
 import type { Rng } from '../core/rng';
 import { GRAVITY, type World } from '../core/world';
 import { LimbPile } from './limbPile';
+import { SOUND_SETTINGS } from '../audio/settings';
 
 /**
  * Blood and the parts that come off: drops in the air, splats and pools on the ground, and severed
@@ -80,11 +81,13 @@ export class GoreModule implements GameModule {
   private poolMesh!: THREE.InstancedMesh;
   private poolCount = 0;
   private rng!: Rng;
+  private world!: World;
   private maxPieces = 80;
   /** Severed parts lying about. */
   private readonly pile = new LimbPile(this.group);
 
   init(world: World): void {
+    this.world = world;
     this.rng = world.rng.fork('gore');
     this.group.name = 'gore';
     this.dropMesh = new THREE.InstancedMesh(new THREE.TetrahedronGeometry(1), new THREE.MeshStandardMaterial({ color: BLOOD, roughness: 0.4 }), MAX_DROPS);
@@ -126,6 +129,7 @@ export class GoreModule implements GameModule {
 
   /** The red puff where a bullet goes in. */
   burst(at: THREE.Vector3, direction: THREE.Vector3, count: number, { burstSize, burstSpeed, burstTime, burstLife, burstAlong }: Burst): void {
+    this.world.sound.emit('splat', at.x, at.y, at.z, Math.min(2, count / SOUND_SETTINGS.cues.burstPerSplat));
     for (let i = 0; i < count; i++) {
       const v = new THREE.Vector3(this.rng.range(-1, 1), this.rng.range(-0.6, 1), this.rng.range(-1, 1)).normalize();
       v.multiplyScalar(this.rng.range(burstSpeed[0], burstSpeed[1])).addScaledVector(direction, this.rng.range(burstAlong[0], burstAlong[1]));
@@ -249,6 +253,7 @@ export class GoreModule implements GameModule {
     object.position.y = piece.ground + 0.05;
     object.rotation.set(Math.PI / 2, 0, object.rotation.z, 'ZXY');
     this.splat(object.position.x, piece.ground, object.position.z, 0.1);
+    this.world.sound.emit('limb', object.position.x, piece.ground + 0.1, object.position.z);
   }
 
   snapshot() {

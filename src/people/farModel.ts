@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { personDims, type PersonLook } from './look';
+import { MISSION_SKIN, personDims, type PersonLook } from './look';
 import { rigOf } from './walk';
 
 /**
@@ -36,6 +36,7 @@ const NOTHING = new THREE.Matrix4().makeScale(0, 0, 0);
 export class FarModel {
   /** Instances per person; whoever needs fewer boxes leaves the rest empty. */
   static readonly BOXES = 8;
+  static readonly MISSION_BOXES = FarModel.BOXES + 2;
   private readonly boxes: Box[] = [];
 
   constructor(
@@ -58,7 +59,15 @@ export class FarModel {
     for (const [side, sx] of [['L', -1], ['R', 1]] as const) {
       add(colorOf(`leg${side}`)!, sx * d.hipW * 0.27, d.legH, -d.legH / 2, d.legW * 0.85, d.legH, d.legW * 0.9, -sx * (gait?.hip ?? 0));
       const armH = d.armL + d.handL;
-      add(colorOf(`arm${side}`)!, sx * (d.torsoW / 2 + d.armW * 0.45), d.torsoTop - d.armW * 0.6, -armH / 2, d.armW * 0.8, armH, d.armW * 0.8, sx * (gait?.arm ?? 0));
+      const armX = sx * (d.torsoW / 2 + d.armW * 0.45);
+      const armY = d.torsoTop - d.armW * 0.6;
+      const swing = sx * (gait?.arm ?? 0);
+      if (look.skin === MISSION_SKIN) {
+        add(colorOf(`arm${side}`)!, armX, armY, -d.armL / 2, d.armW * 0.8, d.armL, d.armW * 0.8, swing);
+        add(skin, armX, armY, -d.armL - d.handL / 2, d.armW * 0.8, d.handL, d.armW * 0.8, swing);
+      } else {
+        add(colorOf(`arm${side}`)!, armX, armY, -armH / 2, d.armW * 0.8, armH, d.armW * 0.8, swing);
+      }
     }
     add(colorOf('torso')!, 0, d.legH, d.torsoH / 2, d.torsoW * 0.9, d.torsoH, d.torsoD);
     add(skin, 0, d.headY, -d.headR * 0.1, d.headR * 1.7, d.headR * 1.9, d.headR * 1.8);
@@ -94,11 +103,11 @@ export class FarModel {
    * Write the person where they are now, into the `BOXES` instances from `first`. `phase` is where
    * they are in the stride relative to the shared one, or null when they stand still.
    */
-  write(out: FarBuffers, first: number, phase: number | null): void {
+  write(out: FarBuffers, first: number, phase: number | null, blockSize: number): void {
     const m = this.model;
     const yaw = m.rotation.y;
     root.makeRotationY(yaw).setPosition(m.position);
-    for (let i = 0; i < FarModel.BOXES; i++) {
+    for (let i = 0; i < blockSize; i++) {
       const b = this.boxes[i];
       const at = first + i;
       if (!b) {

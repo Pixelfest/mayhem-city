@@ -1,4 +1,5 @@
 import { DEFAULT_STYLE, HAIR_FOR, type BodyKind, type HairStyle, type PersonStyle } from '../core/city';
+import { PALETTE } from '../world/palette';
 import type { Rng } from '../core/rng';
 
 /** How one person looks. Everything is generated from a seed, so it is the same on every run. */
@@ -22,6 +23,8 @@ export interface PersonLook {
 }
 
 export type { HairStyle };
+
+export const MISSION_SKIN = PALETTE.people.missionSkin;
 
 const SKIN = [0xffdbac, 0xf1c27d, 0xe0ac69, 0xc68642, 0x8d5524, 0x5c3a1e];
 const SHIRT = [0xd94f4f, 0x3f7fd9, 0x46a35a, 0xf2c14e, 0xffffff, 0x2b2b2b, 0x8e5bd1, 0xf28c3a, 0x4fc4c4, 0xa4a4a4];

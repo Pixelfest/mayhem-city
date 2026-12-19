@@ -2,7 +2,7 @@
 
 ## Launcher
 
-An RPG-7, first person only; **3** takes it, **1** the pistol, **2** the AK-47, the wheel the next one.
+An RPG-7, first person only; **3** takes it, **1** the pistol, **2** the AK-47, the wheel the next owned weapon. In sandbox, collect it after finding the pistol.
 `weapon/launcher.ts` is the simulation (one rocket in the tube, the rockets in the air),
 `weapon/launcherModel.ts` and `game/viewModel.ts` only draw. Numbers: `weapon/settings.ts`.
 
@@ -26,7 +26,9 @@ At once: parts blown off any building within reach (radius 1.1 m, so also a wall
 hit on the ground; [damage to buildings](buildings.md#damage-to-buildings)), with 30 bits of rubble
 in their colours; a scorch on the ground; bushes within 3 m blown away; trees within 3 m felled,
 crowns within 8 m set on fire, leaves off trees within 10 m ([plants](foliage.md#explosions));
-the fireball, sparks, a ring of dust, a flash and the camera shake.
+the fireball, sparks, a ring of dust, a flash and the camera shake. A close blast can also
+ignite a car. The session profile decides if that fire persists or causes a delayed explosion.
+See [Car damage](cars.md#damage).
 
 **The fireball** (`blast/fireball.ts`, `fireball` in the settings): 44 unlit balls of 80 faces
 burst out of the surface that was hit (folded to its open side, leaning up), about a third slower,

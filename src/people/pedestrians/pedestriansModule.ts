@@ -7,6 +7,7 @@
  */
 import RAPIER from '@dimforge/rapier3d-compat';
 import type { Point } from '../../core/geometry2d';
+import type { BodyKind } from '../../core/city';
 import { round, yawToFacing } from '../../core/math';
 import type { GameModule } from '../../core/module';
 import type { Rng } from '../../core/rng';
@@ -16,6 +17,7 @@ import type { FoliageModule } from '../../foliage/foliageModule';
 import type { PlayerModule } from '../../player/player';
 import type { RoadsModule } from '../../world/roads/roadsModule';
 import { ROAD_SETTINGS } from '../../world/roads/settings';
+import { missionSettings, type MISSION_SETTINGS } from '../../missions/settings';
 import { canBeWounded } from '../damage';
 import { personDims } from '../look';
 import type { PeopleModule, Person } from '../people';
@@ -145,6 +147,9 @@ export class PedestriansModule implements GameModule {
   settings!: PeopleSettings;
   network: WalkNetwork = { nodes: [], ways: [], doors: [] };
   private doorFloor = 0;
+  private buildings!: BuildingsModule;
+  private hasPublicDoors = false;
+  missionTargetId: string | null = null;
   readonly groups: Group[] = [];
   /** Every walker by `index`. */
   private readonly all: Walker[] = [];
@@ -165,14 +170,20 @@ export class PedestriansModule implements GameModule {
   private trees: (number[] | undefined)[] = [];
   private entered = 0;
   private exited = 0;
-  /** The group being stepped is far from you: it steps every other step (see `fullRateRange`). */
-  private far = false;
+  /**
+   * For the group being stepped: it steps aside every `avoidStride` of its own steps, the walker
+   * whose `index + groupStep` is a multiple of it in turn (see `avoidEvery`, `rateTiers`).
+   */
+  private avoidStride = 1;
+  private groupStep = 0;
   /** `casualties.taken` when the groups were last checked for anyone hit. */
   private taken = -1;
 
   constructor(
     private readonly people: PeopleModule,
     private readonly player: PlayerModule,
+    private readonly mission = false,
+    private readonly fixture?: WalkNetwork,
   ) {}
 
   /** Whether the walker may step onto this crossing now. Traffic will answer here. */
@@ -187,11 +198,13 @@ export class PedestriansModule implements GameModule {
     const town = world.modules.find((m): m is RoadsModule => m.id === 'roads')?.town;
     const { town: spec, settings } = world.city;
     const wanted = spec ? spec.buildings !== false : settings?.people !== undefined;
-    if (!town || !wanted || this.settings.perLot === 0) return;
+    if (!this.fixture && (!town || (!this.mission && (!wanted || this.settings.perLot === 0)))) return;
 
     const trunks = world.get<FoliageModule>('foliage').plants.filter((p) => p.species === 'tree').map((p): Point => [p.x, p.z]);
     const s = this.settings;
-    this.network = buildNetwork(town, world.get<BuildingsModule>('buildings').lots, trunks, s, world.seed);
+    this.buildings = world.get<BuildingsModule>('buildings');
+    this.network = this.fixture ?? buildNetwork(town!, this.buildings.lots, trunks, s, world.seed);
+    this.hasPublicDoors = this.network.doors.some((door) => door.publicSite);
     this.makeGrid();
     for (const [x, z] of trunks) {
       const c = this.cell(x, z);
@@ -202,10 +215,14 @@ export class PedestriansModule implements GameModule {
     const sidewalks = crowdedSidewalks(this.network, s.crowd);
     this.doorFloor = this.network.doors.reduce((sum, d) => sum + d.floor, 0);
     const total = sidewalks.reduce((sum, { weight }) => sum + weight, 0);
-    if (!total) return;
+    if (!total) {
+      if (this.mission) throw new Error('Mission 01 needs a connected sidewalk');
+      return;
+    }
     const rng = world.rng.fork('pedestrians');
     let n = 0;
-    planGroups(town.lots.length * s.perLot, s, rng.fork('groups')).forEach((plan, id) => {
+    const plans = this.fixture ? [] : planGroups(town!.lots.length * s.perLot, s, rng.fork('groups'));
+    const drafts = plans.map((plan, id) => {
       const own = rng.fork(id);
       let d = own.range(0, total);
       const start = sidewalks.find(({ weight }) => (d -= weight) < 0) ?? sidewalks[0];
@@ -228,6 +245,26 @@ export class PedestriansModule implements GameModule {
         indoors: 0,
         untilShuffle: own.range(2, 8),
       };
+      return { group, members: plan.kinds.map((kind) => ({ id: `walker-${n++}`, kind })) };
+    });
+    if (this.mission) {
+      const settings = missionSettings(world.city);
+      const connected = this.publicComponent();
+      const candidates = drafts
+        .filter(({ group, members }) => group.type === 'alone' && connected.has(this.network.ways[group.way].a) && canBeWounded(members[0].kind))
+        .map(({ members }) => members[0].id)
+        .sort();
+      if (candidates.length) this.missionTargetId = world.rng.fork('mission01-target').pick(candidates);
+      else {
+        const own = world.rng.fork('mission01-fallback');
+        const id = 'mission-walker';
+        const group = this.freeSidewalk(drafts.map(({ group }) => this.spot(group)), trunks, connected, drafts.length, own, settings);
+        drafts.push({ group, members: [{ id, kind: 'male' as BodyKind }] });
+        this.missionTargetId = id;
+      }
+      this.people.reserveMissionTarget(this.missionTargetId);
+    }
+    for (const { group, members } of drafts) {
       const at = this.spot(group);
       // A trail back along the way they came, for the others to stand on.
       const back = Math.min(group.along, 4);
@@ -238,13 +275,13 @@ export class PedestriansModule implements GameModule {
       group.walked = back;
       group.trail.push({ x: at.x, y: at.y, z: at.z, d: back, middle: at.middle });
       const yaw = Math.atan2(-at.dx, -at.dz);
-      plan.kinds.forEach((kind, i) => {
-        const person = this.people.spawn(world, { id: `walker-${n++}`, kind, x: at.x, z: at.z, facing: yawToFacing(yaw), pose: 'standing' });
+      members.forEach(({ id, kind }, i) => {
+        const person = this.people.spawn(world, { id, kind, x: at.x, z: at.z, facing: yawToFacing(yaw), pose: 'standing' });
         const rig = rigOf(person.mesh)!;
         // A stride cycle covers four times the leg's reach forward, at the shared cadence.
         const pace = 4 * personDims(person.look).legH * Math.sin(rig.gait.hip) * WALK_CADENCE;
         const walker: Walker = { index: this.all.length, person, group, pace, behind: 0, aside: 0, ox: 0, oz: 0, moved: 0, tx: at.x, tz: at.z, yaw, x: at.x, y: at.y, z: at.z, heading: person.mesh.rotation.y, walking: false, solid: false };
-        if (i > 0) this.place(walker, plan.type === 'family' && !canBeWounded(kind));
+        if (i > 0) this.place(walker, group.type === 'family' && !canBeWounded(kind));
         const to = i > 0 ? this.target(group, walker) : at;
         const on = this.goal(walker, to.x, to.z, to.middle);
         this.moveTo(walker, on.x, at.y, on.z);
@@ -255,11 +292,64 @@ export class PedestriansModule implements GameModule {
         this.all.push(walker);
       });
       this.groups.push(group);
-    });
+    }
     this.packTogether();
     this.next = new Int32Array(this.all.length);
     this.xs = new Float64Array(this.all.length);
     this.zs = new Float64Array(this.all.length);
+  }
+
+  /** Public paths connected to the sidewalk network nearest the player spawn. */
+  private publicComponent(): Set<number> {
+    const { nodes, ways } = this.network;
+    const { x, z } = this.player.position;
+    let nearest = -1;
+    let distance = Infinity;
+    nodes.forEach((node, i) => {
+      if (!node.ways.some((way) => ways[way].kind === 'sidewalk')) return;
+      const d = len(x - node.x, z - node.z);
+      if (d < distance) {
+        nearest = i;
+        distance = d;
+      }
+    });
+    const connected = new Set<number>();
+    if (nearest === -1) return connected;
+    connected.add(nearest);
+    for (const at of connected) {
+      for (const index of nodes[at].ways) {
+        const way = ways[index];
+        if (way.kind !== 'path') connected.add(way.a === at ? way.b : way.a);
+      }
+    }
+    return connected;
+  }
+
+  private freeSidewalk(
+    starts: readonly { x: number; z: number }[], trunks: readonly Point[],
+    connected: ReadonlySet<number>, groupId: number, rng: Rng, settings: typeof MISSION_SETTINGS,
+  ): Group {
+    const occupied = [
+      ...starts,
+      ...trunks.map(([x, z]) => ({ x, z })),
+      ...this.people.people.map(({ mesh }) => mesh.position),
+      this.player.position,
+    ];
+    const { fallbackSpacing, fallbackClearance } = settings;
+    for (const { i, w } of crowdedSidewalks(this.network, this.settings.crowd)) {
+      if (!connected.has(w.a)) continue;
+      const group: Group = {
+        id: groupId, type: 'alone', members: [], rng, way: i, from: w.a, along: w.length / 2,
+        lane: 0, trail: [], walked: 0, untilPause: this.settings.pauseEvery[1], pause: 0,
+        untilIndoors: 0, entering: false, indoors: 0, untilShuffle: 0,
+      };
+      for (let along = Math.min(fallbackSpacing, w.length / 2); along < w.length; along += fallbackSpacing) {
+        group.along = along;
+        const at = this.spot(group);
+        if (occupied.every((point) => len(at.x - point.x, at.z - point.z) >= fallbackClearance)) return group;
+      }
+    }
+    throw new Error('Mission 01 could not find a free connected sidewalk');
   }
 
   /**
@@ -391,7 +481,7 @@ export class PedestriansModule implements GameModule {
     this.taken = taken;
     this.fillHash();
     const you = this.player.position;
-    const range = this.settings.fullRateRange;
+    const { rateTiers, avoidEvery } = this.settings;
     for (const g of this.groups) {
       if (check) this.drop(g);
       // Nobody left, or only children whose adult is gone.
@@ -402,10 +492,15 @@ export class PedestriansModule implements GameModule {
         continue;
       }
       const lead = g.members[0];
-      this.far = Math.abs(lead.x - you.x) > range || Math.abs(lead.z - you.z) > range;
-      // Far away: every other step, for two steps' time (`fullRateRange`).
-      if (this.far && ((g.id + this.filled) & 1) === 1) continue;
-      const gdt = this.far ? 2 * dt : dt;
+      // Far away: every few steps, the far groups in turn, for that many steps' time (`rateTiers`).
+      const away = Math.max(Math.abs(lead.x - you.x), Math.abs(lead.z - you.z));
+      let every = 1;
+      for (const tier of rateTiers) if (away > tier.beyond) every = tier.every;
+      const turn = g.id + this.filled;
+      if (turn % every !== 0) continue;
+      const gdt = every * dt;
+      this.groupStep = turn / every;
+      this.avoidStride = Math.max(1, Math.ceil(avoidEvery / every));
       this.lead(g, gdt);
       for (let i = 1; i < g.members.length; i++) this.follow(g, g.members[i], gdt);
       if (g.entering && g.members.every((w) => w.person.away)) {
@@ -478,7 +573,9 @@ export class PedestriansModule implements GameModule {
       g.along += pace * dt;
       if (g.along >= way.length) {
         const end = g.from === way.a ? way.b : way.a;
-        if (this.network.nodes[end].door !== undefined) {
+        const doorIndex = this.network.nodes[end].door;
+        const door = doorIndex === undefined ? undefined : this.network.doors[doorIndex];
+        if (door && (!door.publicSite || this.buildings.publicEntranceOpen(door.building))) {
           g.along = way.length;
           g.entering = true;
           this.entered++;
@@ -510,7 +607,8 @@ export class PedestriansModule implements GameModule {
     const node = nodes[at];
     const weights = this.settings.weights;
     const here = ways[g.way];
-    const inwards = g.untilIndoors <= 0;
+    const staysOutside = person.id === this.missionTargetId;
+    const inwards = !staysOutside && g.untilIndoors <= 0;
     const leadsToDoor = (i: number) => ways[i].kind === 'path';
     let options = node.ways.filter((i) => i !== g.way);
     // Front paths are only taken on the way indoors (or out): where there is another way, take
@@ -518,7 +616,7 @@ export class PedestriansModule implements GameModule {
     const door = inwards && here.kind !== 'path' ? options.find(leadsToDoor) : undefined;
     const other = options.filter((i) => !leadsToDoor(i));
     if (door !== undefined) options = [door];
-    else if (other.length) options = other;
+    else if (staysOutside || other.length) options = other;
     // A dead end: back the way we came.
     if (!options.length) options = [g.way];
     const weight = (i: number) => {
@@ -559,11 +657,10 @@ export class PedestriansModule implements GameModule {
     const { x, y, z } = to;
     const { mesh } = w.person;
     const p = w;
-    // Near you, stepping aside is worked out every other step, half of the walkers in turn, for
-    // two steps' time: it changes slowly, and it is the dearest part of a walker's step. Far
-    // groups only step every other step anyway.
-    if (this.far) this.avoid(w, dt);
-    else if (((w.index + this.filled) & 1) === 0) this.avoid(w, 2 * dt);
+    // Stepping aside is worked out every few of the group's steps, its walkers in turn, for that
+    // many steps' time (`avoidEvery`): it changes slowly, and it is the dearest part of a step.
+    const k = this.avoidStride;
+    if (k === 1 || (w.index + this.groupStep) % k === 0) this.avoid(w, k * dt);
     const leading = (x - w.tx) ** 2 + (z - w.tz) ** 2 > (0.2 * w.pace * dt) ** 2;
     w.tx = x;
     w.tz = z;
@@ -620,9 +717,14 @@ export class PedestriansModule implements GameModule {
   /** All indoors long enough: out of a front door somewhere (big buildings more often), the leader first. */
   private comeOut(g: Group): void {
     const { doors, nodes } = this.network;
+    const available = this.hasPublicDoors ? doors.filter((door) => !door.publicSite || this.buildings.publicEntranceOpen(door.building)) : doors;
+    if (!available.length) {
+      g.indoors = this.settings.indoorsFor[0];
+      return;
+    }
     g.indoors = 0;
-    let d = g.rng.range(0, this.doorFloor);
-    const door = doors.find((x) => (d -= x.floor) < 0) ?? doors[g.rng.int(0, doors.length - 1)];
+    let d = g.rng.range(0, available.length === doors.length ? this.doorFloor : available.reduce((sum, door) => sum + door.floor, 0));
+    const door = available.find((x) => (d -= x.floor) < 0) ?? available[g.rng.int(0, available.length - 1)];
     const node = nodes[door.node];
     g.way = node.ways[0];
     g.from = door.node;

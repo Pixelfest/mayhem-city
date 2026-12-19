@@ -1,9 +1,11 @@
 import RAPIER, { type World as PhysicsWorld } from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import type { CityData } from './city';
+import type { CombatEffect, CombatEvent } from './combatEvents';
 import { SimClock } from './clock';
 import type { GameModule } from './module';
 import { Rng } from './rng';
+import { SoundCues } from './sound';
 
 export const GRAVITY = -9.81;
 
@@ -31,6 +33,10 @@ export class World {
   readonly clock = new SimClock();
   readonly scene = new THREE.Scene();
   readonly modules: GameModule[] = [];
+  /** What made a noise (`core/sound.ts`); the page plays it. */
+  readonly sound = new SoundCues();
+  onCombat?: (event: CombatEvent) => void;
+  private combatOrder = 0;
   /** Times each part of a step while set (the timing overlay); it never changes what happens. */
   probe: StepProbe | null = null;
 
@@ -60,8 +66,15 @@ export class World {
     return m as M;
   }
 
+  /** Register a gameplay effect in this tick's production order. */
+  reportCombat(effect: CombatEffect, position: CombatEvent['position'], sourceId: string, actorId: string | null): void {
+    this.onCombat?.({ tick: this.clock.frame, order: this.combatOrder++, position: { x: position.x, y: position.y, z: position.z }, sourceId, actorId, effect });
+  }
+
   /** One simulation step of `dt` seconds (from `clock.tick()`). */
   step(dt: number): void {
+    this.sound.newStep();
+    this.combatOrder = 0;
     const probe = this.probe;
     if (probe) return this.probedStep(dt, probe);
     for (const m of this.modules) m.update?.(dt, this);
@@ -91,6 +104,7 @@ export class World {
   dispose(): void {
     for (const m of [...this.modules].reverse()) m.dispose?.(this);
     this.modules.length = 0;
+    this.onCombat = undefined;
     this.physics.free();
   }
 }

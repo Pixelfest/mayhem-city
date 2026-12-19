@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { RoadGraph } from '../../src/core/roads';
 import { Rng } from '../../src/core/rng';
-import { buildLanes, pointAt, type LaneGraph, type Turn } from '../../src/cars/lanes';
+import { buildLanes, findLaneRoute, pointAt, type LaneGraph, type Turn } from '../../src/cars/lanes';
 import { CAR_SETTINGS } from '../../src/cars/settings';
 import { Traffic, type Driver } from '../../src/cars/traffic';
 
@@ -259,5 +259,33 @@ describe('traffic', () => {
     run(t, 10);
     expect([front.x, front.z]).toEqual(at);
     expect(back.z).toBeLessThan(front.z - 5);
+  });
+});
+
+describe('service itineraries', () => {
+  it('waits behind a stationary obstacle and an occupied zebra before reaching its fixed stop', () => {
+    const graph = grid();
+    const lanes = buildLanes(graph, CAR_SETTINGS);
+    const traffic = new Traffic(lanes, CAR_SETTINGS);
+    const from = laneInto(lanes, graph, 'n21', 'n11');
+    const to = laneInto(lanes, graph, 'n11', 'n01');
+    const terminal = { lane: to, s: lanes.segments[to].length * 0.6 };
+    const plan = findLaneRoute(lanes, { lane: from, s: 7 }, terminal)!;
+    const service = traffic.add('patrol', SIZE, from, 7, new Rng(42), { route: plan.segments.slice(1), destination: terminal });
+    const lead = pointAt(lanes.segments[from], 24);
+    const obstacle = { x: lead.p[0], z: lead.p[1], heading: lead.d, halfLength: SIZE.length / 2, halfWidth: SIZE.width / 2, v: 0 };
+    for (let frame = 0; frame < 60 * 15; frame++) {
+      traffic.step(1 / 60, [], [obstacle]);
+      expect(Math.hypot(service.x - obstacle.x, service.z - obstacle.z)).toBeGreaterThanOrEqual(SIZE.length);
+    }
+    expect(service).toMatchObject({ seg: from, cause: 'car' });
+    expect(service.v).toBeLessThan(0.1);
+    const crossing = lanes.crossings[firstZebra(lanes, from)];
+    run(traffic, 18, [{ x: crossing.centre[0], z: crossing.centre[1] }]);
+    expect(service.seg).not.toBe(to);
+    expect(service.v).toBeLessThan(0.1);
+    run(traffic, 18);
+    expect(service).toMatchObject({ seg: terminal.lane, s: terminal.s, v: 0, cause: 'destination' });
+    expect(service.route).toEqual([]);
   });
 });

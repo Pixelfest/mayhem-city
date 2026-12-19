@@ -1,5 +1,17 @@
 # Cars
 
+The police station uses a marked patrol sedan and a reinforced response van derived from the
+standard car models. They use the normal parked-car physics, painting, windows and damage.
+Their roof lightbars and spatial sirens can be switched independently. The styles are excluded
+from civilian traffic. A responding car drives its garage apron with collider checks and follows
+its directed itinerary with the common traffic rules. It reverses into its bay after the return
+route without replacing the vehicle.
+
+The fire engine uses the truck class, with a separate cab, equipment body, roller
+shutters, roof ladder and swivelling monitor. Its dimensions include the mirrors and
+roof equipment for departure clearance. It uses standard vehicle damage, red warning
+lights and the shared spatial siren. It is excluded from the civilian mix.
+
 Cars (`src/cars/`): the models, the cars of a town (parked and driving) and the traffic rules.
 Parking and pulling out, driving yourself, traffic lights, priority roads, night and sound come
 later. Damage: see [Damage](#damage) below.
@@ -110,8 +122,13 @@ later. Damage: see [Damage](#damage) below.
 - **Health:** `health` (100); a bullet in the body takes `bullet.pistol` or `bullet.rifle`; a blast
   within `blast.reach` m of the car's box up to `blast.power`, less the farther. Below `smokeBelow`
   grey smoke comes from the bonnet, more as it gets worse. At 0 it catches fire (flames and black
-  smoke, through the blast module's particles), its driver stops, and after `burn.time` s it blows up.
-  A blast within `blast.wreck` m sets it off after only `fuse` s, so a row of cars goes up one after another.
+  smoke, through the blast module's particles) and its driver stops. In timed profiles the car
+  blows up after `burn.time` s. A blast within `blast.wreck` m uses the shorter `fuse` so a row
+  of cars can go up one after another. In Sandbox and `fire-response`, both ignition paths
+  start a persistent fire. External destruction such as a nuke removes it.
+- **Fire sources:** `mc.snapshot().fire.sources` lists each active car fire with a stable ID,
+  its owner, position, strength, state and reserved unit. Repeated hits leave the same source
+  registered. Car destruction removes the source before it can emit more fire effects.
 - **Blowing up:** an explosion at its middle (the blast module's, as a rocket's: people, buildings,
   other cars), and the car is gone (collider, body, driver, meshes, holes). Its body breaks into
   `pieces.along × across × high` pieces by where its triangles lie (no glass), darkened to

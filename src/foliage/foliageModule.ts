@@ -1,3 +1,4 @@
+import type { FireRegistry } from '../fire/registry';
 import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import { TOWN_SHADOW_LAYER } from '../core/layers';
@@ -20,6 +21,7 @@ export interface PlantSource {
 }
 
 export interface Plant {
+  id: string;
   species: Species;
   variant: number;
   x: number;
@@ -90,6 +92,8 @@ export class FoliageModule implements GameModule {
   shadowVersion = 0;
   private readonly planted: Record<Species, number> = { tree: 0, bush: 0 };
 
+  constructor(private readonly fireRegistry?: FireRegistry) {}
+
   init(world: World): void {
     this.world = world;
     this.settings = mergeSettings(FOLIAGE_SETTINGS, world.city.settings?.foliage, 'settings.foliage');
@@ -133,6 +137,7 @@ export class FoliageModule implements GameModule {
     const t = this.settings.tint;
     const color = new THREE.Color(1, 1, 1).multiplyScalar(1 + rng.range(-t, t));
     const plant: Plant = {
+      id: String(this.plants.length),
       species: spot.species, variant, x: spot.x, y, z: spot.z, turn, scale, matrix, color,
       centre: new THREE.Vector3(spot.x, y + (shape.height * scale) / 2, spot.z),
       radius: Math.max(shape.radius, shape.height / 2) * scale,
@@ -305,13 +310,25 @@ export class FoliageModule implements GameModule {
   blast(at: THREE.Vector3, r: { bushes: number; fell: number; burn: number; leaves: number }): { blown: Plant[]; felled: Plant[]; lit: Plant[]; shaken: Plant[] } {
     const near = (p: Plant, reach: number) => !p.gone && Math.hypot(p.x - at.x, p.z - at.z) <= reach && at.y - p.y < p.radius * 2 + reach;
     const blown = this.plants.filter((p) => p.species === 'bush' && near(p, r.bushes));
-    for (const p of blown) p.gone = true;
+    for (const p of blown) {
+      p.gone = true;
+      this.stopBurning(p);
+    }
     const felled = this.plants.filter((p) => p.species === 'tree' && near(p, r.fell));
-    for (const p of felled) p.gone = true;
+    for (const p of felled) {
+      p.gone = true;
+      this.stopBurning(p);
+    }
     const lit = this.plants.filter((p) => near(p, r.burn) && p.burning === undefined && !p.burnt);
     for (const p of lit) {
       p.burning = 0;
       this.burning.push(p);
+      this.fireRegistry?.ignite({ kind: p.species, id: p.id }, this.crownPosition(p), () => {
+        this.stopBurning(p);
+        this.lastEye.set(Infinity, 0, 0);
+        this.townShadowDirty = true;
+      });
+      this.world.sound.emit('ignite', p.x, p.y + p.radius, p.z);
     }
     const shaken = this.plants.filter((p) => p.species === 'tree' && near(p, r.leaves) && !lit.includes(p));
     // Draw anew, though the camera has not moved.
@@ -328,9 +345,19 @@ export class FoliageModule implements GameModule {
       this.trunks.delete(p.trunkCollider);
       p.trunkCollider = undefined;
     }
-    const i = this.burning.indexOf(p);
-    if (i >= 0) this.burning.splice(i, 1);
+    this.stopBurning(p);
     return fellPieces(this.shapes[p.species][p.variant], p.matrix, p.color, this.fellRng, this.settings.fell, this.settings.leaves);
+  }
+
+  private crownPosition(p: Plant): THREE.Vector3 {
+    return this.shapes[p.species][p.variant].crownCentre.clone().applyMatrix4(p.matrix);
+  }
+
+  private stopBurning(p: Plant, index = this.burning.indexOf(p)): void {
+    if (index < 0) return;
+    this.burning.splice(index, 1);
+    p.burning = undefined;
+    this.fireRegistry?.remove({ kind: p.species, id: p.id });
   }
 
   /** Crowns that burn now: where their middle is, how big, and how far along (0…1). */
@@ -338,7 +365,7 @@ export class FoliageModule implements GameModule {
     return this.burning.map((p) => {
       const shape = this.shapes[p.species][p.variant];
       const share = p.burning! / this.settings.burn.time;
-      return { at: shape.crownCentre.clone().applyMatrix4(p.matrix), radius: shape.radius * p.scale * 0.7 * (1 - share), share };
+      return { at: this.crownPosition(p), radius: shape.radius * p.scale * 0.7 * (1 - share), share };
     });
   }
 
@@ -348,10 +375,9 @@ export class FoliageModule implements GameModule {
       p.burning! += dt;
       if (p.burning! < this.settings.burn.time) continue;
       // Burnt: a tree keeps its charred wood, a bush is gone.
-      p.burning = undefined;
+      this.stopBurning(p, i);
       p.burnt = true;
       if (p.species === 'bush') p.gone = true;
-      this.burning.splice(i, 1);
       this.burnt++;
       this.lastEye.set(Infinity, 0, 0);
       this.townShadowDirty = true;
@@ -359,8 +385,8 @@ export class FoliageModule implements GameModule {
   }
 
   /** A bullet that hits a trunk hit a `tree` (for the pistol). */
-  resolve(collider: number): { target: string } | null {
-    return this.trunks.has(collider) ? { target: 'tree' } : null;
+  resolve(collider: number): { target: string; sound: 'hitWood' } | null {
+    return this.trunks.has(collider) ? { target: 'tree', sound: 'hitWood' } : null;
   }
 
   snapshot() {

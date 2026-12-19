@@ -54,8 +54,7 @@ depends only on the seed, its own id and shape, and the town's radius, like the 
   in the frame. One InstancedMesh of flat triangles for shards, one for remnants, no shadows;
   `DETAIL.maxShards` (400 / 2500 / 5000 / 10000) drops the oldest first. Not metallic: with
   nothing to reflect, metal looks dark. No interiors: behind a broken pane is dark. Not built yet: walls
-  coming apart (the plan already has storeys and facade sides to split along), public and service
-  buildings, lit windows, signs.
+  coming apart from bullet hits, service buildings, lit windows, signs.
 - **Damage and collapse:** see [Damage to buildings](#damage-to-buildings) below.
 - Tests: `mc.buildings()`, `mc.lots()`, `mc.pane(building, i)`, `mc.wreck(building)`,
   `mc.fractureStats()` (worker timing, kept out of the snapshot);
@@ -80,6 +79,60 @@ about 1 ms slower.)
 
 `town-crowd` is the town with 4000 people spread along its sidewalks (`Scenario.prepare` changes
 a city before the world is built).
+
+## Public sites
+
+The sandbox and the public-building scenarios enable civic lots through the optional city field
+`publicSites`. The planner reserves space for the town hall, library, church, mosque, fuel station,
+windmill, furniture store, corner grill, terrace, obelisk and arch
+before drawing ordinary uses. The hall prefers central lots with good frontage near a square.
+Smaller landmarks get their own paved lots with clear pedestrian approaches. The planner checks
+the rotated footprints and protects manual building and object locations. If a landmark cannot
+fit on a free lot, the snapshot reports it as skipped. The hall can fit a narrower rectangle
+when its preferred width is unavailable. The library uses the next suitable central lot and fits
+a wide one-storey reading hall with seeded frontage width and window spans. Each reservation
+occupies one lot.
+
+The hall shell uses the normal building fracture and collapse rules. Bullets and blasts can
+remove individual fixtures such as the portico columns, clock and flagpole. The lintel loses
+support when both columns go. The clock and flagpole also fall if their anchors on the hall fail.
+Sculptures have separate colliders for the plinth and upper parts. Removing a plinth brings down
+the sculpture above it. Detached fixtures lose their colliders and use the shared debris budget.
+The nuke's flattening wave strips or throws sculptures. When it strips or cuts down the hall,
+the fixtures come off with its shell. The library's canopy and two roof lights have separate
+colliders and anchors on the shell. Its two book-sign panels fall with the canopy. Walkers stop
+using a civic entrance once its supporting facade is gone. The church has a gabled nave with
+a seeded left or right tower and four separately breakable buttresses. The spire falls with
+its tower. The mosque has a paved forecourt, a faceted dome with a matching convex collider and
+a corbelled porch arch. Each pier can break independently. The crown falls when both corbels
+are gone. A freestanding minaret may be placed in the forecourt depending on the seed. The fuel station reserves an outer lot with a shop, paved forecourt and two
+clear street approaches. Its two pumps break independently, and the canopy falls when
+both posts are gone. The windmill checks the entire sail sweep fits within its lot and clears
+the entrance headroom. It turns one shared rendering mesh and four convex colliders on simulation
+steps. A detached sail carries its current angle and tangential speed into the debris simulation.
+The other sails keep turning until the axle or their own supports fail. The furniture hall has
+parking beside its walkway, a rear loading platform and a breakable portal and roadside sign.
+The grill prefers corners and has a separate awning, order counter, roof band and menu board.
+A city with `policeStation: true` reserves a police base before other civic uses. It needs
+`publicSites: true` and a lot that fits the office, public approach and two open garage bays.
+Service stalls have their own frontage access and are never offered to civilian parking.
+The roof and raised doors follow the normal fixture damage rules.
+With `fireStation: true`, the civic planner reserves a fire station with a tall, single
+bay and a broad paved forecourt. The access reservation keeps parked civilian cars away
+from the engine's exit. The raised door, roof and supports use normal fixture damage.
+The city field requires `publicSites: true`. A blast that breaks station masonry can
+ignite the shell. The fire consumes ground-floor supports on the simulation clock.
+Extinguishing it preserves the supports still standing. A collapse closes the bay,
+drops the remaining fixtures as debris and clears the station fire source.
+
+The terrace uses a free lot near the grill when there is one, with a continuous two-metre path
+from the sidewalk between two seating groups. Tables, chairs, parasols and planters each own
+their damage state and component colliders. Their geometry shares the site mesh. Destroying
+an item removes all its colliders and leaves the other furniture standing.
+
+`mc.snapshot().publicSites` lists the reserved lot IDs, approaches, entrance and shell status,
+individual fixture states, current rotor angle and any skipped landmarks. `public-buildings` uses hand-written roads
+and includes a manually placed house. `public-town` uses the ordinary seeded road generator.
 
 ## Styles
 
@@ -138,6 +191,11 @@ A building stays one merged shell until something damages it. All damage goes th
 scale: a rocket is radius 1.1 m and power 7 m/s (`BLAST_SETTINGS.hole`), a bigger blast just
 passes a bigger radius. Numbers in `BUILDING_SETTINGS.damage` (`settings.buildings.damage`).
 
+- **Rubble fires:** when a wall section or a storey gives way, a seeded selection of its
+  parts can start fires once they finish settling. Only exposed positions near the ground
+  qualify. By default a collapse contributes up to three sources spaced at least 1.8 m apart.
+  A piece that falls again loses its source until it settles. Fire sources are independent
+  of how many debris meshes the display keeps. See `mc.snapshot().fire.sources`.
 - **Breaking up** (`buildings/fracture.ts`, pure): every outer wall (one plate per facade side,
   courtyards too), every floor (one plate per convex piece of the footprint and storey, set in
   by the wall's thickness; the top one is the flat roof or the attic floor) and, on a pitched roof,

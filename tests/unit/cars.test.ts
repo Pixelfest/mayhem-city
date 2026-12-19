@@ -9,7 +9,7 @@ function bodyBox(style: (typeof CAR_STYLES)[number]): THREE.Box3 {
   const model = buildCar(CAR_SETTINGS.models[style], CAR_SETTINGS);
   const box = new THREE.Box3();
   for (const p of model.parts) {
-    if (p.name === 'mirrors' || p.name === 'rails') continue;
+    if ((p.name === 'mirrors' && style !== 'truck-fire') || p.name === 'rails') continue;
     p.geometry.computeBoundingBox();
     box.union(p.geometry.boundingBox!);
   }
@@ -50,8 +50,8 @@ describe('car models', () => {
     const size = box.getSize(new THREE.Vector3());
     expect(size.z).toBeCloseTo(carLength(d), 1);
     expect(Math.abs(size.z - carLength(d))).toBeLessThan(0.03);
-    expect(Math.abs(size.x - d.width)).toBeLessThan(0.03);
-    expect(Math.abs(box.max.y - d.height)).toBeLessThan(0.03);
+    expect(Math.abs(size.x - model.width)).toBeLessThan(0.03);
+    expect(Math.abs(box.max.y - model.height)).toBeLessThan(0.03);
     expect(box.min.y).toBeCloseTo(0, 3);
     // The front axle is to the north (-z) of the rear one, by the wheelbase.
     const [fl, fr, rl] = model.wheels;

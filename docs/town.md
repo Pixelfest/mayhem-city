@@ -1,5 +1,11 @@
 # Streets, blocks and lots
 
+When a city enables `publicSites`, civic lots are reserved before ordinary buildings, gardens and
+parking are planned. The house, garden and parking planner leaves those claims to the civic planner.
+The paved approaches join the lot frontage and the sculptures stand off the sidewalk network. The terrace keeps a two-metre paved
+walkway clear through the seating area.
+[Public sites](buildings.md#public-sites)
+
 - **The road graph is the stored truth** (`core/roads.ts`): `nodes { id, x, z }`,
   `edges { a, b, type }`, `lotArea` and `areas { x, z, use: park | square }`. A city file has it as
   `roads`, or asks for a generated one with `town: { layout: "voronoi", lots: 100 }` (20 to 1200;
@@ -26,3 +32,10 @@
   edge never shifts the zones (and so the buildings) elsewhere; a hand-written graph without it is
   measured from its outer sidewalk. Lot sizes and cut rules are in `world/roads/settings.ts`.
 - `town.buildings: false` keeps a town to streets, parks and squares.
+- Sandbox places the pistol near the middle of the central square. The two outer weapon pickups
+  use public spaces and sidewalks with a clear walk and sight line from a street. Stable candidate
+  IDs and a seeded shuffle choose distinct blocks in different directions, widening the radius band
+  on small maps. City files can pin a weapon via `pickups: [{ id, kind: "weapon", weapon, x, z }]`
+  and use `pickupStart: { x, z }` for the pistol when there is no square. Without a square or a pin,
+  the pistol goes to the most central reachable public candidate. Loading reports placements it
+  cannot complete.

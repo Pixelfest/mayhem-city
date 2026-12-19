@@ -231,7 +231,10 @@ test('new city form: opens a generated town from a seed and a number of lots', a
   await page.getByRole('button', { name: 'Walk around' }).click();
   await page.waitForFunction(() => window.mc?.ready || window.mcFatal, null, { timeout: 90_000 });
   const snap = await page.evaluate(() => window.mc!.snapshot());
-  expect(snap).toMatchObject({ scenario: 'town-buildings', seed: 3, camera: { mode: 'fps' } });
+  expect(snap).toMatchObject({
+    scenario: 'sandbox', seed: 3, camera: { mode: 'fps' }, inventory: { active: null, owned: [] },
+  });
+  expect(snap.pickups).toHaveLength(3);
   expect(snap.roads!.lots).toBeGreaterThan(45);
   expect(snap.roads!.lots).toBeLessThan(75);
   expect(snap.buildings.buildings).toBeGreaterThan(30);

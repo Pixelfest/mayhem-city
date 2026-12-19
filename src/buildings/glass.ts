@@ -11,6 +11,7 @@ import type { Rng } from '../core/rng';
 import { GRAVITY } from '../core/world';
 import type { Pane } from './model';
 import type { BuildingSettings } from './settings';
+import { SOUND_SETTINGS } from '../audio/settings';
 
 export type GlassSettings = BuildingSettings['breaking'];
 
@@ -46,6 +47,9 @@ export class GlassDebris {
   private readonly m = new THREE.Matrix4();
   private readonly q = new THREE.Quaternion();
   private dirty = false;
+  /** Told now and then when shards hit the ground (one in `SOUND_SETTINGS.cues.shardsPerTinkle`), for their sound. */
+  landed: ((x: number, y: number, z: number) => void) | null = null;
+  private landings = 0;
 
   constructor(
     group: THREE.Group,
@@ -197,6 +201,7 @@ export class GlassDebris {
       x.rotation.z += x.spin.z * dt;
       if (x.position.y > x.floor + 0.005) continue;
       x.position.y = x.floor + 0.005;
+      if (x.velocity.y < -s.settle && this.landings++ % SOUND_SETTINGS.cues.shardsPerTinkle === 0) this.landed?.(x.position.x, x.position.y, x.position.z);
       if (Math.abs(x.velocity.y) > s.settle) {
         // Bounce and skid.
         x.velocity.set(x.velocity.x * s.friction, -x.velocity.y * s.bounce, x.velocity.z * s.friction);

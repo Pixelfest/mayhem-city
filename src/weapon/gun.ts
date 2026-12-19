@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { DetailSettings } from '../core/detail';
 import { DEG, round } from '../core/math';
 import type { GameModule } from '../core/module';
+import type { Sound } from '../core/sound';
 import type { Rng } from '../core/rng';
 import { GRAVITY, type World } from '../core/world';
 import type { Gun, Zone } from '../people/damage';
@@ -71,6 +72,8 @@ export interface Impact {
   ownMark?: boolean;
   /** Nothing to show: the bullet struck no surface (the empty corner of a car's box). */
   nothing?: boolean;
+  /** What it sounded like (`hitHard`, the default, for stone and ground). */
+  sound?: Sound;
 }
 /** Asked about every hit that is not a person; the first answer that is not null counts. */
 export type ImpactResolver = (collider: number, point: THREE.Vector3, direction: THREE.Vector3, gun: Gun) => Impact | null;
@@ -160,6 +163,11 @@ export class GunModule implements GameModule {
     this.reloadAsked = true;
   }
 
+  clearTrigger(): void {
+    this.triggerPulled = false;
+    this.reloadAsked = false;
+  }
+
   afterPhysics(dt: number, world: World): void {
     this.sinceShot += dt;
     this.magazine.update(dt);
@@ -167,15 +175,25 @@ export class GunModule implements GameModule {
     this.updateEffects(dt);
     for (let i = this.bullets.length - 1; i >= 0; i--) if (!this.fly(this.bullets[i], dt, world)) this.remove(i);
 
-    if (this.reloadAsked) this.magazine.reload();
+    if (this.reloadAsked && this.magazine.reload()) this.sound(world, 'reload', this.settings.reload);
     this.reloadAsked = false;
     if (!this.triggerPulled && !(this.held && this.settings.automatic)) return;
     // A pull during a reload is lost; one that comes just too soon waits for the gun to be ready.
-    if (this.magazine.reloading) this.triggerPulled = false;
-    else if (this.magazine.fire()) {
+    if (this.magazine.reloading) {
+      if (this.triggerPulled) this.sound(world, 'dryFire');
+      this.triggerPulled = false;
+    } else if (this.magazine.fire()) {
       this.triggerPulled = false;
       this.shoot(world);
+      // The last round starts the reload by itself.
+      if (this.magazine.reloading) this.sound(world, 'reload', this.settings.reload);
     }
+  }
+
+  /** A sound of the gun itself, at your hands. */
+  private sound(world: World, sound: Sound, size = 1): void {
+    const at = this.player.eyePosition(new THREE.Vector3());
+    world.sound.emit(sound, at.x, at.y - 0.3, at.z, size);
   }
 
   private shoot(world: World): void {
@@ -187,6 +205,8 @@ export class GunModule implements GameModule {
     const { spread } = this.settings;
     this.spread = Math.min(spread.max, this.spread + spread.perShot);
     const muzzle = this.muzzle.clone().applyQuaternion(look).add(eye);
+    world.sound.emit(this.id, muzzle.x, muzzle.y, muzzle.z);
+    if (world.onCombat) world.reportCombat({ kind: 'shot' }, muzzle, this.id, 'player');
 
     // Pressed up against something: the muzzle is past it, so the bullet cannot start there.
     const reach = muzzle.clone().sub(eye);
@@ -276,6 +296,8 @@ export class GunModule implements GameModule {
     });
     if (this.hits.length > KEPT_HITS) this.hits.shift();
     this.people.nearMiss(point, point, from);
+    const sound: Sound | null = person ? 'hitFlesh' : resolved?.nothing || resolved?.part === 'glass' ? null : (resolved?.sound ?? 'hitHard');
+    if (sound) world.sound.emit(sound, point.x, point.y, point.z);
     // Blood comes from the person (gore.ts); the walls cannot be seen, so hitting one shows nothing.
     if (person) return this.people.shoot(person, direction, from, this.id);
     if (target === 'wall' && !resolved) return;

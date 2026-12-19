@@ -2,10 +2,25 @@
 
 The rocket launcher and what explosions do are in [explosions.md](explosions.md).
 
+## Weapon pickups
+
+Sandbox starts with empty hands. Approach the spinning pistol on the central square to equip it
+with a full magazine. The grey rings around the other weapons turn gold once the pistol is owned.
+Approaching a locked weapon displays “Find the pistol first”. After that, the AK-47 and the launcher
+can be collected in either order. The pickup needs to be within reach, at about the player's floor
+height, with a clear path between the player and the item. Weapon slots and the scroll wheel select
+owned weapons, and the ammo HUD appears while holding one in first person.
+
+`game/inventory.ts` defines policy for sandbox, test scenarios and the reserved mission profile.
+Picking up the pistol in sandbox enables the nuke panel. Existing test scenarios start with all
+three weapons and the nuke. The sandbox URL option `&cheats=1` starts with all weapons and settles
+the pickups. `mc.snapshot().inventory`, `mc.snapshot().pickups` and `mc.pickup(id)` expose the state.
+Try `?scenario=guns-square` for a fixed route past the AK-47, the pistol and the wall by the launcher.
+
 ## Guns
 
 Two guns, first person only: **1** a Beretta 92F (`pistol`), **2** an AK-47 (`rifle`); **3** is the
-rocket launcher ([explosions](explosions.md)) and the wheel goes round all three.
+rocket launcher ([explosions](explosions.md)) and the wheel goes round the owned weapons.
 `weapon/gun.ts` is one module per gun (trigger, aim, spread, bullets, hit puffs and ground marks;
 ids `pistol` and `rifle`), with a `weapon/magazine.ts`; both are simulation. Their numbers are
 `GUN_SETTINGS` in `weapon/settings.ts` (`settings.pistol` / `settings.rifle` in a city file):
