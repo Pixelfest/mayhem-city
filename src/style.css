@@ -227,3 +227,18 @@ body {
   opacity: 0;
   pointer-events: none;
 }
+
+.hud-health {
+  position: absolute;
+  top: 3.2rem;
+  left: 1rem;
+  display: flex;
+  gap: 0.6rem;
+  align-items: center;
+  padding: 0.5rem 0.75rem;
+  background: #18212ee8;
+  border-radius: 0.35rem;
+  font-variant-numeric: tabular-nums;
+}
+.hud-health progress { width: min(25vw, 9rem); accent-color: #9cdd82; }
+.hud-damage { position: absolute; inset: 0; box-shadow: inset 0 0 22vmin 7vmin #b00b19; opacity: 0; pointer-events: none; }

@@ -1,10 +1,11 @@
+import { AmbulanceService } from '../services/ambulance';
 import { FireRegistry } from '../fire/registry';
 import { FireService } from '../services/fire';
 import { PoliceService } from '../services/police';
 import * as THREE from 'three';
 import type { CitySource } from '../core/citySource';
 import { nextTimeScale } from '../core/clock';
-import { DETAIL, saveDetailLevel, type DetailLevel } from '../core/detail';
+import { DETAIL, type DetailLevel, type DetailSettings } from '../core/detail';
 import { yawToFacing } from '../core/math';
 import { BlastModule } from '../blast/blastModule';
 import { Mission01 } from '../missions/mission01';
@@ -13,6 +14,7 @@ import { World } from '../core/world';
 import { withStyle } from '../buildings/plan';
 import { BuildingsModule } from '../buildings/buildingsModule';
 import { CarsModule } from '../cars/carsModule';
+import { BicyclesModule } from '../bicycles/bicyclesModule';
 import { entrance, type BuildingPlan } from '../buildings/plan';
 import { FoliageModule } from '../foliage/foliageModule';
 import { GunModule } from '../weapon/gun';
@@ -36,6 +38,7 @@ import { realMs, startLoop } from './loop';
 import { Renderer } from './renderer';
 import { ViewModel } from './viewModel';
 import { Inventory, SESSION_PROFILES } from './inventory';
+import { saveGraphics } from './preferences';
 import { PickupsModule } from '../pickups/pickupsModule';
 import { WEAPONS, type Weapon } from '../weapon/weapon';
 import { Soundscape } from './soundscape';
@@ -49,6 +52,8 @@ export interface GameOptions {
   /** Overrides the city's seed. */
   seed?: number;
   detail: DetailLevel;
+  graphics?: DetailSettings;
+  testLaunch?: boolean;
   view?: ViewMode;
   projection?: Projection;
   /** Start paused (tests do this, then use mc.step). */
@@ -71,6 +76,8 @@ export interface GameOptions {
   muted?: boolean;
   /** Give every weapon when opening a sandbox with the cheat enabled. */
   cheats?: boolean;
+  keepHealth?: boolean;
+  legacyCheats?: boolean;
 }
 
 /**
@@ -136,6 +143,7 @@ export class Game {
     readonly pickups: PickupsModule,
     private readonly canvas: HTMLCanvasElement,
     public detail: DetailLevel,
+    public graphics: DetailSettings,
   ) {
     this.viewModel = new ViewModel(player.look.skin, player.look.shirt);
     // Both only go up, so their sum changes whenever either does.
@@ -151,6 +159,9 @@ export class Game {
     const scenario = getScenario(o.scenario);
     const profile = scenario.profile ?? 'test';
     const inventory = new Inventory(profile);
+    const graphics = o.graphics ?? DETAIL[o.detail];
+    const cheats = profile === 'sandbox' && scenario.id === 'sandbox' && !o.testLaunch;
+    const legacyCheats = profile === 'sandbox' && !o.testLaunch && o.legacyCheats;
     let game: Game | null = null;
     let city = await o.citySource.load(scenario.city);
     if (o.lots !== undefined && city.town) city.town = { ...city.town, lots: o.lots };
@@ -178,8 +189,10 @@ export class Game {
     const people = await world.add(new PeopleModule());
     people.casualties.gore = gore;
     const player = await world.add(new PlayerModule());
+    player.health.enabled = profile === 'mission01' || scenario.id === 'sandbox' || scenario.health === true;
+    if (player.health.enabled) buildings.trackPlayerFalls(player);
     const pickups = await world.add(new PickupsModule(inventory, roads, foliage, player,
-      (weapon) => game?.selectWeapon(weapon), SESSION_PROFILES[profile].pickups));
+      (weapon) => game?.selectWeapon(weapon), SESSION_PROFILES[profile].pickups, profile === 'sandbox' || profile === 'mission01'));
     if (pickups.start) player.teleport(pickups.start.x, pickups.start.z, pickups.start.facing);
     const isMission = profile === 'mission01';
     if (isMission && !scenario.walkNetwork) {
@@ -193,6 +206,7 @@ export class Game {
     const walkers = await world.add(new PedestriansModule(people, player, isMission, scenario.walkNetwork));
     // After the walkers: cars use their crossings and say when they may cross.
     const cars = await world.add(new CarsModule(people, player, fires, SESSION_PROFILES[profile].persistentCarFire));
+    const bicycles = await world.add(new BicyclesModule(cars, people));
     const police = city.policeStation ? await world.add(new PoliceService(buildings, cars, people, player)) : null;
     walkers.mayCross = (way, person) => cars.mayCross(way, person);
     // After the player, so a shot leaves from where you are after this step.
@@ -203,9 +217,10 @@ export class Game {
         (collider, point, direction) => buildings.resolve(collider, point, direction),
         (collider) => foliage.resolve(collider),
         (collider, point, direction, gun) => cars.resolve(collider, point, direction, gun),
+        (collider, _point, _direction, gun) => bicycles.resolve(collider, gun),
       );
     // After everything it blows up.
-    const blast = await world.add(new BlastModule(people, player, buildings, foliage, gore, [pistol, rifle], fires));
+    const blast = await world.add(new BlastModule(people, player, buildings, foliage, gore, [pistol, rifle], fires, bicycles));
     blast.onExplode.push((at) => cars.blast(at));
     const up = new THREE.Vector3(0, 1, 0);
     cars.effects = {
@@ -217,16 +232,35 @@ export class Game {
     blast.applyDetail(DETAIL[o.detail]);
     const launcher = await world.add(new LauncherModule(player, people, blast, buildings));
     // After the blast module: it throws rubble and smoke with it.
-    const nuke = await world.add(new NukeModule(people, buildings, foliage, cars, blast, fires));
+    const nuke = await world.add(new NukeModule(people, buildings, foliage, cars, blast, fires, bicycles));
     nuke.applyDetail(DETAIL[o.detail]);
     // Resolve service losses after weapons and the blast wave have applied this step.
     if (city.fireStation) await world.add(new FireService(buildings, cars, fires));
     // Finish mission evaluation after every damage producer has finished the step.
     if (isMission && !walkers.missionTargetId) throw new Error('Mission 01 needs an outdoor walker');
+    const ambulance = city.hospital ? await world.add(new AmbulanceService(buildings, cars, people)) : null;
+    if (ambulance) {
+      for (const gun of [pistol, rifle]) gun.resolvers.push(handle => ambulance.hitBed(handle));
+      blast.onExplode.push(at => ambulance.blast(at));
+    }
+    await world.add({
+      id: 'player-health',
+      afterPhysics(dt) {
+        const health = player.health;
+        const wasAlive = health.alive;
+        health.step(dt);
+        if (!health.alive) {
+          if (wasAlive) world.reportCombat({ kind: 'player-death' }, player.rigidBody.translation(), health.cause ?? 'health', null);
+          return;
+        }
+        pickups.collect(dt, world);
+      },
+    });
     const mission = walkers.missionTargetId ? await world.add(new Mission01(walkers.missionTargetId)) : null;
-    if (mission || police) world.onCombat = (event) => {
+    if (mission || police || ambulance) world.onCombat = (event) => {
       mission?.record(event);
       police?.record(event);
+      ambulance?.record(event);
     };
     pistol.applyDetail(DETAIL[o.detail]);
     rifle.applyDetail(DETAIL[o.detail]);
@@ -234,19 +268,21 @@ export class Game {
     gore.applyDetail(DETAIL[o.detail]);
     buildings.applyDetail(DETAIL[o.detail]);
 
-    const renderer = new Renderer(o.canvas, world.scene, DETAIL[o.detail]);
+    const renderer = new Renderer(o.canvas, world.scene, graphics);
     const rig = new CameraRig();
-    rig.setViewDistance(DETAIL[o.detail].viewDistance);
+    rig.setViewDistance(graphics.viewDistance);
     const hud = new Hud(o.hudRoot, (level) => game?.setDetail(level));
     const input = new Input(o.canvas, (code) => game?.onKey(code), (button, kind) => game?.onButton(button, kind));
-    game = new Game(scenario, world, renderer, rig, hud, input, player, people, ground, roads, buildings, foliage, pistol, rifle, blast, launcher, nuke, inventory, mission, pickups, o.canvas, o.detail);
+    game = new Game(scenario, world, renderer, rig, hud, input, player, people, ground, roads, buildings, foliage, pistol, rifle, blast, launcher, nuke, inventory, mission, pickups, o.canvas, o.detail, graphics);
 
     if (mission) hud.showMission(mission.snapshot());
+    player.health.keepFull(!!o.keepHealth && cheats);
 
-    if (o.cheats && SESSION_PROFILES[profile].cheats) {
-      for (const weapon of WEAPONS) inventory.collect(weapon);
+    if (legacyCheats || (o.cheats && cheats)) {
+      if (legacyCheats) for (const weapon of WEAPONS) inventory.collect(weapon);
+      else inventory.giveWeapons();
       game.selectWeapon('pistol');
-      pickups.settleWeapons();
+      pickups.settleWeapons(!legacyCheats);
     }
 
     game.peopleDetailDistance = o.peopleDetailDistance;
@@ -287,11 +323,29 @@ export class Game {
   }
 
   get acceptsInput(): boolean {
-    return this.mission?.running ?? true;
+    return this.player.health.alive && (this.mission?.running ?? true);
+  }
+
+  private get advancesSimulation(): boolean {
+    return this.player.health.phase === 'dying' || this.acceptsInput;
   }
 
   private simulate(dt: number): void {
     this.world.step(dt);
+    const health = this.player.health;
+    if (!health.alive) {
+      this.player.intent = idleIntent();
+      this.pistol.clearTrigger();
+      this.rifle.clearTrigger();
+      this.launcher.clearTrigger();
+      this.rig.mode = 'fps';
+      if (this.input.pointerLocked) document.exitPointerLock();
+      if (health.phase === 'dying') return;
+      this.world.clock.paused = true;
+      this.mission?.playerDied();
+      this.hud.showDeath(!!this.mission);
+      return;
+    }
     if (!this.mission || this.mission.running) return;
     this.world.clock.paused = true;
     this.player.intent = idleIntent();
@@ -316,11 +370,11 @@ export class Game {
       this.readKeyboardIntent();
       const clock = this.world.clock;
       const limit = this.stepMs > 0 ? STEP_BUDGET_MS / this.stepMs : Infinity;
-      const n = this.acceptsInput ? clock.advance(realDt, limit) : 0;
+      const n = this.advancesSimulation ? clock.advance(realDt, limit) : 0;
       this.aimAll();
       const start = realMs();
       let simDt = 0;
-      for (let i = 0; i < n && this.acceptsInput; i++) {
+      for (let i = 0; i < n && this.advancesSimulation; i++) {
         const dt = clock.tick();
         simDt += dt;
         this.simulate(dt);
@@ -349,7 +403,7 @@ export class Game {
   /** Run `n` simulation steps now, whatever the pause state (tests). */
   step(n = 1): void {
     this.aimAll();
-    for (let i = 0; i < n && this.acceptsInput; i++) this.simulate(this.world.clock.tick());
+    for (let i = 0; i < n && this.advancesSimulation; i++) this.simulate(this.world.clock.tick());
     this.render();
   }
 
@@ -361,12 +415,13 @@ export class Game {
   render(): void {
     const meter = this.meter;
     meter?.drawBegin();
+    this.hud.showHealth(this.player.health);
     this.player.mesh.visible = this.rig.mode !== 'fps';
     // Only what you see shakes: your aim stays where it was.
     const shake = addShakes(this.blast.shake(), this.nuke.shake());
     if (this.rig.mode === 'fps') {
       this.rig.followPlayer(this.player);
-      if (shake) {
+      if (shake && this.player.health.alive) {
         const { rotation } = this.rig.perspective;
         rotation.set(rotation.x + shake.pitch, rotation.y + shake.yaw, shake.roll, 'YXZ');
       }
@@ -410,7 +465,7 @@ export class Game {
     this.buildings.sync(camera.position, detail.buildingDetailDistance);
     meter?.drawMark('buildings');
     const firstPerson = this.rig.mode === 'fps';
-    const weapon = firstPerson ? this.weapon : null;
+    const weapon = firstPerson && this.player.health.alive ? this.weapon : null;
     if (weapon) this.viewModel.update(weapon, this.pistol, this.rifle, this.launcher, this.rig.perspective, this.renderer.sunDirection);
     meter?.drawMark('gun in hand');
     meter?.gpuBegin();
@@ -568,7 +623,7 @@ export class Game {
   }
 
   onKey(code: string): void {
-    if (!this.acceptsInput) return;
+    if (!this.acceptsInput && !(this.player.health.phase === 'dying' && (code === 'KeyP' || code === 'Period'))) return;
     const c = this.world.clock;
     switch (code) {
       case 'Escape':
@@ -632,6 +687,7 @@ export class Game {
   }
 
   setView(mode: ViewMode): void {
+    if (!this.acceptsInput) return;
     if (!this.acceptsInput || mode === this.rig.mode) return;
     if (mode === 'top') {
       if (this.input.pointerLocked) document.exitPointerLock();
@@ -693,10 +749,18 @@ export class Game {
     this.render();
   }
 
+  graphicsSnapshot() {
+    const gl = this.renderer.gl;
+    return { ...this.graphics, pixelRatio: gl.getPixelRatio(), shadows: gl.shadowMap.enabled,
+      effectiveShadowMapSize: this.renderer.shadowState().near.size,
+      antialias: gl.getContext().getContextAttributes()?.antialias ?? false };
+  }
+
   setDetail(level: DetailLevel): void {
     this.detail = level;
-    saveDetailLevel(level);
-    this.renderer.applyDetail(DETAIL[level]);
+    saveGraphics(level, {});
+    this.graphics = { ...DETAIL[level], antialias: this.graphics.antialias };
+    this.renderer.applyDetail(this.graphics);
     this.pistol.applyDetail(DETAIL[level]);
     this.rifle.applyDetail(DETAIL[level]);
     this.people.applyDetail(DETAIL[level]);
@@ -706,7 +770,7 @@ export class Game {
     this.world.get<CarsModule>('cars').applyDetail(DETAIL[level]);
     this.nuke.applyDetail(DETAIL[level]);
     this.sound.applyDetail(DETAIL[level]);
-    this.rig.setViewDistance(DETAIL[level].viewDistance);
+    this.rig.setViewDistance(this.graphics.viewDistance);
     this.resize();
   }
 

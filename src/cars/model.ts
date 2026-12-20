@@ -1,3 +1,4 @@
+import { PALETTE } from '../world/palette';
 /**
  * Car models: a design (settings.ts) made into low-poly triangles, as named parts so a wreck can
  * later lose its wheels, doors or roof. Pure: no physics, no scene.
@@ -398,7 +399,7 @@ function buildParts(d: CarDesign, s: CarSettings): CarPart[] {
     mount.translate(pivot, H + f.monitorHeight / 2, 0);
     parts.push({ name: 'water-monitor', painted: false, geometry: mount });
   }
-  if (d.police || d.fireEngine) {
+  if (d.police || d.ambulance || d.fireEngine) {
     const p = s.police;
     const stripe = d.fireEngine ? p.badge : p.stripe;
     const start = d.cowl[0] + p.badgeLength / 2;
@@ -406,7 +407,7 @@ function buildParts(d: CarDesign, s: CarSettings): CarPart[] {
     const top = d.belt - p.stripeHeight / 2;
     const width = halfWidth(d, top);
     parts.push({ name: 'service-livery', painted: false, geometry: mergeGeometries([
-      ...pair(start, end, top - p.stripeHeight, top, width - PROUD, width + PROUD, p.stripe),
+      ...pair(start, end, top - p.stripeHeight, top, width - PROUD, width + PROUD, d.ambulance ? PALETTE.ambulance.stripe : p.stripe),
       ...pair(start, start + p.badgeLength, top - p.badgeHeight, top, width, width + PROUD * 2, p.badge),
     ]) });
     const bar = (d.roofFront + d.roofRear) / 2;
@@ -461,9 +462,9 @@ export function buildCar(d: CarDesign, s: CarSettings): CarModel {
     return { parts, length: L, width: 2 * Math.max(d.width / 2, halfWidth(d, d.belt + 0.04) + s.mirror.reach),
       height: d.height + f.monitorHeight, wheels, wheel: wheelGeo, signals };
   }
-  const sideExtra = d.reinforced ? s.police.protectionReach : d.police ? PROUD * 2 : 0;
+  const sideExtra = d.reinforced ? s.police.protectionReach : d.police || d.ambulance ? PROUD * 2 : 0;
   return { parts, length: L, width: d.width + 2 * sideExtra,
-    height: d.height + (d.police ? s.police.barHeight : 0), wheels, wheel: wheelGeo, signals };
+    height: d.height + (d.police || d.ambulance ? s.police.barHeight : 0), wheels, wheel: wheelGeo, signals };
 }
 
 /**

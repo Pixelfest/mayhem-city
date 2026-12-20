@@ -16,9 +16,15 @@ walkway clear through the seating area.
   (position and facing) for the building that will stand there (`mc.town()`).
 - **Lots stay put under edits:** a block's id and lot cut come from its corner node ids and the
   seed. Keep node ids when moving nodes. Don't add anything that makes one block depend on another.
-- **Only type `normal`:** 6.5 m of asphalt, 2 m sidewalk on both sides, kerb 0.12 m. Dashed centre
+- **Base profile `normal`:** 6.5 m of asphalt, 2 m sidewalk on both sides, kerb 0.12 m. Dashed centre
   line, zebra crossings at junctions. No give-way marks, traffic lanes for cars or dead ends yet
   (validation refuses dead ends, unconnected streets and streets crossing without a node).
+- A stored edge can set `arterial: true`. Long arterial edges add a 1.8 m red cycle track and
+  0.65 m raised separator per direction. The wider kerbs set back sidewalks, lots and trees,
+  and zebras span both tracks. Short edges and near-straight corners with no room for
+  the change in kerb width use the shared carriageway.
+  `town.bicycleArterial: true` asks the generator to mark two connected interior streets
+  when it finds eligible edges.
 - **Generator** (`voronoi.ts`): redraws until at most 4 arms per junction, corners of at least 45°
   and streets of at least 18 m (`LIMITS`).
 - **Drawing** (`roadsModule.ts`): one merged mesh per surface, built per block (asphalt up to the

@@ -115,7 +115,8 @@ export class PublicSites {
     const top = rings[rings.length - 1];
     if (top.length > 1) face(top);
     if (id === 'clock') this.clock(mesh, bottom[0], bottom[1], centre.y);
-    if (id === 'station-sign') this.stationSign(mesh, bottom[0], bottom[1], centre.y, plan.top - plan.bottom);
+    if (id === 'station-sign' || id === 'hospital-sign')
+      this.stationSign(mesh, bottom[0], bottom[1], centre.y, plan.top - plan.bottom, id === 'hospital-sign');
     const hull = new Float32Array(rings.flat(1).flatMap((p) => p.toArray()));
     const desc = RAPIER.ColliderDesc.convexHull(hull);
     if (!desc) throw new Error(`Invalid convex fixture "${id}"`);
@@ -139,8 +140,8 @@ export class PublicSites {
     hand(0.55, -0.3);
   }
 
-  private stationSign(mesh: Mesher, left: THREE.Vector3, right: THREE.Vector3, y: number, height: number): void {
-    const letters = [
+  private stationSign(mesh: Mesher, left: THREE.Vector3, right: THREE.Vector3, y: number, height: number, hospital: boolean): void {
+    const letters = hospital ? [['101', '101', '111', '101', '101']] : [
       ['110', '101', '110', '100', '100'],
       ['111', '101', '101', '101', '111'],
       ['100', '100', '100', '100', '111'],

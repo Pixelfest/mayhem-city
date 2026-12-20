@@ -1,4 +1,5 @@
 import type { FireRegistry } from '../fire/registry';
+import type { BicyclesModule } from '../bicycles/bicyclesModule';
 import * as THREE from 'three';
 import type { BuildingsModule, Blown } from '../buildings/buildingsModule';
 import type { DetailSettings } from '../core/detail';
@@ -45,6 +46,7 @@ interface Wave {
   age: number;
   people: { person: Person; distance: number }[];
   panes: ReturnType<BuildingsModule['panesWithin']>;
+  bicycles: ReturnType<BicyclesModule['blastTargets']>;
 }
 
 interface Shake {
@@ -96,6 +98,7 @@ export class BlastModule implements GameModule {
     private readonly gore: GoreModule,
     private readonly guns: readonly GunModule[],
     private readonly fires?: FireRegistry,
+    private readonly bicycles?: BicyclesModule,
   ) {}
 
   /** Others that react to an explosion (cars stop). */
@@ -190,10 +193,16 @@ export class BlastModule implements GameModule {
 
   explode({ point, normal, collider }: Explosion): void {
     const s = this.settings;
-    this.explosions++;
+    const id = String(++this.explosions);
+    const origin = point.clone().addScaledVector(normal, s.sight);
+    const centre = this.player.rigidBody.translation();
+    const target = new THREE.Vector3(centre.x, centre.y, centre.z);
+    const distance = target.distanceTo(point);
+    if (this.player.health.enabled && distance < this.player.health.settings.blastRange && !this.buildings.blocks(this.world, origin, target)) {
+      this.player.health.hit('blast', id, distance);
+    }
     this.world.sound.emit('explosion', point.x, point.y, point.z);
     for (const listen of this.onExplode) listen(point);
-    const origin = point.clone().addScaledVector(normal, s.sight);
     this.damageSurroundings(point, normal, collider);
 
     const reach = Math.max(...Object.values(s.people.radii));
@@ -204,7 +213,10 @@ export class BlastModule implements GameModule {
       .sort((a, b) => a.distance - b.distance);
     const panes = this.buildings.panesWithin(point, s.glass.radius).sort((a, b) => a.distance - b.distance);
     const from = this.player.position.clone();
-    this.waves.push({ origin, from, age: 0, people, panes });
+    const bicycles = this.bicycles?.blastTargets(point, s.people.radii.gib,
+      target => this.buildings.blocks(this.world, origin, target),
+      rider => people.find(entry => entry.person === rider)?.distance) ?? [];
+    this.waves.push({ origin, from, age: 0, people, panes, bicycles });
     // Rubble of an earlier blast may still be in the air: its bystanders stay.
     const earlier = this.rubble.flying.size ? this.bystanders.people : [];
     const near = people.map((x) => x.person).filter((p) => canBeWounded(p.kind));
@@ -334,7 +346,7 @@ export class BlastModule implements GameModule {
 
   /**
    * Building parts landed this step: dust where they hit hard, and who is under them is crushed
-   * (children only run; the player is never hurt). Looked at once per step, for all of them.
+   * (children only run). Looked at once per step, for all of them.
    */
   private landings: { at: THREE.Vector3; size: number; speed: number }[] = [];
 
@@ -575,12 +587,13 @@ export class BlastModule implements GameModule {
         const { person, distance } = wave.people.shift()!;
         this.reach(wave, person, distance);
       }
+      while (wave.bicycles.length && wave.bicycles[0].distance <= radius) wave.bicycles.shift()!.reach();
       while (wave.panes.length && wave.panes[0].distance <= radius) {
         const { pane } = wave.panes.shift()!;
         if (!pane.broken) this.buildings.breakPane(pane, pane.centre, wave.origin.clone().sub(pane.centre).negate(), { density: s.glass.density });
       }
     }
-    this.waves = this.waves.filter((w) => w.people.length || w.panes.length);
+    this.waves = this.waves.filter((w) => w.people.length || w.panes.length || w.bicycles.length);
 
     this.hurtWithRubble();
     this.crush();

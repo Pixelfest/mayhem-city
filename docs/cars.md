@@ -7,6 +7,10 @@ from civilian traffic. A responding car drives its garage apron with collider ch
 its directed itinerary with the common traffic rules. It reverses into its bay after the return
 route without replacing the vehicle.
 
+The two `van-ambulance` vehicles use the high-roof van with split rear doors, teal
+markings, a lightbar and siren. The first hospital supplies both vans. The optional
+second hospital keeps its stalls clear for diversions. See [Ambulance pickup](game.md#ambulance-pickup).
+
 The fire engine uses the truck class, with a separate cab, equipment body, roller
 shutters, roof ladder and swivelling monitor. Its dimensions include the mirrors and
 roof equipment for departure clearance. It uses standard vehicle damage, red warning
@@ -154,3 +158,35 @@ later. Damage: see [Damage](#damage) below.
   `town-traffic` (40 lots of traffic), `junction` (four cars at a crossroads at once), `zebra`
   (a car stops for you on a zebra crossing), `car-damage` (a car to shoot, people in its lane, two
   parked cars to blow up).
+## Bicycles in traffic
+
+Cyclists use ordinary right-hand lanes on local streets and their own directional lanes
+along arterials. They use their own width, length and speed cap in the shared traffic index.
+At junctions, the routes include bicycle-only connections. Turning motorists and cyclists
+reserve conflicting paths and yield to pedestrians at zebra crossings. At a track end the
+cyclist waits for room in the shared lane and gives way to moving traffic approaching that exit.
+
+On a shared straight, cars and service vehicles follow a cyclist until there is room to pass.
+The driver checks the full vehicle width, a configurable side gap, crossings, traffic in both
+directions and room to return. One driver at a time reserves the street for a bicycle overtake.
+It moves left gradually before accelerating past the cyclist. When a new obstruction appears,
+the driver brakes and returns once its own lane is clear.
+
+A city's optional `bicycles` array refers to existing adults in `people` by `riderId`.
+The rider starts on the lane nearest their spawn and keeps the same person ID and hit zones.
+`mc.snapshot().bicycles` reports the rider ID, segment, upcoming route, position, speed and state,
+plus `onTrack` and `merging`.
+During an overtake, `mc.snapshot().cars.cars` reports the bicycle ID and phase in `overtaking`.
+
+The frame has its own hit surfaces and health. After the usual injury or frame damage,
+an eligible hit makes the rider fall or flee with equal probability, using a seed derived
+from the rider and hit number. Death, limb loss, a disabled frame and a forced knockdown
+take precedence. An escaping cyclist temporarily rides at up to 25 km/h and still yields
+to other traffic. Every later hit is evaluated again.
+
+A fallen bicycle leaves traffic reservations and remains on the road as a separate collider
+and target while medics collect the injured rider. The rider keeps the same ID and injury status.
+A close explosion destroys the frame at the centre of the blast. A nuclear wave disables the frame
+and removes it in the vaporisation zone. Both paths clear the destroyed frame's traffic obstacle
+and collider. The bicycle snapshot includes `health`, `hits` (hits
+evaluated while mounted) and `frameHits` (projectile impacts on the frame).

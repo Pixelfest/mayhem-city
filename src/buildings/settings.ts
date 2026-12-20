@@ -105,6 +105,13 @@ export const BUILDING_SETTINGS = {
     },
     /** Police frontage, forecourt and preferred office width (m). */
     policeStation: { centralShare: 1, frontage: 24, front: 12, edge: 1.5, width: [18, 22] as [number, number] },
+    /** Hospital frontage, forecourt and main wing width (m). */
+    hospital: { centralShare: 1, frontage: 24, front: 12, edge: 1.5, width: [20, 23] as [number, number] },
+    /** Covered bays with a stretcher aisle and receiving doors (m). */
+    emergency: { firstBay: 3.7, bayWidth: 4.1, depth: 8.5, height: 3.5, post: 0.3,
+      lintel: 0.52, shutter: 0.25, stallDepth: 7, stallInset: 0.9, marking: 0.12,
+      streetClearance: 4.2, signWidth: 3.1, signHeight: 0.72, signDepth: 0.22, signBottom: 3.1,
+      aisle: 1.95, doorWidth: 1.5, doorHeight: 2.4 },
     /** Fire station frontage, forecourt and office width (m). */
     fireStation: { centralShare: 1, frontage: 27, front: 17, edge: 1.5, width: [18, 22] as [number, number] },
     /** Taller single bay with room for the truck and its approach (m). */
@@ -249,7 +256,7 @@ export const BUILDING_SETTINGS = {
       shops: 0, rest: { garden: 0, park: 0.3, parking: 0.4, paving: 0.3 },
       styles: {
         'office-glass': 0.12, 'office-ribbon': 0.12, 'office-grid': 0.1, 'office-fins': 0.08, 'office-brick': 0.12,
-        'office-tower': 0.06, 'office-piers': 0.08, 'office-pavilion': 0.04, 'office-checker': 0.1, 'office-frame': 0.1, 'town-hall': 0, 'library': 0, church: 0, mosque: 0, 'fuel-station': 0, windmill: 0, 'furniture-store': 0, 'fast-food': 0, 'police-station': 0, 'fire-station': 0,
+        'office-tower': 0.06, 'office-piers': 0.08, 'office-pavilion': 0.04, 'office-checker': 0.1, 'office-frame': 0.1, 'town-hall': 0, 'library': 0, church: 0, mosque: 0, 'fuel-station': 0, windmill: 0, 'furniture-store': 0, 'fast-food': 0, hospital: 0, 'police-station': 0, 'fire-station': 0,
       },
     } as TypeSettings,
     apartments: {

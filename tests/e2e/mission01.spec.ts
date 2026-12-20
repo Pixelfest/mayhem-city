@@ -75,7 +75,7 @@ test('one wounded bystander ends the mission', async ({ page }) => {
   expect(state.people.find(({ id }) => id === 'bystander-left')).toMatchObject({ condition: 'panic', torsoHits: 1 });
   expect(state.mission).toMatchObject({ status: 'failed', reason: 'bystander-hurt' });
   await expect(page.getByText('A bystander was hurt.')).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Main menu' })).toHaveAttribute('href', './scenarios.html');
+  await expect(page.getByRole('status').getByRole('link', { name: 'Main menu' })).toHaveAttribute('href', './');
 });
 
 test('mouse aiming and firing can complete the mission', async ({ page }) => {

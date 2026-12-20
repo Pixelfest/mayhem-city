@@ -94,7 +94,7 @@ export const CAR_STYLES = [
   'sedan-notchback', 'sedan-fastback', 'sedan-long', 'sedan-compact', 'sedan-upright',
   'mpv-compact', 'mpv-tallbox', 'mpv-long', 'mpv-slopednose', 'mpv-seven',
   'pickup-single', 'pickup-double', 'pickup-extended', 'pickup-wedge',
-  'van-low', 'van-high', 'van-minibus', 'sedan-police', 'van-police', 'truck-fire',
+  'van-low', 'van-high', 'van-minibus', 'sedan-police', 'van-police', 'truck-fire', 'van-ambulance',
 ] as const;
 export type CarStyle = (typeof CAR_STYLES)[number];
 export const CAR_CLASSES = ['sedan', 'mpv', 'pickup', 'van', 'truck'] as const;
@@ -172,12 +172,19 @@ export interface CityData {
   policeStation?: boolean;
   /** Reserve a fire station and its service bay. */
   fireStation?: boolean;
+  /** Reserve a hospital and covered emergency bays. */
+  hospital?: boolean;
+  /** Reserve a second receiving hospital with free emergency bays. */
+  secondHospital?: boolean;
   plants?: PlantSpec[];
   /** Fixed positions override generated locations for these weapons. */
   pickups?: WeaponPickupSpec[];
+  food?: { kind: 'burger' | 'sausage' | 'pie'; x: number; z: number }[];
   /** Pistol location to use when the town has no square. */
   pickupStart?: PickupPosition;
   cars?: CarSpec[];
+  /** Named adults from `people` who start on a bicycle at their spawn. */
+  bicycles?: { riderId: string }[];
   /**
    * Changes to module settings: `{ buildings: {...}, foliage: {...}, zones: {...} }`, each a partial
    * copy of that module's settings object. Each module checks its own part when it starts.
@@ -215,6 +222,9 @@ export function validateCity(data: unknown): string[] {
     && isObj(ground) && isNum(ground.size) && Math.max(Math.abs(p.x), Math.abs(p.z)) < ground.size / 2;
   if (data.pickupStart !== undefined && (!isObj(data.pickupStart) || !onField(data.pickupStart)))
     errors.push('pickupStart: expected { x, z } inside the field');
+  if (data.food !== undefined && (!Array.isArray(data.food) || data.food.some(p =>
+    !isObj(p) || !onField(p) || !['burger', 'sausage', 'pie'].includes(String(p.kind)))))
+    errors.push('food: expected snacks with a valid kind and coordinates inside the field');
   if (data.pickups !== undefined) {
     if (!Array.isArray(data.pickups)) errors.push('pickups: expected an array');
     else {
@@ -267,6 +277,14 @@ export function validateCity(data: unknown): string[] {
     errors.push('policeStation: expected true or false');
   if (data.policeStation === true && data.publicSites !== true)
     errors.push('policeStation: requires publicSites');
+  if (data.secondHospital !== undefined && typeof data.secondHospital !== 'boolean')
+    errors.push('secondHospital: expected true or false');
+  if (data.secondHospital === true && data.hospital !== true)
+    errors.push('secondHospital: requires hospital');
+  if (data.hospital !== undefined && typeof data.hospital !== 'boolean')
+    errors.push('hospital: expected true or false');
+  if (data.hospital === true && data.publicSites !== true)
+    errors.push('hospital: requires publicSites');
   if (data.fireStation !== undefined && typeof data.fireStation !== 'boolean')
     errors.push('fireStation: expected true or false');
   if (data.fireStation === true && data.publicSites !== true)
@@ -312,6 +330,26 @@ export function validateCity(data: unknown): string[] {
       else if (p.hair !== undefined && (BODY_KINDS as readonly unknown[]).includes(p.kind ?? 'male') && !HAIR_FOR[(p.kind ?? 'male') as BodyKind].includes(p.hair as HairStyle))
         errors.push(`people[${i}].hair: "${p.hair}" is not a hair for ${p.kind ?? 'male'} people`);
     });
+  }
+  if (data.bicycles !== undefined) {
+    if (!Array.isArray(data.bicycles)) errors.push('bicycles: expected an array');
+    else {
+      const riders = new Set<string>();
+      const people = Array.isArray(data.people) ? data.people : [];
+      if (data.bicycles.length && !data.roads && !data.town) errors.push('bicycles: requires roads');
+      data.bicycles.forEach((b, i) => {
+        const path = `bicycles[${i}].riderId`;
+        const id = isObj(b) ? b.riderId : undefined;
+        if (typeof id !== 'string' || !id) {
+          errors.push(`${path}: expected a person id`);
+          return;
+        }
+        const rider = people.find(p => isObj(p) && p.id === id);
+        if (!rider || !['male', 'female', 'neutral'].includes(rider.kind ?? 'male')) errors.push(`${path}: expected an adult from people`);
+        if (riders.has(id)) errors.push(`${path}: rider already assigned`);
+        riders.add(id);
+      });
+    }
   }
   return errors;
 }

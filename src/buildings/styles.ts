@@ -214,6 +214,14 @@ export const STYLES: Record<string, StyleSettings> = {
     walls: [P.plaster.cream, P.brick.yellow], trims: [P.concrete.dark, P.metal.dark],
     roofColors: [P.roof.flat], accents: [P.accent.red, P.accent.ochre], cornice: 0, quoins: 0, balconies: 0,
   },
+  hospital: {
+    ...SMALL, label: 'Hospital', facade: 'punched', centreDoor: true,
+    storeys: [3, 4], groundFloorHeight: 3.8, floorHeight: 3.2, depth: [6, 8], minWidth: 16, maxWidth: 22,
+    shapes: { rect: 0, L: 0, U: 1, court: 0 }, followLot: 0,
+    roofs: { flat: 1, gable: 0, hip: 0, halfhip: 0 }, overhang: [0, 0],
+    walls: [P.plaster.white, P.concrete.light], trims: [P.metal.dark, P.stone.blue],
+    roofColors: [P.roof.flat], accents: [P.ambulance.stripe], cornice: 0, quoins: 0, balconies: 0,
+  },
   'police-station': {
     ...SMALL, label: 'Police Station', facade: 'punched', centreDoor: true,
     storeys: [2, 2], groundFloorHeight: 3.8, floorHeight: 3.2, depth: [8, 12], minWidth: 16, maxWidth: 22,

@@ -36,6 +36,12 @@ export interface Segment {
   from: number;
   turn: Turn;
   junction: boolean;
+  /** Track or connection reserved for bicycles. */
+  bicycleOnly?: boolean;
+  /** This protected connection ends on a shared lane. */
+  bicycleMerge?: boolean;
+  /** Parallel track to use instead of this motor lane. */
+  bicycleLane?: number;
 }
 
 /** A zebra or a mid-block crossing: a rectangle over the road. */
@@ -55,6 +61,7 @@ export interface Junction {
   links: number[];
   /** Link ids that may not be driven at the same time, as "a b" with a < b. */
   conflicts: Set<string>;
+  hasCycleTracks?: boolean;
 }
 
 export interface LaneGraph {
@@ -136,8 +143,17 @@ function curve(p: Point, dp: Point, q: Point, dq: Point, n: number): Point[] {
   return out;
 }
 
-const polylinesCross = (a: Point[], b: Point[]) => {
+const polylinesCross = (a: Point[], b: Point[], clearance = 0) => {
+  const near = (p: Point, from: Point, to: Point) => {
+    const along = sub(to, from);
+    const fraction = Math.max(0, Math.min(1, dot(sub(p, from), along) / (dot(along, along) || 1)));
+    return dist(p, add(from, along, fraction)) < clearance;
+  };
   for (let i = 1; i < a.length; i++) for (let j = 1; j < b.length; j++) if (segmentsCross(a[i - 1], a[i], b[j - 1], b[j])) return true;
+  if (clearance) {
+    for (let i = 1; i < a.length; i++) if (b.some(p => near(p, a[i - 1], a[i]))) return true;
+    for (let j = 1; j < b.length; j++) if (a.some(p => near(p, b[j - 1], b[j]))) return true;
+  }
   return false;
 };
 
@@ -161,7 +177,7 @@ function overlap(seg: Segment, c: Crossing): [number, number] | null {
  * The lanes, links, crossings and junctions of a road graph. `jaywalks` are the mid-block crossings
  * walkers use (from their network), as the middle of each and its direction across the road.
  */
-export function buildLanes(graph: RoadGraph, s: CarSettings, jaywalks: { centre: Point; across: Point }[] = []): LaneGraph {
+export function buildLanes(graph: RoadGraph, s: CarSettings, jaywalks: { centre: Point; across: Point; halfAcross?: number }[] = []): LaneGraph {
   const t = s.traffic;
   const at = new Map(graph.nodes.map((n) => [n.id, [n.x, n.z] as Point]));
   const next = neighbours(graph);
@@ -196,23 +212,33 @@ export function buildLanes(graph: RoadGraph, s: CarSettings, jaywalks: { centre:
       trimA *= k;
       trimB *= k;
     }
-    const make = (p: Point, q: Point, to: string): number => {
+    const make = (p: Point, q: Point, to: string, bicycleOnly = false): number => {
       const id = segments.length;
-      segments.push({ ...blank, next: [], crossings: [], id, kind: 'lane', ...polyline([p, q]), limit: t.maxSpeed, street: i, to });
-      lanes.push(id);
+      segments.push({ ...blank, next: [], crossings: [], id, kind: 'lane', ...polyline([p, q]), limit: t.maxSpeed, street: i, to, bicycleOnly });
+      if (!bicycleOnly) lanes.push(id);
       return id;
     };
     const ab = make(add(add(a, u, trimA), r, t.laneOffset), add(add(b, u, -trimB), r, t.laneOffset), e.b);
     const ba = make(add(add(b, u, -trimB), r, -t.laneOffset), add(add(a, u, trimA), r, -t.laneOffset), e.a);
     segments[ab].reverse = ba;
     segments[ba].reverse = ab;
+    if (end.track !== undefined) {
+      const start = add(a, u, Math.max(trimA, end.from));
+      const finish = add(b, u, -Math.max(trimB, length - end.to));
+      const forward = make(add(start, r, end.track), add(finish, r, end.track), e.b, true);
+      const back = make(add(finish, r, -end.track), add(start, r, -end.track), e.a, true);
+      segments[ab].bicycleLane = forward;
+      segments[ba].bicycleLane = back;
+      segments[forward].reverse = back;
+      segments[back].reverse = forward;
+    }
   });
 
   // Links: from every lane into a node to every lane out of it, except straight back.
   const into = new Map<string, number[]>();
   const outOf = new Map<string, number[]>();
-  for (const id of lanes) {
-    const seg = segments[id];
+  for (const seg of segments) {
+    const id = seg.id;
     const e = graph.edges[seg.street];
     const from = seg.to === e.b ? e.a : e.b;
     (into.get(seg.to) ?? into.set(seg.to, []).get(seg.to)!).push(id);
@@ -220,26 +246,28 @@ export function buildLanes(graph: RoadGraph, s: CarSettings, jaywalks: { centre:
   }
   const junctions = new Map<string, Junction>();
   for (const [node, ins] of into) {
-    const junction = next.get(node)!.length >= 3;
+    const junction = next.get(node)!.length >= 3 || ins.some(id => segments[id].bicycleOnly);
     const links: number[] = [];
     for (const inId of ins) {
       const inSeg = segments[inId];
       for (const outId of outOf.get(node) ?? []) {
-        if (outId === inSeg.reverse) continue;
         const outSeg = segments[outId];
+        if (outSeg.street === inSeg.street || (inSeg.bicycleOnly && outSeg.bicycleLane !== undefined)) continue;
+        const bicycleOnly = inSeg.bicycleOnly || outSeg.bicycleOnly;
         const p = inSeg.pts[inSeg.pts.length - 1];
         const q = outSeg.pts[0];
         const dp = endDir(inSeg);
         const dq = startDir(outSeg);
         const angle = Math.atan2(cross(dp, dq), dot(dp, dq));
         const turn: Turn = Math.abs(angle) < (t.turnAngle * Math.PI) / 180 ? 'straight' : angle > 0 ? 'right' : 'left';
-        const pts = curve(p, dp, q, dq, Math.abs(angle) < 0.1 ? 2 : 10);
+        const pts = curve(p, dp, q, dq, Math.abs(angle) < 0.1 && !bicycleOnly ? 2 : 10);
         const line = polyline(pts);
         // Fastest through the curve: sideways acceleration at most `turnGrip`.
         const radius = Math.abs(angle) < 0.05 ? Infinity : line.length / Math.abs(angle);
         const limit = Math.max(t.minTurnSpeed, Math.min(junction && turn === 'straight' ? t.junctionSpeed : t.maxSpeed, Math.sqrt(t.turnGrip * radius)));
         const id = segments.length;
-        segments.push({ ...blank, next: [outId], crossings: [], id, kind: 'link', ...line, limit, node, from: inId, turn, junction });
+        segments.push({ ...blank, next: [outId], crossings: [], id, kind: 'link', ...line, limit, node, from: inId, turn, junction,
+          bicycleOnly, bicycleMerge: !!inSeg.bicycleOnly && !outSeg.bicycleOnly });
         inSeg.next.push(id);
         links.push(id);
       }
@@ -250,10 +278,11 @@ export function buildLanes(graph: RoadGraph, s: CarSettings, jaywalks: { centre:
       for (let j = i + 1; j < links.length; j++) {
         const a = segments[links[i]];
         const b = segments[links[j]];
-        if (a.from === b.from) continue;
-        if (a.next[0] === b.next[0] || polylinesCross(a.pts, b.pts)) conflicts.add(`${Math.min(a.id, b.id)} ${Math.max(a.id, b.id)}`);
+        const mixed = a.bicycleOnly || b.bicycleOnly;
+        if (a.from === b.from && !mixed) continue;
+        if (a.next[0] === b.next[0] || polylinesCross(a.pts, b.pts, mixed ? t.laneOffset : 0)) conflicts.add(`${Math.min(a.id, b.id)} ${Math.max(a.id, b.id)}`);
       }
-    junctions.set(node, { node, at: at.get(node)!, links, conflicts });
+    junctions.set(node, { node, at: at.get(node)!, links, conflicts, hasCycleTracks: links.some(id => segments[id].bicycleOnly) });
   }
 
   // Crossings: the zebras at junctions, and the mid-block ones walkers use.
@@ -261,11 +290,11 @@ export function buildLanes(graph: RoadGraph, s: CarSettings, jaywalks: { centre:
   for (const street of ends)
     for (const z of street.zebras) {
       const u = unit(sub(street.b, street.a));
-      crossings.push({ id: crossings.length, kind: 'zebra', centre: add(street.a, u, z.at + z.length / 2), along: u, halfAlong: z.length / 2, halfAcross: KERB_OFFSET });
+      crossings.push({ id: crossings.length, kind: 'zebra', centre: add(street.a, u, z.at + z.length / 2), along: u, halfAlong: z.length / 2, halfAcross: street.kerb });
     }
   for (const j of jaywalks) {
     if (crossings.some((c) => dist(c.centre, j.centre) < 2)) continue;
-    crossings.push({ id: crossings.length, kind: 'jaywalk', centre: j.centre, along: [j.across[1], -j.across[0]], halfAlong: 0.75, halfAcross: KERB_OFFSET });
+    crossings.push({ id: crossings.length, kind: 'jaywalk', centre: j.centre, along: [j.across[1], -j.across[0]], halfAlong: 0.75, halfAcross: j.halfAcross ?? KERB_OFFSET });
   }
   for (const seg of segments)
     for (const c of crossings) {
@@ -278,7 +307,7 @@ export function buildLanes(graph: RoadGraph, s: CarSettings, jaywalks: { centre:
 }
 
 /** The lane nearest to a point whose direction is within 60° of `heading`, and how far along it. */
-export function nearestLane(g: LaneGraph, x: number, z: number, heading: Point): { lane: number; s: number } | null {
+export function nearestLane(g: LaneGraph, x: number, z: number, heading: Point, bicycle = false): { lane: number; s: number } | null {
   let best: { lane: number; s: number } | null = null;
   let near = Infinity;
   for (const id of g.lanes) {
@@ -294,7 +323,10 @@ export function nearestLane(g: LaneGraph, x: number, z: number, heading: Point):
       best = { lane: id, s };
     }
   }
-  return best;
+  const track = best && bicycle ? g.segments[best.lane].bicycleLane : undefined;
+  if (track === undefined) return best;
+  const seg = g.segments[track];
+  return { lane: track, s: Math.max(0, Math.min(seg.length, dot(sub([x, z], seg.pts[0]), startDir(seg)))) };
 }
 
 export interface LanePosition {
@@ -316,14 +348,14 @@ export function findLaneRoute(
 ): LaneRoute | null {
   const start = graph.segments[from.lane];
   const end = graph.segments[to.lane];
-  if (!start || !end || !allows(start) || !allows(end) ||
+  if (!start || !end || start.bicycleOnly || end.bicycleOnly || !allows(start) || !allows(end) ||
       !(from.s >= 0 && from.s <= start.length && to.s >= 0 && to.s <= end.length)) return null;
   if (start.id === end.id && from.s <= to.s) return { segments: [start.id], seconds: (to.s - from.s) / start.limit };
   const costs = new Map<number, number>();
   const parents = new Map<number, number>();
   const pending = new Set<number>();
   const enqueue = (id: number, cost: number, parent?: number) => {
-    if (!allows(graph.segments[id]) || cost >= (costs.get(id) ?? Infinity)) return;
+    if (graph.segments[id].bicycleOnly || !allows(graph.segments[id]) || cost >= (costs.get(id) ?? Infinity)) return;
     costs.set(id, cost);
     if (parent !== undefined) parents.set(id, parent);
     pending.add(id);

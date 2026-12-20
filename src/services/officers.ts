@@ -76,6 +76,7 @@ export class Officers {
 
   private respond(person: Person, state: OfficerState, target: Point, dt: number): boolean {
     const { world, player, settings } = this;
+    if (!player.health.alive) return false;
     const foot = person.mesh.position;
     const from = foot.clone().add(new THREE.Vector3(0, person.look.height * 0.72, 0));
     const box = player.rigidBody.translation();
@@ -90,6 +91,7 @@ export class Officers {
       if (state.aim >= settings.aimTime && state.magazine.fire()) {
         this.shots++;
         this.hits++;
+        player.health.hit('police', person.id + ':' + this.shots, 1);
         world.sound.emit(this.automatic ? 'rifle' : 'pistol', from.x, from.y, from.z);
         world.reportCombat({ kind: 'shot' }, from, person.id, person.id);
         world.reportCombat({ kind: 'player-hit' }, box, person.id, person.id);

@@ -187,7 +187,7 @@ export class Casualties {
   /** The height of the ground (or kerb, or roof) under a point. */
   groundAt(x: number, y: number, z: number): number {
     const ray = new RAPIER.Ray({ x, y: y + 0.6, z }, { x: 0, y: -1, z: 0 });
-    const hit = this.world.physics.castRay(ray, 30, true, undefined, undefined, undefined, undefined, (c) => !this.isBody(c.parent()?.handle ?? -1));
+    const hit = this.world.physics.castRay(ray, 30, true, undefined, undefined, undefined, undefined, (c) => !c.isSensor() && !this.isBody(c.parent()?.handle ?? -1));
     return hit ? y + 0.6 - hit.timeOfImpact : 0;
   }
 
@@ -347,13 +347,27 @@ export class Casualties {
    * a while; the hurt and the fallen go on as they were.
    */
   panic(person: Person, from: THREE.Vector3, heading: number, force: BlastForce): void {
-    if (person.gone || person.id === this.stayAtInjurySite) return;
+    if (person.gone || person.cycling || person.id === this.stayAtInjurySite) return;
     const c = this.of(person, from);
     this.stopping = force.stopping;
     if (c.health.dead || c.action === 'fall' || c.action === 'crawl') return;
     c.heading = heading;
     if (condition(c.health) === 'fine') c.calm = this.rng.range(...force.calm);
     this.begin(c, 'flee');
+  }
+
+  /** Resume ordinary casualty posing at ground level, preserving any injury action. */
+  dismount(person: Person, calmTime: number): void {
+    applyPose(person.mesh, 'standing');
+    const casualty = this.all.get(person);
+    if (casualty) casualty.from = capture(person.mesh);
+    else {
+      const { position, rotation } = person.mesh;
+      const mobile = this.of(person, position);
+      mobile.heading = rotation.y;
+      mobile.calm = calmTime;
+      this.begin(mobile, 'flee');
+    }
   }
 
   /** Done running: an ordinary standing person again. */
@@ -500,7 +514,7 @@ export class Casualties {
   /** Before physics: decide and move. */
   update(dt: number): void {
     for (const c of this.all.values()) {
-      if (c.action === 'dead' || c.action === 'gone') continue;
+      if (c.person.inCare || c.person.cycling || c.action === 'dead' || c.action === 'gone') continue;
       c.time += dt;
       if (c.action === 'flee' && c.calm !== null && c.time >= c.calm && condition(c.health) === 'fine') this.begin(c, 'calm');
       else if (c.action === 'calm' && c.time >= this.stopping) {
@@ -510,7 +524,7 @@ export class Casualties {
       if (c.action === 'flinch' && c.time >= FLINCH_TIME) this.begin(c, 'flee');
       else if (c.action === 'fall' && c.time >= FALL_TIME) this.begin(c, 'crawl');
       else if (c.action === 'die' && c.time >= deathTime(c.dying!)) this.finishDying(c);
-      if (c.person.id === this.stayAtInjurySite) continue;
+      if (c.person.awaitingAid || c.person.id === this.stayAtInjurySite) continue;
       if (c.action === 'flee') this.run(c, dt);
       else if (c.action === 'crawl') this.crawl(c, dt);
     }
@@ -580,7 +594,11 @@ export class Casualties {
     for (const c of this.all.values()) {
       const { person, action, time } = c;
       const { mesh, look, body } = person;
-      if (action === 'gone') continue;
+      if (person.inCare || action === 'gone') continue;
+      if (person.cycling) {
+        this.bleed(c, dt);
+        continue;
+      }
       if (body.isEnabled()) {
         const t = body.translation();
         mesh.position.set(t.x, t.y - look.height / 2 - 0.02, t.z);

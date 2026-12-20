@@ -4,7 +4,7 @@
  */
 import { area, contains, dist, lerp, offsetPolygon, type Point } from '../core/geometry2d';
 import { hash32, type Rng } from '../core/rng';
-import { KERB_OFFSET, type Town } from '../world/roads/derive';
+import type { Town } from '../world/roads/derive';
 import { zoneAt, type ZoneSettings } from '../world/zones';
 import type { FoliageSettings } from './settings';
 import type { Species } from './species';
@@ -65,7 +65,7 @@ export function streetTrees(town: Town, s: FoliageSettings, zones: ZoneSettings,
   for (const block of town.blocks) {
     if (block.use === 'square') continue;
     // Along the line half a metre in from the kerb; corners of the block are junctions or bends.
-    const line = offsetPolygon(block.outline, KERB_OFFSET + st.fromKerb);
+    const line = offsetPolygon(block.kerb, st.fromKerb);
     line.forEach((a, i) => {
       const b = line[(i + 1) % line.length];
       const length = dist(a, b);

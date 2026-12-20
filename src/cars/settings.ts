@@ -56,6 +56,7 @@ export interface CarDesign {
   roofRails?: boolean;
   /** Service livery and optional protected door panels. */
   police?: boolean;
+  ambulance?: boolean;
   fireEngine?: boolean;
   reinforced?: boolean;
   /** Black plastic along the sills, between the wheels. */
@@ -240,6 +241,7 @@ export const CAR_SETTINGS = {
       tailHeight: 1.35, belt: 1.35, glassTo: 2.2, pillars: [], tumblehome: 0.06,
       rearLights: { low: 0.67, high: 1.05, width: 0.23 }, paintedBumpers: false, arches: 'square',
     },
+    'van-ambulance': { ...VANS['van-high'], label: 'Ambulance', ambulance: true },
     'van-police': { ...VANS['van-high'], label: 'Police response van', police: true, reinforced: true },
   } as Record<CarStyle, CarDesign>,
   fireEngine: {
@@ -287,7 +289,7 @@ export const CAR_SETTINGS = {
     'mpv-compact': 0.07, 'mpv-tallbox': 0.07, 'mpv-long': 0.07, 'mpv-slopednose': 0.07, 'mpv-seven': 0.07,
     'van-low': 0.0467, 'van-high': 0.0467, 'van-minibus': 0.0466,
     'pickup-single': 0.0183, 'pickup-double': 0.0184, 'pickup-extended': 0.0183, 'pickup-wedge': 0.005,
-    'sedan-police': 0, 'van-police': 0, 'truck-fire': 0,
+    'sedan-police': 0, 'van-police': 0, 'van-ambulance': 0, 'truck-fire': 0,
   } as Record<CarStyle, number>,
   /** Paint colours by name (the city file names one), and how often each is picked (shares). */
   paints: { ...PALETTE.car.paint } as Record<CarPaint, number>,
@@ -446,6 +448,19 @@ export const CAR_SETTINGS = {
     passSpeed: 2.5,
     /** How far ahead the other lane must be free of oncoming cars before passing. */
     passClear: 35,
+    bicyclePass: {
+      /** Required side clearance to a cyclist and the edge of the carriageway (m). */
+      sideRoom: 1,
+      edgeRoom: 0.25,
+      /** Lateral speed for moving out and back (m/s). */
+      lateralSpeed: 1.6,
+      /** Speed and extra time allowed to get back into the original lane. */
+      speed: 10,
+      returnTime: 0.6,
+      /** Clearance from junctions and crossings, and range for detecting a bicycle ahead (m). */
+      junctionRoom: 8,
+      followRange: 24,
+    },
     /** A walker who asked to cross keeps the crossing for this long (s). */
     claim: 2.5,
     /** People within this much of the road (m) beyond the kerb count as on a zebra. */

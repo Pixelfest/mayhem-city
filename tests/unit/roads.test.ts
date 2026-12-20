@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { validateRoads, type RoadGraph } from '../../src/core/roads';
 import { Rng } from '../../src/core/rng';
-import { deriveTown, junctionStats } from '../../src/world/roads/derive';
+import { deriveTown, junctionStats, streetEnds, streetProfile } from '../../src/world/roads/derive';
 import { LIMITS, generateTown } from '../../src/world/roads/voronoi';
 
 const generate = (seed: number) => generateTown(new Rng(seed), { layout: 'voronoi', lots: 100 }, seed);
@@ -14,6 +14,19 @@ const two = (): RoadGraph => ({
 });
 
 describe('road graph', () => {
+  it('sets back both lot frontages only along the marked wide street', () => {
+    const graph = two();
+    graph.edges[6].arterial = true;
+    const town = deriveTown(graph, 1);
+    const wide = streetEnds(graph)[6];
+    const corners = town.blocks.flatMap(block => block.kerb);
+    expect(corners.filter(p => Math.abs(p[0] - (80 - wide.kerb)) < 1e-6)).toHaveLength(2);
+    expect(corners.filter(p => Math.abs(p[0] - (80 + wide.kerb)) < 1e-6)).toHaveLength(2);
+    expect(streetEnds(graph)[0].kerb).toBe(streetProfile(false, 80).kerb);
+    expect(streetProfile(true, 18)).toEqual(streetProfile(false, 18));
+    expect(wide.zebras).toHaveLength(2);
+  });
+
   it('accepts a good one and gives a block per face', () => {
     expect(validateRoads(two())).toEqual([]);
     const town = deriveTown(two(), 1);

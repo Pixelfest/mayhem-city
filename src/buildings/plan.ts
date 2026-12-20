@@ -140,7 +140,7 @@ export interface LotPlan {
   publicSite?: PublicSitePlan;
 }
 
-export type PublicSiteKind = 'fire-station' | 'police-station' | 'town-hall' | 'library' | 'church' | 'mosque' | 'fuel-station' | 'windmill' | 'furniture-store' | 'fast-food' | 'terrace' | 'obelisk' | 'arch';
+export type PublicSiteKind = 'hospital' | 'fire-station' | 'police-station' | 'town-hall' | 'library' | 'church' | 'mosque' | 'fuel-station' | 'windmill' | 'furniture-store' | 'fast-food' | 'terrace' | 'obelisk' | 'arch';
 
 export interface PublicVolumePlan {
   footprint: Point[];
@@ -173,7 +173,7 @@ export interface PublicRotorPlan {
 }
 
 export interface ServiceStall {
-  id: 'patrol' | 'response-van' | 'fire-engine';
+  id: 'ambulance' | 'reserve' | 'patrol' | 'response-van' | 'fire-engine';
   at: Point;
   exit: Point;
   facing: number;
@@ -694,7 +694,7 @@ export function planTown(town: Town, s: BuildingSettings, zones: ZoneSettings, s
   return planTownLayout(town, s, zones, seed, specs).lots;
 }
 
-export function planTownLayout(town: Town, s: BuildingSettings, zones: ZoneSettings, seed: number, specs: BuildingSpec[] = [], publicSites = false, protectedPoints: Point[] = [], policeStation = false, fireStation = false) {
+export function planTownLayout(town: Town, s: BuildingSettings, zones: ZoneSettings, seed: number, specs: BuildingSpec[] = [], publicSites = false, protectedPoints: Point[] = [], policeStation = false, fireStation = false, hospital = false, secondHospital = false) {
   const byLot = new Map<string, BuildingSpec>();
   for (const spec of specs) {
     const lot = spec.lot !== undefined ? town.lots.find((l) => l.id === spec.lot) : town.lots.find((l) => contains(l.points, [spec.at!.x, spec.at!.z]));
@@ -704,7 +704,7 @@ export function planTownLayout(town: Town, s: BuildingSettings, zones: ZoneSetti
     byLot.set(lot.id, spec);
   }
   const { reserved, skipped } = publicSites
-    ? reservePublicLots(town, s, zones, seed, byLot, protectedPoints, policeStation, fireStation)
+    ? reservePublicLots(town, s, zones, seed, byLot, protectedPoints, policeStation, fireStation, hospital, secondHospital)
     : { reserved: new Map<string, LotPlan>(), skipped: [] };
   const lots = town.lots.map((lot) => {
     const spec = byLot.get(lot.id);
@@ -756,7 +756,7 @@ function terraceFurniture(frame: Frame, centre: Point, settings: BuildingSetting
   return result;
 }
 
-function reservePublicLots(town: Town, s: BuildingSettings, zones: ZoneSettings, seed: number, manual: ReadonlyMap<string, BuildingSpec>, protectedPoints: Point[], policeStation: boolean, fireStation: boolean) {
+function reservePublicLots(town: Town, s: BuildingSettings, zones: ZoneSettings, seed: number, manual: ReadonlyMap<string, BuildingSpec>, protectedPoints: Point[], policeStation: boolean, fireStation: boolean, hospital: boolean, secondHospital: boolean) {
   const settings = s.publicSites;
   const squares = town.blocks.filter((block) => block.use === 'square').map((block) => centroid(block.inner));
   const candidates = town.lots.filter((lot) => !manual.has(lot.id) && !protectedPoints.some((q) => contains(lot.points, q)))
@@ -772,10 +772,13 @@ function reservePublicLots(town: Town, s: BuildingSettings, zones: ZoneSettings,
   const skipped: PublicSiteKind[] = [];
   const kinds: PublicSiteKind[] = ['town-hall', 'furniture-store', 'fuel-station', 'windmill', 'library', 'church', 'mosque', 'fast-food', 'obelisk'];
   if (policeStation) kinds.unshift('police-station');
+  if (secondHospital) kinds.unshift('hospital');
+  if (hospital) kinds.unshift('hospital');
   if (fireStation) kinds.unshift('fire-station');
   if (town.lots.length >= settings.lotsForSecondStatue) kinds.push('arch');
   kinds.push('terrace');
   for (const kind of kinds) {
+    const before = reserved.size;
     let ranked = candidates;
     if (kind === 'fast-food') ranked = [...candidates].sort((a, b) =>
       b.lot.street.filter(Boolean).length - a.lot.street.filter(Boolean).length || a.score - b.score || a.tie - b.tie);
@@ -788,7 +791,7 @@ function reservePublicLots(town: Town, s: BuildingSettings, zones: ZoneSettings,
       const frame = frameOf(lot);
       const street = toLocal(frame, [lot.door.x, lot.door.z])[0];
       const civicBuildings = {
-        'police-station': settings.policeStation, 'fire-station': settings.fireStation, 'town-hall': settings.hall, library: settings.library, church: settings.church,
+        hospital: settings.hospital, 'police-station': settings.policeStation, 'fire-station': settings.fireStation, 'town-hall': settings.hall, library: settings.library, church: settings.church,
         mosque: settings.mosque, 'fuel-station': settings.fuelStation, windmill: settings.windmill, 'furniture-store': settings.furnitureStore, 'fast-food': settings.fastFood,
       };
       const civic = kind === 'obelisk' || kind === 'arch' || kind === 'terrace' ? null : civicBuildings[kind];
@@ -797,6 +800,12 @@ function reservePublicLots(town: Town, s: BuildingSettings, zones: ZoneSettings,
       if (kind === 'furniture-store' && Math.hypot(...centre) < town.radius * settings.furnitureFixtures.outerShare) continue;
       if (civic && (lot.frontage < civic.frontage || Math.hypot(...centre) > town.radius * civic.centralShare)) continue;
       const building = civic ? planBuilding(lot, 'office', kind, zone, 0, s, rng.fork(kind), undefined, civic) : null;
+      if (building && kind === 'hospital' && !building.rect) {
+        // The first rectangle of a winged plan is its street-facing block.
+        const front = building.footprint.parts[0].map(point => toLocal(frame, point));
+        building.rect = { s0: Math.min(...front.map(p => p[0])), s1: Math.max(...front.map(p => p[0])),
+          t0: Math.min(...front.map(p => p[1])), t1: Math.max(...front.map(p => p[1])) };
+      }
       if (civic && !building?.rect) continue;
       const terrace = kind === 'terrace' ? settings.terrace : undefined;
       const width = terrace?.width ?? settings.statue.island;
@@ -823,9 +832,11 @@ function reservePublicLots(town: Town, s: BuildingSettings, zones: ZoneSettings,
       let serviceStalls: ServiceStall[] | undefined;
       const parking: ParkingSpot[] = [];
       const marks: Point[][] = [];
-      if ((kind === 'police-station' || kind === 'fire-station') && building) {
-        const p = kind === 'fire-station' ? settings.fireGarage : settings.policeGarage;
-        const stalls: ServiceStall['id'][] = kind === 'fire-station' ? ['fire-engine'] : ['patrol', 'response-van'];
+      if ((kind === 'hospital' || kind === 'police-station' || kind === 'fire-station') && building) {
+        const p = kind === 'fire-station' ? settings.fireGarage
+          : kind === 'hospital' ? settings.emergency : settings.policeGarage;
+        const stalls: ServiceStall['id'][] = kind === 'fire-station' ? ['fire-engine']
+          : kind === 'hospital' ? ['ambulance', 'reserve'] : ['patrol', 'response-van'];
         const farBay = p.firstBay + (stalls.length - 1) * p.bayWidth;
         const garageHalf = (stalls.length * p.bayWidth + p.post) / 2;
         const garageMid = (p.firstBay + farBay) / 2;
@@ -851,6 +862,13 @@ function reservePublicLots(town: Town, s: BuildingSettings, zones: ZoneSettings,
             p.post, p.height - p.shutter, p.height, building.colors.trim, { supports: ['garage-roof'] });
           const at = toWorld(frame, mid + offset, depth - p.stallDepth / 2 - p.stallInset);
           const exit = toWorld(frame, mid + offset, 0);
+          if (kind === 'hospital') {
+            const e = settings.emergency;
+            const intake = offset - side * e.aisle;
+            const wall = toWorld(frame, mid + intake, depth);
+            box('intake-' + stall, intake, -e.signDepth / 2, e.doorWidth, e.signDepth,
+              0, e.doorHeight, building.colors.accent, { wall: [wall[0], e.doorHeight, wall[1]] });
+          }
           serviceStalls.push({ id: stall, at, exit, facing: facingOf(at, exit) });
           access.push({ x: exit[0], z: exit[1], r: p.streetClearance });
           const half = p.bayWidth / 2 - p.stallInset;
@@ -859,7 +877,7 @@ function reservePublicLots(town: Town, s: BuildingSettings, zones: ZoneSettings,
             marks.push(line(toWorld(frame, x, depth - p.stallInset), toWorld(frame, x, depth - p.stallInset - p.stallDepth), p.marking));
           }
         }
-        box('station-sign', 0, -p.signDepth / 2, p.signWidth, p.signDepth, p.signBottom, p.signBottom + p.signHeight,
+        box(kind === 'hospital' ? 'hospital-sign' : 'station-sign', 0, -p.signDepth / 2, p.signWidth, p.signDepth, p.signBottom, p.signBottom + p.signHeight,
           building.colors.accent, { wall: [at[0], p.signBottom, at[1]] });
       } else if (terrace) {
         parts.push(...terraceFurniture(frame, [mid, depth], terrace, rng.fork(kind)));
@@ -1094,7 +1112,7 @@ function reservePublicLots(town: Town, s: BuildingSettings, zones: ZoneSettings,
       });
       break;
     }
-    if (![...reserved.values()].some((plan) => plan.publicSite!.kind === kind)) skipped.push(kind);
+    if (reserved.size === before) skipped.push(kind);
   }
   return { reserved, skipped };
 }

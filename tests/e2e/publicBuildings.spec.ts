@@ -9,6 +9,24 @@ async function open(page: Page, scenario: string, detail = 'low', seed = 7) {
 
 const sites = (page: Page) => page.evaluate(() => window.mc!.snapshot().publicSites.sites);
 
+async function shootFixture(page: Page, site: string, part: string, at: number[], count: number) {
+  const hits = await page.evaluate(({ at: [x, y, z], count }) => {
+    const mc = window.mc!;
+    mc.weapon('pistol');
+    mc.step(2);
+    const eye = mc.game.player.eyePosition(mc.game.player.position.clone());
+    mc.aim(Math.atan2(x - eye.x, eye.z - z) * 180 / Math.PI,
+      Math.atan2(y - eye.y, Math.hypot(x - eye.x, z - eye.z)) * 180 / Math.PI);
+    const previousHits = mc.snapshot().pistol.hits.length;
+    for (let shot = 0; shot < count; shot++) {
+      mc.fire();
+      mc.wait(0.5);
+    }
+    return mc.snapshot().pistol.hits.slice(previousHits);
+  }, { at, count });
+  expect(hits).toEqual(Array.from({ length: count }, () => expect.objectContaining({ target: site, part })));
+}
+
 async function obstaclesAt(page: Page, points: number[][]) {
   return page.evaluate((points) => {
     const physics = window.mc!.game.world.physics;
@@ -26,6 +44,7 @@ test('civic landmarks reserve separate lots and lose their own pieces to bullets
   const initial = await open(page, 'public-buildings');
   const hall = initial.sites.find((site) => site.kind === 'town-hall')!;
   const obelisk = initial.sites.find((site) => site.kind === 'obelisk')!;
+  const plinth = obelisk.parts.find((part) => part.id === 'plinth')!;
   const arch = initial.sites.find((site) => site.kind === 'arch')!;
   expect(initial.skipped).toEqual([]);
   expect(initial.sites.map((site) => site.kind).sort()).toEqual(['arch', 'church', 'fast-food', 'fuel-station', 'furniture-store', 'library', 'mosque', 'obelisk', 'terrace', 'town-hall', 'windmill']);
@@ -35,27 +54,16 @@ test('civic landmarks reserve separate lots and lose their own pieces to bullets
   expect(initial.sites.flatMap((site) => site.lots)).not.toContain(manual?.lot);
   expect(await open(page, 'public-buildings', 'high')).toEqual(initial);
 
-  await page.keyboard.press('Digit1');
   await page.evaluate((plinth) => {
     const mc = window.mc!;
-    const [x, y, z] = plinth.at;
+    const [x, , z] = plinth.at;
     const [a, b] = plinth.footprint;
     const dx = (a[0] + b[0]) / 2 - x;
     const dz = (a[1] + b[1]) / 2 - z;
     const range = Math.hypot(dx, dz);
     mc.teleport(x + 5 * dx / range, z + 5 * dz / range);
-    mc.step(2);
-    const camera = mc.snapshot().camera;
-    mc.aim(Math.atan2(x - camera.x, camera.z - z) * 180 / Math.PI,
-      Math.atan2(y - camera.y, Math.hypot(x - camera.x, z - camera.z)) * 180 / Math.PI);
-  }, obelisk.parts.find((part) => part.id === 'plinth')!);
-  await page.mouse.click(640, 360);
-  await page.evaluate(() => window.mc!.wait(0.5));
-  expect(await sites(page)).toEqual(initial.sites);
-  for (let shot = 0; shot < 3; shot++) {
-    await page.mouse.click(640, 360);
-    await page.evaluate(() => window.mc!.wait(0.5));
-  }
+  }, plinth);
+  await shootFixture(page, obelisk.id, plinth.id, plinth.at, 3);
   const afterShots = await sites(page);
   expect(afterShots.find((site) => site.id === obelisk.id)?.parts).toEqual([
     expect.objectContaining({ id: 'plinth', standing: false, shots: 3 }),
@@ -117,18 +125,7 @@ test('the library canopy loses its book sign after pistol hits and its roof ligh
   const library = initial.sites.find((site) => site.kind === 'library')!;
   const canopy = library.parts.find((part) => part.id === 'canopy')!;
   expect(library).toMatchObject({ shell: 'whole', entranceOpen: true });
-  await page.keyboard.press('Digit1');
-  await page.evaluate(([x, y, z]) => {
-    const mc = window.mc!;
-    mc.step(2);
-    const camera = mc.snapshot().camera;
-    mc.aim(Math.atan2(x - camera.x, camera.z - z) * 180 / Math.PI,
-      Math.atan2(y - camera.y, Math.hypot(x - camera.x, z - camera.z)) * 180 / Math.PI);
-  }, canopy.at);
-  for (let shot = 0; shot < 6; shot++) {
-    await page.mouse.click(640, 360);
-    await page.evaluate(() => window.mc!.wait(0.5));
-  }
+  await shootFixture(page, library.id, canopy.id, canopy.at, 6);
   const damaged = (await sites(page)).find((site) => site.id === library.id)!;
   expect(damaged).toMatchObject({ shell: 'whole', entranceOpen: true });
   expect(damaged.parts.filter(({ standing }) => !standing).map(({ id }) => id).sort())
@@ -151,18 +148,7 @@ test('a church tower hit brings down its spire while the nave and the buttresses
   const church = initial.sites.find((site) => site.kind === 'church')!;
   const tower = church.parts.find((part) => part.id === 'tower')!;
   expect(church).toMatchObject({ shell: 'whole', entranceOpen: true });
-  await page.keyboard.press('Digit1');
-  await page.evaluate(([x, y, z]) => {
-    const mc = window.mc!;
-    mc.step(2);
-    const camera = mc.snapshot().camera;
-    mc.aim(Math.atan2(x - camera.x, camera.z - z) * 180 / Math.PI,
-      Math.atan2(y - camera.y, Math.hypot(x - camera.x, z - camera.z)) * 180 / Math.PI);
-  }, tower.at);
-  for (let shot = 0; shot < 6; shot++) {
-    await page.mouse.click(640, 360);
-    await page.evaluate(() => window.mc!.wait(0.5));
-  }
+  await shootFixture(page, church.id, tower.id, tower.at, 6);
   const damaged = (await sites(page)).find((site) => site.id === church.id)!;
   expect(damaged).toMatchObject({ shell: 'whole', entranceOpen: true });
   expect(damaged.parts.filter(({ standing }) => !standing).map(({ id }) => id)).toEqual(['tower', 'spire']);
@@ -174,19 +160,8 @@ test('a mosque keeps its arch crown on one pier and loses it after both piers br
   const initial = await open(page, 'public-mosque');
   const mosque = initial.sites.find((site) => site.kind === 'mosque')!;
   expect(mosque).toMatchObject({ shell: 'whole', entranceOpen: true });
-  await page.keyboard.press('Digit1');
   for (const [index, id] of ['porch-left-pier', 'porch-right-pier'].entries()) {
-    await page.evaluate(([x, y, z]) => {
-      const mc = window.mc!;
-      mc.step(2);
-      const camera = mc.snapshot().camera;
-      mc.aim(Math.atan2(x - camera.x, camera.z - z) * 180 / Math.PI,
-        Math.atan2(y - camera.y, Math.hypot(x - camera.x, z - camera.z)) * 180 / Math.PI);
-    }, mosque.parts.find((part) => part.id === id)!.at);
-    for (let shot = 0; shot < 6; shot++) {
-      await page.mouse.click(640, 360);
-      await page.evaluate(() => window.mc!.wait(0.5));
-    }
+    await shootFixture(page, mosque.id, id, mosque.parts.find((part) => part.id === id)!.at, 6);
     const current = (await sites(page)).find((site) => site.id === mosque.id)!;
     expect(current).toMatchObject({ shell: 'whole', entranceOpen: true });
     expect(current.parts.find((part) => part.id === id)?.standing).toBe(false);
@@ -199,18 +174,7 @@ test('a fuel pump breaks without removing its neighbour or the shop', async ({ p
   const initial = await open(page, 'public-fuel-station');
   const station = initial.sites.find((site) => site.kind === 'fuel-station')!;
   const pump = station.parts.find((part) => part.id === 'pump-left')!;
-  await page.keyboard.press('Digit1');
-  await page.evaluate(([x, y, z]) => {
-    const mc = window.mc!;
-    mc.step(2);
-    const camera = mc.snapshot().camera;
-    mc.aim(Math.atan2(x - camera.x, camera.z - z) * 180 / Math.PI,
-      Math.atan2(y - camera.y, Math.hypot(x - camera.x, z - camera.z)) * 180 / Math.PI);
-  }, pump.at);
-  for (let shot = 0; shot < 6; shot++) {
-    await page.mouse.click(640, 360);
-    await page.evaluate(() => window.mc!.wait(0.5));
-  }
+  await shootFixture(page, station.id, pump.id, pump.at, 6);
   const current = (await sites(page)).find((site) => site.id === station.id)!;
   expect(current).toMatchObject({ shell: 'whole', entranceOpen: true });
   expect(current.parts.filter(({ standing }) => !standing).map(({ id }) => id)).toEqual(['pump-left']);
@@ -226,17 +190,7 @@ test('windmill sails only turn on simulation steps and fall when the axle breaks
   await page.evaluate(() => window.mc!.step(30));
   expect((await sites(page)).find(({ id }) => id === mill.id)?.rotor?.angle).not.toBe(mill.rotor?.angle);
 
-  await page.keyboard.press('Digit1');
-  await page.evaluate(([x, y, z]) => {
-    const mc = window.mc!;
-    const camera = mc.snapshot().camera;
-    mc.aim(Math.atan2(x - camera.x, camera.z - z) * 180 / Math.PI,
-      Math.atan2(y - camera.y, Math.hypot(x - camera.x, z - camera.z)) * 180 / Math.PI);
-  }, axle.at);
-  for (let shot = 0; shot < 6; shot++) {
-    await page.mouse.click(640, 360);
-    await page.evaluate(() => window.mc!.wait(0.5));
-  }
+  await shootFixture(page, mill.id, axle.id, axle.at, 6);
   const damaged = (await sites(page)).find(({ id }) => id === mill.id)!;
   expect(damaged).toMatchObject({ shell: 'whole', entranceOpen: true, rotor: { spinning: false } });
   expect(damaged.parts.every(({ standing }) => !standing)).toBe(true);
@@ -249,18 +203,7 @@ test('the furniture store sign panel falls with its post while the shop stays op
   const initial = await open(page, 'public-furniture-store');
   const store = initial.sites.find(({ kind }) => kind === 'furniture-store')!;
   const post = store.parts.find(({ id }) => id === 'sign-post')!;
-  await page.keyboard.press('Digit1');
-  await page.evaluate(([x, y, z]) => {
-    const mc = window.mc!;
-    mc.step(2);
-    const camera = mc.snapshot().camera;
-    mc.aim(Math.atan2(x - camera.x, camera.z - z) * 180 / Math.PI,
-      Math.atan2(y - camera.y, Math.hypot(x - camera.x, z - camera.z)) * 180 / Math.PI);
-  }, post.at);
-  for (let shot = 0; shot < 6; shot++) {
-    await page.mouse.click(640, 360);
-    await page.evaluate(() => window.mc!.wait(0.5));
-  }
+  await shootFixture(page, store.id, post.id, post.at, 6);
   const damaged = (await sites(page)).find(({ id }) => id === store.id)!;
   expect(damaged).toMatchObject({ shell: 'whole', entranceOpen: true });
   expect(damaged.parts.filter(({ standing }) => !standing).map(({ id }) => id)).toEqual(['sign-post', 'sign-panel']);
@@ -271,18 +214,7 @@ test('the grill awning breaks without closing the entrance or order counter', as
   const initial = await open(page, 'public-fast-food');
   const grill = initial.sites.find(({ kind }) => kind === 'fast-food')!;
   const awning = grill.parts.find(({ id }) => id === 'awning')!;
-  await page.keyboard.press('Digit1');
-  await page.evaluate(([x, y, z]) => {
-    const mc = window.mc!;
-    mc.step(2);
-    const camera = mc.snapshot().camera;
-    mc.aim(Math.atan2(x - camera.x, camera.z - z) * 180 / Math.PI,
-      Math.atan2(y - camera.y, Math.hypot(x - camera.x, z - camera.z)) * 180 / Math.PI);
-  }, awning.at);
-  for (let shot = 0; shot < 6; shot++) {
-    await page.mouse.click(640, 360);
-    await page.evaluate(() => window.mc!.wait(0.5));
-  }
+  await shootFixture(page, grill.id, awning.id, awning.at, 6);
   const damaged = (await sites(page)).find(({ id }) => id === grill.id)!;
   expect(damaged).toMatchObject({ shell: 'whole', entranceOpen: true });
   expect(damaged.parts.filter(({ standing }) => !standing).map(({ id }) => id)).toEqual(['awning']);
@@ -294,21 +226,11 @@ test('a terrace parasol breaks independently and the walking strip stays clear',
   const terrace = initial.sites.find(({ kind }) => kind === 'terrace')!;
   const parasol = terrace.parts.find(({ id }) => id === 'parasol-left')!;
   expect(terrace.parts).toHaveLength(10);
+  await page.evaluate(() => window.mc!.step());
   expect(await obstaclesAt(page, [parasol.at])).toEqual([true]);
   const [x, z] = terrace.at;
   expect(await obstaclesAt(page, [[x, 0.7, z], [x, 1.65, z]])).toEqual([false, false]);
-  await page.keyboard.press('Digit1');
-  await page.evaluate(([x, y, z]) => {
-    const mc = window.mc!;
-    mc.step(2);
-    const camera = mc.snapshot().camera;
-    mc.aim(Math.atan2(x - camera.x, camera.z - z) * 180 / Math.PI,
-      Math.atan2(y - camera.y, Math.hypot(x - camera.x, z - camera.z)) * 180 / Math.PI);
-  }, parasol.at);
-  for (let shot = 0; shot < 3; shot++) {
-    await page.mouse.click(640, 360);
-    await page.evaluate(() => window.mc!.wait(0.5));
-  }
+  await shootFixture(page, terrace.id, parasol.id, parasol.at, 3);
   const damaged = (await sites(page)).find(({ id }) => id === terrace.id)!;
   expect(damaged.parts.filter(({ standing }) => !standing).map(({ id }) => id)).toEqual(['parasol-left']);
   expect(await obstaclesAt(page, [parasol.at, [x, 1.65, z]])).toEqual([false, false]);

@@ -5,6 +5,7 @@
 export const PALETTE = {
   people: { missionSkin: 0x37b85a },
   waterStream: 0x8dd3f2,
+  ambulance: { stripe: 0x008e87, bed: 0xffb74a },
   fireEngine: { paint: 0xb72626, flash: 0xff413d },
   police: { patrol: 0x314e67, response: 0x343e4a, trousers: 0x303743, shotLight: 0xffe6aa, blueLight: 0x59a1ff },
   plaster: { cream: 0xe8dcc4, sand: 0xd9c9a8, terracotta: 0xc98f6b, greyBlue: 0xb7c4c9, white: 0xeeebe2 },
@@ -59,6 +60,8 @@ export const PALETTE = {
     smoke: 0x5a5856,
     soot: 0x262422,
   },
+  bicycle: { frame: 0x318e89, damaged: 0x435b58, rubber: 0x292c30, metal: 0x8c979b, track: 0x9a5146 },
+  food: { bun: 0xe7a352, filling: 0x7b4032, lettuce: 0x609638, pie: 0xad3548 },
   pickup: { ready: 0xffd24f, locked: 0xa2a9ae },
   weapon: { olive: 0x4d5636, wood: 0x7a4a28, black: 0x1d1f22, steel: 0x33363b, bluing: 0x26282c, orange: 0x8a4a22 },
   /** A nuke: its mushroom cloud's smoke (dark to light), the flash, and the target rings in the top view. */

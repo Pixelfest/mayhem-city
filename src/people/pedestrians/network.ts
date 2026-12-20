@@ -30,6 +30,8 @@ export interface Way {
   length: number;
   /** Crossings: metres from `a` to the middle of the road. */
   middle?: number;
+  /** Road half-width at a crossing on a widened street. */
+  halfAcross?: number;
 }
 
 export interface Door {
@@ -50,7 +52,7 @@ export const isCrossing = (kind: WayKind): boolean => kind === 'zebra' || kind =
 
 /** The height someone stands at, `along` metres from `a` on a way: the road lies below the rest. */
 export function heightOn(way: Way, along: number): number {
-  return way.middle !== undefined && Math.abs(along - way.middle) < KERB_OFFSET ? 0 : ROAD_SETTINGS.kerbHeight;
+  return way.middle !== undefined && Math.abs(along - way.middle) < (way.halfAcross ?? KERB_OFFSET) ? 0 : ROAD_SETTINGS.kerbHeight;
 }
 
 /** One side of a walkway round a block, with the spots other ways join it. */
@@ -88,10 +90,10 @@ export function buildNetwork(town: Town, lots: readonly LotPlan[], trunks: reado
 
   const node = (p: Point): number => nodes.push({ x: p[0], z: p[1], ways: [] }) - 1;
   const pos = (i: number): Point => [nodes[i].x, nodes[i].z];
-  const link = (a: number, b: number, kind: WayKind, middle?: number): void => {
+  const link = (a: number, b: number, kind: WayKind, middle?: number, halfAcross?: number): void => {
     const length = dist(pos(a), pos(b));
     if (a === b || length < 0.05) return;
-    const w = ways.push({ a, b, kind, length, middle }) - 1;
+    const w = ways.push({ a, b, kind, length, middle, halfAcross }) - 1;
     nodes[a].ways.push(w);
     nodes[b].ways.push(w);
   };
@@ -109,8 +111,8 @@ export function buildNetwork(town: Town, lots: readonly LotPlan[], trunks: reado
     }
     corners.forEach((a, i) => sides.push({ a, b: corners[(i + 1) % corners.length], joins: [], kind: 'sidewalk', ring: id }));
   };
-  for (const block of town.blocks) ring(offsetPolygon(block.outline, KERB_OFFSET + s.lane));
-  ring(offsetPolygon(town.rim.outline, -(KERB_OFFSET + s.lane)));
+  for (const block of town.blocks) ring(offsetPolygon(block.kerb, s.lane));
+  ring(offsetPolygon(town.rim.kerb, -s.lane));
 
   /** The node on the sidewalk nearest to a point (made if there is none there yet). */
   const join = (p: Point): number => {
@@ -144,11 +146,11 @@ export function buildNetwork(town: Town, lots: readonly LotPlan[], trunks: reado
   };
 
   // Crossings: from the sidewalk on one side of the street to the one on the other.
-  const cross = (a: Point, b: Point, along: number, kind: 'zebra' | 'jaywalk', needed = false): void => {
+  const cross = (a: Point, b: Point, along: number, kind: 'zebra' | 'jaywalk', kerb: number, needed = false): void => {
     const l = dist(a, b);
     const n: Point = [-(b[1] - a[1]) / l, (b[0] - a[0]) / l];
     const c = lerp(a, b, along / l);
-    const reach = KERB_OFFSET + s.lane;
+    const reach = kerb + s.lane;
     const p: Point = [c[0] - n[0] * reach, c[1] - n[1] * reach];
     const q: Point = [c[0] + n[0] * reach, c[1] + n[1] * reach];
     if (kind === 'jaywalk' && !needed && !clearOf(p, q, trunks, s.treeSpace)) return;
@@ -158,18 +160,18 @@ export function buildNetwork(town: Town, lots: readonly LotPlan[], trunks: reado
     // A needed crossing is only made where the two sides cannot reach each other yet.
     if (needed && one === other) return;
     groups[one] = other;
-    link(from, to, kind, Math.max(0, Math.min(dist(pos(from), pos(to)), dist(pos(from), c))));
+    link(from, to, kind, Math.max(0, Math.min(dist(pos(from), pos(to)), dist(pos(from), c))), kerb);
   };
   const streets = streetEnds(town.graph);
   for (const street of streets) {
-    for (const z of street.zebras) cross(z.a, z.b, z.at + z.length / 2, 'zebra');
-    if (street.length < s.jaywalkStreet) continue;
+    for (const z of street.zebras) cross(z.a, z.b, z.at + z.length / 2, 'zebra', street.kerb);
+    if (street.track !== undefined || street.length < s.jaywalkStreet) continue;
     const rng = new Rng(hash32(`${seed}:jaywalk:${street.a.join()}:${street.b.join()}`));
-    if (rng.chance(s.jaywalkShare)) cross(street.a, street.b, lerp([street.from, 0], [street.to, 0], rng.range(0.25, 0.75))[0], 'jaywalk');
+    if (rng.chance(s.jaywalkShare)) cross(street.a, street.b, lerp([street.from, 0], [street.to, 0], rng.range(0.25, 0.75))[0], 'jaywalk', street.kerb);
   }
 
   // A block whose streets have no room for a crossing gets one in the middle of a street.
-  for (const street of streets) cross(street.a, street.b, street.length / 2, 'jaywalk', true);
+  for (const street of streets) cross(street.a, street.b, street.length / 2, 'jaywalk', street.kerb, true);
 
   const byId = new Map(town.lots.map((l) => [l.id, l]));
   for (const plan of lots) {

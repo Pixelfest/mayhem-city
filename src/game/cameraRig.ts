@@ -73,7 +73,10 @@ export class CameraRig {
   /** First person: put the camera at the player's eyes. */
   followPlayer(player: PlayerModule): void {
     player.eyePosition(this.perspective.position);
-    this.perspective.rotation.set(this.fpsPitch, player.yaw, 0, 'YXZ');
+    const fall = player.health.fall ** 2;
+    const floor = player.position.y + player.health.settings.floorEye;
+    this.perspective.position.y = THREE.MathUtils.lerp(this.perspective.position.y, floor, fall);
+    this.perspective.rotation.set(this.fpsPitch, player.yaw, fall * player.health.settings.roll, 'YXZ');
   }
 
   private updateTop(realDt: number, input: FrameInput): void {

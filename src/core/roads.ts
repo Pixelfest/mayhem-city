@@ -24,6 +24,8 @@ export interface RoadEdge {
   a: string;
   b: string;
   type: RoadType;
+  /** Main route with room for protected cycle tracks. */
+  arterial?: boolean;
 }
 
 export interface RoadGraph {
@@ -47,6 +49,8 @@ export interface TownSpec {
   lots: number;
   /** Put buildings, gardens and car parks on the lots (default true). */
   buildings?: boolean;
+  /** Lay out a continuous main route with cycle tracks. */
+  bicycleArterial?: boolean;
 }
 
 /** How many lots a generated town may ask for. */
@@ -61,6 +65,7 @@ export function validateTown(v: unknown): string[] {
   if (v.layout !== 'voronoi') errors.push('town.layout: expected "voronoi"');
   if (!isNum(v.lots) || v.lots < TOWN_LOTS.min || v.lots > TOWN_LOTS.max) errors.push(`town.lots: expected a number from ${TOWN_LOTS.min} to ${TOWN_LOTS.max}`);
   if (v.buildings !== undefined && typeof v.buildings !== 'boolean') errors.push('town.buildings: expected true or false');
+  if (v.bicycleArterial !== undefined && typeof v.bicycleArterial !== 'boolean') errors.push('town.bicycleArterial: expected true or false');
   return errors;
 }
 
@@ -83,6 +88,7 @@ export function validateRoads(v: unknown): string[] {
   v.edges.forEach((e, i) => {
     if (!isObj(e) || typeof e.a !== 'string' || typeof e.b !== 'string') return void errors.push(`roads.edges[${i}]: expected { a, b, type }`);
     if (!Object.hasOwn(ROAD_TYPES, String(e.type))) errors.push(`roads.edges[${i}].type: expected one of ${Object.keys(ROAD_TYPES).join(', ')}`);
+    if (e.arterial !== undefined && typeof e.arterial !== 'boolean') errors.push(`roads.edges[${i}].arterial: expected true or false`);
     const a = at.get(e.a);
     const b = at.get(e.b);
     if (!a || !b) return void errors.push(`roads.edges[${i}]: unknown node "${a ? e.b : e.a}"`);

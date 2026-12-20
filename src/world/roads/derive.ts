@@ -14,6 +14,16 @@ const { road: ROAD, sidewalk: SIDEWALK } = ROAD_TYPES.normal;
 export const KERB_OFFSET = ROAD / 2;
 export const LOT_OFFSET = ROAD / 2 + SIDEWALK;
 
+/** The same profile determines the kerb, track markings, crossing and lane centres. */
+export function streetProfile(arterial: boolean | undefined, length: number) {
+  const { width, buffer, minLength } = ROAD_SETTINGS.bicycle;
+  const protectedTrack = arterial === true && length >= minLength;
+  return {
+    kerb: KERB_OFFSET + (protectedTrack ? width + buffer : 0),
+    track: protectedTrack ? KERB_OFFSET + buffer + width / 2 : undefined,
+  };
+}
+
 export interface Block {
   id: string;
   use: 'lots' | LandUse;
@@ -62,6 +72,32 @@ export function neighbours(graph: RoadGraph): Map<string, string[]> {
   return next;
 }
 
+/** Leave near-straight corners shared where the wider kerb cannot meet its neighbour. */
+export function streetProfiles(graph: RoadGraph, considerAll = false) {
+  const at = new Map(graph.nodes.map(n => [n.id, n]));
+  const next = neighbours(graph);
+  const limit = Math.cos(ROAD_SETTINGS.bicycle.maxCornerAngle * Math.PI / 180);
+  const fits = (id: string, along: string) => {
+    const arms = next.get(id)!;
+    const i = arms.indexOf(along);
+    const from = at.get(id)!;
+    const toward = at.get(along)!;
+    const dx = toward.x - from.x;
+    const dz = toward.z - from.z;
+    return [-1, 1].every(side => {
+      const other = at.get(arms[(i + side + arms.length) % arms.length])!;
+      const ox = other.x - from.x;
+      const oz = other.z - from.z;
+      return (dx * ox + dz * oz) / (Math.hypot(dx, dz) * Math.hypot(ox, oz)) >= limit;
+    });
+  };
+  return graph.edges.map(e => {
+    const a = at.get(e.a)!;
+    const b = at.get(e.b)!;
+    return streetProfile((considerAll || e.arterial) && fits(e.a, e.b) && fits(e.b, e.a), Math.hypot(b.x - a.x, b.z - a.z));
+  });
+}
+
 /** Walks the faces of the (planar) graph. Inner faces come out positive, the outer one negative. */
 export function faces(graph: RoadGraph): { ids: string[]; points: Point[] }[] {
   const at = new Map(graph.nodes.map((n) => [n.id, [n.x, n.z] as Point]));
@@ -100,32 +136,45 @@ export interface Zebra {
  * Per street: where it is clear of its junctions (`from` to `to` metres along it), and its zebra
  * crossings, just past the crossing street's asphalt at every end that is a junction with room.
  */
-export function streetEnds(graph: RoadGraph): { a: Point; b: Point; length: number; from: number; to: number; zebras: Zebra[] }[] {
+export function streetEnds(graph: RoadGraph) {
   const at = new Map(graph.nodes.map((n) => [n.id, [n.x, n.z] as Point]));
   const next = neighbours(graph);
   const zebra = ROAD_SETTINGS.zebraLength;
+  const widths = new Map<string, number>();
+  const profiles = streetProfiles(graph);
+  const streets = graph.edges.map((e, i) => {
+    const a = at.get(e.a)!;
+    const b = at.get(e.b)!;
+    const length = dist(a, b);
+    const profile = profiles[i];
+    widths.set(`${e.a} ${e.b}`, profile.kerb);
+    widths.set(`${e.b} ${e.a}`, profile.kerb);
+    return { a, b, length, ...profile, from: 0, to: length, zebras: [] as Zebra[] };
+  });
   /** How far from node `id` the crossing street's asphalt reaches along the street to `to`. */
   const setback = (id: string, to: string): number => {
     const o = at.get(id)!;
     const angle = (n: string) => Math.atan2(at.get(n)![1] - o[1], at.get(n)![0] - o[0]);
-    let sharpest = Math.PI;
+    let setback = 0;
+    const own = widths.get(`${id} ${to}`)!;
     for (const other of next.get(id)!) {
       if (other === to) continue;
       const d = Math.abs(angle(other) - angle(to));
-      sharpest = Math.min(sharpest, d, Math.PI * 2 - d);
+      const gap = Math.min(d, Math.PI * 2 - d);
+      if (gap >= Math.PI - 1e-6) continue;
+      const width = widths.get(`${id} ${other}`)!;
+      setback = Math.max(setback, (width + own * Math.cos(gap)) / Math.sin(gap));
     }
-    return KERB_OFFSET / Math.tan(sharpest / 2);
+    return setback;
   };
-  return graph.edges.map((e) => {
-    const a = at.get(e.a)!;
-    const b = at.get(e.b)!;
-    const length = dist(a, b);
-    const street = { a, b, length, from: 0, to: length, zebras: [] as Zebra[] };
+  return graph.edges.map((e, i) => {
+    const street = streets[i];
+    const { a, b, length } = street;
     for (const [id, other, start] of [[e.a, e.b, true], [e.b, e.a, false]] as const) {
-      if (next.get(id)!.length < 3) continue;
+      if (next.get(id)!.length < 3 && street.track === undefined) continue;
       const clear = setback(id, other) + 1;
       let used = clear;
-      if (clear + zebra < length / 2) {
+      if (next.get(id)!.length >= 3 && clear + zebra < length / 2) {
         street.zebras.push({ a, b, at: start ? clear : length - clear - zebra, length: zebra });
         used += zebra + 1;
       }
@@ -213,10 +262,20 @@ export function deriveTown(graph: RoadGraph, seed: number): Town {
   const blocks: Block[] = [];
   const lots: Lot[] = [];
   let rim: Town['rim'] = { outline: [], kerb: [], inner: [] };
+  const widths = new Map<string, number>();
+  const profiles = streetProfiles(graph);
+  for (const [i, e] of graph.edges.entries()) {
+    const width = profiles[i].kerb;
+    widths.set(`${e.a} ${e.b}`, width);
+    widths.set(`${e.b} ${e.a}`, width);
+  }
   for (const face of all) {
-    if (area(face.points) < 0) {
+    const outer = area(face.points) < 0;
+    const ids = outer ? [...face.ids].reverse() : face.ids;
+    const kerbs = ids.map((id, i) => widths.get(`${id} ${ids[(i + 1) % ids.length]}`)!);
+    if (outer) {
       const outline = positive(face.points);
-      rim = { outline, kerb: offsetPolygon(outline, -KERB_OFFSET), inner: offsetPolygon(outline, -LOT_OFFSET) };
+      rim = { outline, kerb: offsetPolygon(outline, kerbs.map(w => -w)), inner: offsetPolygon(outline, kerbs.map(w => -w - SIDEWALK)) };
       continue;
     }
     const key = [...face.ids].sort().join(',');
@@ -226,8 +285,8 @@ export function deriveTown(graph: RoadGraph, seed: number): Town {
       id,
       use: mark?.use ?? 'lots',
       outline: face.points,
-      kerb: offsetPolygon(face.points, KERB_OFFSET),
-      inner: offsetPolygon(face.points, LOT_OFFSET),
+      kerb: offsetPolygon(face.points, kerbs),
+      inner: offsetPolygon(face.points, kerbs.map(w => w + SIDEWALK)),
     };
     blocks.push(block);
     if (block.use !== 'lots' || area(block.inner) < 100) continue;

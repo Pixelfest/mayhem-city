@@ -1,3 +1,4 @@
+import type { PlayerHealth } from '../player/health';
 import type { MissionState } from '../missions/assessment';
 import { DETAIL_LEVELS, type DetailLevel } from '../core/detail';
 
@@ -38,21 +39,32 @@ export class Hud {
   private readonly ammo: HTMLDivElement;
   private readonly perf: HTMLDivElement;
   private readonly detail: HTMLSelectElement;
+  private readonly health: HTMLDivElement;
+  private readonly damage: HTMLDivElement;
   private readonly mission: HTMLDivElement;
   private last = '';
+  private readonly healthBar: HTMLProgressElement;
+  private readonly healthText: HTMLSpanElement;
 
   constructor(readonly root: HTMLElement, onDetail: (level: DetailLevel) => void) {
     root.innerHTML = `
       <div class="hud-bar"><div class="hud-status"></div>
+        <a class="hud-link" href="./">Main menu</a>
         <a class="hud-link" href="./scenarios.html">Scenarios</a>
         <label class="hud-detail">Detail <select>${DETAIL_LEVELS.map((d) => `<option value="${d}">${d}</option>`).join('')}</select></label></div>
       <div class="hud-help">${HELP.trim().replace(/\n/g, '<br>')}</div>
       <div class="hud-hint"></div>
       <div class="hud-crosshair"></div>
       <div class="hud-ammo"></div>
+      <div class="hud-damage"></div>
+      <div class="hud-health"><progress aria-label="Health" max="100" value="100"></progress><span>100%</span></div>
       <div class="hud-perf" hidden></div>
       <div class="hud-mission" role="status" hidden></div>
       <div class="hud-errors"></div>`;
+    this.health = root.querySelector('.hud-health')!;
+    this.damage = root.querySelector('.hud-damage')!;
+    this.healthBar = this.health.querySelector('progress')!;
+    this.healthText = this.health.querySelector('span')!;
     this.status = root.querySelector('.hud-status')!;
     this.help = root.querySelector('.hud-help')!;
     this.hint = root.querySelector('.hud-hint')!;
@@ -87,11 +99,36 @@ export class Hud {
     retry.textContent = 'Retry';
     retry.addEventListener('click', () => location.reload());
     const menu = document.createElement('a');
-    menu.href = './scenarios.html';
+    menu.href = './';
     menu.textContent = 'Main menu';
     this.mission.replaceChildren(message, retry, menu);
     this.crosshair.style.display = 'none';
     this.hint.style.display = 'none';
+  }
+
+  showHealth(state: PlayerHealth): void {
+    const percent = Math.ceil(100 * state.health / state.settings.maximum);
+    if (this.healthBar.value !== percent) {
+      this.healthBar.value = percent;
+      this.healthText.textContent = percent + '%';
+    }
+    this.damage.style.opacity = String(state.alive ? state.flashLeft / state.settings.hitFlash * 0.45 : 0.25 + state.fall * 0.65);
+    this.crosshair.style.display = this.hint.style.display = state.alive && !this.mission.classList.contains('hud-mission-result') ? '' : 'none';
+  }
+
+  showDeath(mission: boolean): void {
+    this.mission.hidden = false;
+    this.mission.classList.add('hud-mission-result');
+    const title = document.createElement('p');
+    title.textContent = 'You died';
+    const restart = document.createElement('button');
+    restart.textContent = mission ? 'Restart mission' : 'Restart city';
+    restart.addEventListener('click', () => location.reload());
+    const menu = document.createElement('a');
+    menu.href = './';
+    menu.textContent = 'Main menu';
+    this.mission.replaceChildren(title, restart, menu);
+    restart.focus();
   }
 
   toggleHelp(): void {

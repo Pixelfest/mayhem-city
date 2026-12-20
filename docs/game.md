@@ -15,6 +15,25 @@ you outside its front door, facing the street (`entrance` in `buildings/plan.ts`
 `player.freeSpot` keeps you out of people and things, and `teleport` puts your feet on the ground
 there, kerb height included.
 
+## Start menu
+
+The bare URL opens the menu. URLs with a scenario or direct play options load the city immediately.
+Play selects a sandbox, Missions opens Mission 01, and Test uses the same scenario catalog as
+`scenarios.html`. Tab moves between controls, Enter activates the focused control, and Escape
+returns from a submenu and restores focus. Returning from a running game navigates to the main page.
+
+Options starts from a Low, Medium, High or Ultra preset. Changing an individual setting shows
+Custom. Apply saves the preset and overrides, Cancel discards the draft, and Reset defaults
+prepares the Medium preset for Apply. Resolution scale is a cap on device pixel ratio.
+The overrides apply to a new city, including renderer anti-aliasing. A valid explicit
+`detail=` uses that preset for the session. The in-game detail control changes the preset
+during play and keeps the existing renderer's anti-aliasing until reload.
+
+Cheats uses browser-session settings for new sandbox cities. Keep health at 100% fills the
+health bar and blocks damage, and Give all weapons equips the three portable weapons.
+The sandbox pistol pickup still unlocks the nuke. Missions and Test entries use the
+rules of their selected profile.
+
 ## Detail levels
 
 `core/detail.ts`: low, medium, high and ultra draw **the same picture**: shadows, ambient
@@ -159,11 +178,33 @@ The simulation evaluates the whole tick before deciding the outcome. A direct le
 shot on the target wins unless another person is hurt or the player dies in the same tick.
 Injury to another person from any cause fails the mission. Fear alone is harmless. A target
 death from another cause also fails the mission. Retry reloads the world using the same URL
-and seed. Main menu returns to the scenario picker.
+and seed. Main menu returns to the start screen.
 
 `?scenario=mission01-check&paused=1` starts with a clear view of the target and two bystanders.
 `mc.snapshot().mission` gives the target ID, status and failure reason. `mc.target(id).skin`
 reports the model's skin colour.
+
+## Player health
+
+Sandbox, Mission 01 and the health test scenarios use player health. Earlier equipment
+and effects scenarios keep their original experimental setups. A player starts at 100%.
+Police damage requires the player capsule to be the first hit. Cars check the relative
+motion of the vehicle and player across the whole step. Each vehicle contact can cause
+one hit until the vehicle separates. Blasts use distance and building cover, including
+car explosions in a chain reaction. A falling structural section uses a logical swept
+box established before visual breakup. Standing floors can shield the player. The
+rendering detail and resting-rubble budget have no effect on that hit.
+
+The pickup system places floating burgers, sausage rolls and slices of pie in reachable
+public spaces. They restore 25, 15 and 20 health respectively, up to 100. A snack needs
+a clear approach at pickup distance and stays available at full health. Collected food
+returns with a fresh city. Damage resolves before pickups each simulation step.
+
+A fatal hit locks movement, weapons and camera changes. The first-person camera lowers
+and rolls on simulation time with a red overlay. P pauses and resumes the fall.
+After it finishes, **Restart city** or **Restart mission** rebuilds the same seed and
+initial state. **Main menu** leaves the game. Player health, food availability, camera
+roll and effective graphics settings appear in `mc.snapshot()`.
 
 ## Fire station
 
@@ -212,3 +253,32 @@ independent traffic deaths leave the case at patrol level.
 `mc.snapshot().police` shows the case, both vehicles' phases and routes, crew, shots and hits.
 The roof light and positional siren run during the dispatch. Only the light stays on at the
 scene, and both are off on the return trip. Pausing the simulation stops the siren bed.
+
+## Ambulance pickup
+
+With `hospital: true` and `publicSites: true`, the first hospital has two high-roof vans and
+two medics per van. Add `secondHospital: true` to reserve a receiving hospital with two spare
+bays. Each unit owns one bay. The dispatcher sorts calls by inability to walk, injury tick and
+person ID. It chooses the shortest offered drive, breaking ties by vehicle ID. Another injury
+updates the same person's condition. A scare alone produces no call. Death cancels the call.
+
+The vehicles share the garage planner, lane traffic, emergency lights, siren and reverse
+parking with other services. Only one van leaves the forecourt at a time. Medics check
+clearance, use sidewalk routes for longer walks, wait for traffic at crossings and replan
+as the patient moves. Patients stop fleeing when help is nearby. A blocked approach can
+send the van to another stop. Distances and delays are in `settings.ambulance`.
+
+During carrying the original model leaves the batches and travels on the bed. The patient
+body is disabled. The bed has its own collider while deployed. A bullet or nearby explosion
+can destroy it. Loss of a carrier or vehicle releases the call. A wreck exposes passengers
+to normal knockdown damage. Living patients retain their ID and injury history. Once aboard,
+the patient stays hidden until handover. An unusable destination triggers a search for a
+free receiving bay, with retries on simulation time if there is none. Successful handover
+keeps the person indoors and counts the delivery once.
+
+Use `ambulance-pickup` for one stationary patient, `ambulance-traffic` for two casualties
+and a frightened bystander, and `ambulance-diversion` for an alternate destination.
+In `bicycle-hit`, the team waits for the wounded cyclist to dismount and checks the approach
+and return routes around the fallen bicycle. The original rider and their injuries go aboard.
+Inspect `mc.snapshot().ambulance` for queue order, assignments, per-unit phases, walking routes,
+intake status and the number delivered.

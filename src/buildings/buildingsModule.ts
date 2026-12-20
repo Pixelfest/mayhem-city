@@ -8,7 +8,8 @@ import { round } from '../core/math';
 import type { GameModule } from '../core/module';
 import type { Rng } from '../core/rng';
 import { mergeSettings } from '../core/settings';
-import type { World } from '../core/world';
+import { GRAVITY, type World } from '../core/world';
+import type { PlayerModule } from '../player/player';
 import { chunkOf, Debris, pieceFromTriangles, pieceOf, type Block, type Floor, type Piece } from './debris';
 import { near, WALL, type Part } from './fracture';
 import { Fracturer } from './fracturer';
@@ -138,6 +139,44 @@ export class BuildingsModule implements GameModule {
   private world!: World;
   private fracturer: Fracturer | null = null;
   private debris: Debris | null = null;
+  private player?: PlayerModule;
+  private nextFall = 0;
+  private falls: { id: string; bounds: THREE.Box3; fall: number; speed: number }[] = [];
+
+  trackPlayerFalls(player: PlayerModule): void {
+    this.player = player;
+  }
+
+  private updatePlayerFalls(dt: number): void {
+    const player = this.player;
+    if (!player?.health.alive || !this.falls.length) return;
+    const position = player.rigidBody.translation();
+    this.falls = this.falls.filter(section => {
+      const { bounds } = section;
+      // A section remains a hazard through its visual breakup. Its path ends at ground
+      // level, and standing structure between it and the player still provides cover.
+      const bottom = bounds.min.y - section.fall;
+      section.speed += GRAVITY * dt;
+      const motion = Math.max(section.speed * dt, -Math.max(0, bottom - this.ground));
+      const radius = player.look.height / 2;
+      if (motion < 0 && -section.speed >= player.health.settings.collapseMin
+        && Math.max(position.x, player.stepStart.x) >= bounds.min.x - radius
+        && Math.min(position.x, player.stepStart.x) <= bounds.max.x + radius
+        && Math.max(position.z, player.stepStart.z) >= bounds.min.z - radius
+        && Math.min(position.z, player.stepStart.z) <= bounds.max.z + radius
+        && position.y + radius >= bottom + motion && position.y - radius <= bounds.max.y - section.fall) {
+        const ceiling = this.floorAt(position.x, bounds.min.y, position.z).y;
+        if (ceiling <= position.y + radius && player.sweptBy(
+          bounds.clone().translate(new THREE.Vector3(0, -section.fall, 0)), new THREE.Vector3(0, motion, 0),
+        )) {
+          player.health.hit('collapse', section.id, -section.speed);
+          return false;
+        }
+      }
+      section.fall -= motion;
+      return bottom + motion > this.ground;
+    });
+  }
   private publicSites: PublicSites | null = null;
   private skippedPublicSites: PublicSiteKind[] = [];
   private readonly wrecks: Wreck[] = [];
@@ -170,9 +209,11 @@ export class BuildingsModule implements GameModule {
     this.ground = ROAD_SETTINGS.kerbHeight;
     this.world = world;
     const city = world.city;
-    const protectedPoints = [...(city.pickups ?? []), ...(city.plants ?? []), ...(city.cars ?? []), city.player, ...(city.pickupStart ? [city.pickupStart] : [])];
+    const protectedPoints = [...(city.pickups ?? []), ...(city.food ?? []), ...(city.plants ?? []), ...(city.cars ?? []), city.player, ...(city.pickupStart ? [city.pickupStart] : [])];
     const layout = planTownLayout(town, this.settings, zoneSettings(city), world.seed, city.buildings, city.publicSites,
-      protectedPoints.map(({ x, z }) => [x, z]), city.policeStation, city.fireStation);
+      protectedPoints.map(({ x, z }) => [x, z]), city.policeStation, city.fireStation, city.hospital, city.secondHospital);
+    if (city.hospital && layout.skipped.includes('hospital'))
+      throw new Error('Invalid city file: hospital needs room for two emergency bays');
     if (city.fireStation && layout.skipped.includes('fire-station'))
       throw new Error('Invalid city file: fireStation requires a free lot with room for its garage and apron');
     if (city.policeStation && layout.skipped.includes('police-station'))
@@ -937,21 +978,32 @@ export class BuildingsModule implements GameModule {
     if (failing) this.crumble(built, failing.storey, failing.side);
     const middle = built.box.getCenter(new THREE.Vector3());
     for (const group of wreck.unsupported()) {
+      const area = group.reduce((sum, index) => sum + wreck.f.parts[index].area, 0);
+      const health = this.player?.health;
+      if (health?.alive && area >= health.settings.collapseArea) {
+        const bounds = new THREE.Box3();
+        for (const index of group) {
+          const [x0, y0, z0, x1, y1, z1] = wreck.f.parts[index].box;
+          bounds.expandByPoint(new THREE.Vector3(x0, y0, z0));
+          bounds.expandByPoint(new THREE.Vector3(x1, y1, z1));
+        }
+        this.falls.push({ id: String(++this.nextFall), bounds, fall: 0, speed: 0 });
+      }
       if (group.length === 1) {
         this.takePart(built, group[0]);
         continue;
       }
       const pieces = this.chunksOf(wreck, group).map((chunk) => this.takeChunk(built, chunk));
       this.collapseFires(built, pieces);
-      const area = pieces.reduce((s, p) => s + p.area, 0);
-      const centre = pieces.reduce((c, p) => c.addScaledVector(p.at, p.area), new THREE.Vector3()).divideScalar(area || 1);
+      const visualArea = pieces.reduce((s, p) => s + p.area, 0);
+      const centre = pieces.reduce((c, p) => c.addScaledVector(p.at, p.area), new THREE.Vector3()).divideScalar(visualArea || 1);
       // It leans towards the hole, else outwards.
       const towards = (wreck.last ?? middle).clone().sub(centre).setY(0);
       if (towards.lengthSq() < 1) towards.copy(centre).sub(middle).setY(0);
       if (towards.lengthSq() < 1e-6) towards.set(1, 0, 0);
       const axis = new THREE.Vector3(0, 1, 0).cross(towards.normalize()).normalize();
-      this.world.sound.emit('collapse', centre.x, centre.y, centre.z, Math.sqrt(area) / SOUND_SETTINGS.cues.collapseSize);
-      this.debris!.fall({ pieces, velocity: new THREE.Vector3(), axis, leanSpeed: 0, leaned: 0, from: centre.y, area, owner: wreck });
+      this.world.sound.emit('collapse', centre.x, centre.y, centre.z, Math.sqrt(visualArea) / SOUND_SETTINGS.cues.collapseSize);
+      this.debris!.fall({ pieces, velocity: new THREE.Vector3(), axis, leanSpeed: 0, leaned: 0, from: centre.y, area: visualArea, owner: wreck });
     }
   }
 
@@ -1067,6 +1119,7 @@ export class BuildingsModule implements GameModule {
     }
     this.publicSites?.updateWallSupport((id, [x, y, z]) => this.wallStands(this.byId.get(id), x, y, z));
     this.debris?.update(dt);
+    this.updatePlayerFalls(dt);
     for (const w of this.wrecks) w.redraw();
   }
 
@@ -1149,6 +1202,10 @@ export class BuildingsModule implements GameModule {
     const wreck = built.wreck;
     return !wreck || wreck.f.parts.some((part, i) => wreck.standing[i] &&
       near(part, x, this.ground + y, z, this.settings.publicSites.damage.supportTolerance));
+  }
+
+  intakeOpen(id: string, stall: string): boolean {
+    return this.serviceGarageOpen(id) && !!this.publicSites?.fixtureStanding(id, 'intake-' + stall);
   }
 
   serviceGarageOpen(id: string): boolean {

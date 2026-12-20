@@ -15,6 +15,15 @@ export const ROAD_SETTINGS = {
   /** Distance between the starts of two centre-line dashes, and the dash length. */
   dashEvery: 6,
   dashLength: 3,
+  bicycle: {
+    /** Track width and paved buffer per direction, in metres. */
+    width: 1.8,
+    buffer: 0.65,
+    /** Minimum length before reserving space for tracks and junction transitions. */
+    minLength: 36,
+    /** Beyond this corner angle, a change in kerb width would need a long taper. */
+    maxCornerAngle: 155,
+  },
   lots: {
     /** Lot size relative to `lotArea`: `near + (far - near) * distance from the centre`. */
     sizeNear: 0.55,
@@ -36,6 +45,7 @@ export const ROAD_SETTINGS = {
   },
   colors: {
     asphalt: PALETTE.ground.asphalt,
+    bicycle: PALETTE.bicycle.track,
     mark: PALETTE.ground.mark,
     sidewalk: 0xb9b6ac,
     kerb: 0x8f8c84,

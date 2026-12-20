@@ -17,6 +17,8 @@ three weapons and the nuke. The sandbox URL option `&cheats=1` starts with all w
 the pickups. `mc.snapshot().inventory`, `mc.snapshot().pickups` and `mc.pickup(id)` expose the state.
 Try `?scenario=guns-square` for a fixed route past the AK-47, the pistol and the wall by the launcher.
 
+The sandbox can also start with the three portable weapons from the menu. Finding the square's pistol pickup still unlocks the nuke with that switch enabled. For player damage and food pickups, see [Player health](game.md#player-health).
+
 ## Guns
 
 Two guns, first person only: **1** a Beretta 92F (`pistol`), **2** an AK-47 (`rifle`); **3** is the
@@ -73,6 +75,10 @@ works the charging handle after an empty one) only draw.
   40 m. Rays only see bodies after the first step.
 
 ## Damage to people
+
+A mounted cyclist uses the normal person hit zones and injury reporting. After damage is
+applied, the bicycle module decides whether the cyclist falls or escapes. The bicycle frame
+has its own surfaces and health. [Bicycles in traffic](cars.md#bicycles-in-traffic)
 
 Defined once for every model. **Children (`boy`, `girl`, `child`) are never wounded**
 (a deliberate limit, keep it): bullets are not tested against them, and gunfire nearby makes them

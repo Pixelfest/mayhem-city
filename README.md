@@ -13,6 +13,12 @@ npx playwright install chromium   # once, for the browser tests
 npm run dev                        # http://localhost:5173
 ```
 
+Open [Mayhem City](http://localhost:5173/) to choose **Play**, **Missions**, **Test**,
+**Options** or **Cheats**. **Play** creates a sandbox with the seed, lots, people, cars and
+starting camera you choose. **Options** saves a graphics preset and individual rendering
+settings. **Cheats** offers full health and the three portable weapons for new sandbox cities
+in the current browser session. **Main menu** takes you back from the game.
+
 URL options: `?scenario=empty&seed=7&detail=low&view=fps&projection=ortho&paused=1`. `&perf=1`
 opens the timing overlay (also the **I** key): where each frame's time goes, per module, see
 [Frame rate](docs/game.md#frame-rate-and-the-timing-overlay). `&sound=0` starts with the sound off
@@ -32,12 +38,19 @@ default 1; see [Damage to buildings](docs/buildings.md#damage-to-buildings)).
 `&style=house-vakwerk` builds every building of that style's type in that style, each a version of
 its own (the styles are in `src/buildings/styles.ts`; see [Styles](docs/buildings.md#styles)).
 
-**Sandbox:** the home page opens a generated town in first person. Walk onto the square to
+**Sandbox:** open **Play** from the main menu, or use `?scenario=sandbox`. Walk onto the square to
 pick up the pistol. Two other ground rings mark the AK-47 and launcher elsewhere in town.
 Approach a weapon to collect and equip it. Finding the pistol unlocks both outer pickups and
 the nuke panel. Use **1–3** or the wheel to switch among owned weapons. Reloading the page
 starts the same seed with empty hands. Add `&cheats=1` to start with all three weapons and the
-nuke available. See [Guns and damage](docs/combat.md#weapon-pickups).
+nuke available. The menu's **Give all weapons** switch leaves the pistol pickup available
+as the way to unlock the nuke. See [Guns and damage](docs/combat.md#weapon-pickups).
+
+**Health:** sandbox and missions start at 100%. Police fire, moving cars, blasts and falling
+building sections can hurt you. Walk over a floating burger, sausage roll or slice of pie to
+heal. A fatal hit drops the camera before **Restart city** or **Restart mission** appears.
+See [Player health](docs/game.md#player-health) and try `?scenario=health-food`,
+`?scenario=health-sources` or `?scenario=health-mission`.
 
 **Public buildings.** The sandbox reserves lots for a town hall, a library, a church, a mosque, a fuel station, a windmill, a furniture store, a corner grill, a terrace and two freestanding sculptures.
 Open `/?scenario=public-buildings` to start opposite the hall, or `/?scenario=public-town` to see
@@ -50,6 +63,12 @@ shop and forecourt. Each pump can break independently. Open `/?scenario=public-w
 the sails turn, then hit the hub to dislodge them. Open `/?scenario=public-furniture-store` for
 the hall, parking bays and roadside sign, or `/?scenario=public-fast-food` for the corner grill. Open `/?scenario=public-terrace`
 to walk between two seating areas with independently breakable furniture. See [Public sites](docs/buildings.md#public-sites).
+
+Open [Ambulance pickup](./?scenario=ambulance-pickup) to follow one patient from injury to
+hospital. In [Ambulances in traffic](./?scenario=ambulance-traffic), two vans share the
+forecourt and respond to separate patients among cars and pedestrians. In
+[Emergency diversion](./?scenario=ambulance-diversion), destroy the original hospital during
+transport to send the ambulance to another one. See [Ambulance pickup](docs/game.md#ambulance-pickup).
 
 Open [Police station](./?scenario=police-station) to inspect the public entrance and the patrol
 sedan and response van in the two marked garage bays. Open [First police response](./?scenario=police-response)
@@ -86,7 +105,19 @@ starting view of the walker and two bystanders.
 the number of people per lot, and opens a generated town with buildings, in first person ("Walk around") or from above. It
 opens `?scenario=sandbox&seed=<seed>&lots=<lots>&people=<n>&view=fps`, which you can also type.
 
-**Scenario picker:** `http://localhost:5173/scenarios.html` (also the "Scenarios" link in the
+Open [Bicycles at a crossroads](./?scenario=bicycle-traffic) to watch a car turn across the
+red cycle track and a cyclist merge into the westbound lane. Start on the south zebra crossing,
+press V for first person, and walk onto the sidewalk to let the other cyclist and the car
+behind it proceed.
+Zoom out in top view to watch the sedan and the fire engine on the outer streets. They start
+to pass, brake and pull back for the oncoming vehicles, then pass once the road is clear.
+
+Open [Bicycle damage with seed 1](./?scenario=bicycle-hit&seed=1) or
+[Bicycle damage with seed 8](./?scenario=bicycle-hit&seed=8). Aim at the rider's torso
+and fire once. With seed 1 the rider falls and the ambulance comes to collect them.
+Press V for a view of the pickup. With seed 8 the injured rider pedals away.
+
+**Scenario picker:** **Test** in the main menu, or `http://localhost:5173/scenarios.html` (also the "Scenarios" link in the
 game). Scenarios: `empty`, `shooting-range`, `rocket-range` (people at set distances from a marked spot,
 and buildings to break up and bring down), `wounds`, `deaths`, `sandbox`, `mission01`, `mission01-check`, `guns-square` (fixed pickup route with a wall), `town-buildings` (a town of about 200
 lots with buildings, gardens, car parks, street trees, people and cars; `&seed=`, `&lots=`, `&people=`, `&cars=`),

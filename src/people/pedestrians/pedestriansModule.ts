@@ -198,13 +198,14 @@ export class PedestriansModule implements GameModule {
     const town = world.modules.find((m): m is RoadsModule => m.id === 'roads')?.town;
     const { town: spec, settings } = world.city;
     const wanted = spec ? spec.buildings !== false : settings?.people !== undefined;
-    if (!this.fixture && (!town || (!this.mission && (!wanted || this.settings.perLot === 0)))) return;
+    if (!this.fixture && (!town || (!this.mission && !world.city.hospital && (!wanted || this.settings.perLot === 0)))) return;
 
     const trunks = world.get<FoliageModule>('foliage').plants.filter((p) => p.species === 'tree').map((p): Point => [p.x, p.z]);
     const s = this.settings;
     this.buildings = world.get<BuildingsModule>('buildings');
     this.network = this.fixture ?? buildNetwork(town!, this.buildings.lots, trunks, s, world.seed);
     this.hasPublicDoors = this.network.doors.some((door) => door.publicSite);
+    if (!this.mission && !this.fixture && (!wanted || this.settings.perLot === 0)) return;
     this.makeGrid();
     for (const [x, z] of trunks) {
       const c = this.cell(x, z);

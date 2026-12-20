@@ -1,4 +1,6 @@
 import type { FireRegistry } from '../fire/registry';
+import type { BicyclesModule } from '../bicycles/bicyclesModule';
+import type { AmbulanceService } from '../services/ambulance';
 import type { FireService } from '../services/fire';
 import type { PoliceService } from '../services/police';
 import RAPIER from '@dimforge/rapier3d-compat';
@@ -134,7 +136,9 @@ export interface WorldSnapshot {
   timeScale: number;
   paused: boolean;
   detail: DetailLevel;
-  camera: { mode: ViewMode; projection: Projection; x: number; y: number; z: number };
+  graphics: ReturnType<Game['graphicsSnapshot']>;
+  food: ReturnType<Game['pickups']['foodSnapshot']>;
+  camera: { mode: ViewMode; projection: Projection; x: number; y: number; z: number; roll: number };
   player: ReturnType<Game['player']['snapshot']>;
   people: ReturnType<Game['people']['snapshot']>;
   pistol: ReturnType<Game['pistol']['snapshot']>;
@@ -153,7 +157,9 @@ export interface WorldSnapshot {
   publicSites: ReturnType<Game['buildings']['publicSitesSnapshot']>;
   foliage: ReturnType<Game['foliage']['snapshot']>;
   cars: ReturnType<CarsModule['snapshot']>;
+  bicycles: ReturnType<BicyclesModule['snapshot']>;
   police?: ReturnType<PoliceService['snapshot']>;
+  ambulance?: ReturnType<AmbulanceService['snapshot']>;
   fire: ReturnType<FireRegistry['snapshot']> & Partial<ReturnType<FireService['snapshot']>>;
   /** Sound cues so far, per sound (`core/sound.ts`): what the world said made a noise. */
   sound: ReturnType<Game['world']['sound']['snapshot']>;
@@ -317,7 +323,9 @@ export function createTestApi(game: Game): MayhemTestApi {
         timeScale: clock.timeScale,
         paused: clock.paused,
         detail: game.detail,
-        camera: { ...cam, x: round(cam.x, 2), y: round(cam.y, 2), z: round(cam.z, 2) },
+        graphics: game.graphicsSnapshot(),
+        food: game.pickups.foodSnapshot(),
+        camera: { ...cam, x: round(cam.x, 2), y: round(cam.y, 2), z: round(cam.z, 2), roll: round(game.rig.mode === 'fps' ? game.rig.perspective.rotation.z : 0, 3) },
         player: game.player.snapshot(),
         people: game.people.snapshot(),
         roads: game.roads.snapshot(),
@@ -335,10 +343,12 @@ export function createTestApi(game: Game): MayhemTestApi {
         mission: game.mission?.snapshot() ?? null,
         pedestrians: game.world.get<PedestriansModule>('pedestrians').snapshot(),
         cars: game.world.get<CarsModule>('cars').snapshot(),
+        bicycles: game.world.get<BicyclesModule>('bicycles').snapshot(),
         fire: {
           ...game.world.get<FireRegistry>('fire').snapshot(),
           ...(game.world.city.fireStation ? game.world.get<FireService>('fire-service').snapshot() : {}),
         },
+        ...(game.world.city.hospital ? { ambulance: game.world.get<AmbulanceService>('ambulance').snapshot() } : {}),
         ...(game.world.city.policeStation ? { police: game.world.get<PoliceService>('police').snapshot() } : {}),
         sound: game.world.sound.snapshot(),
         gore: game.world.get<GoreModule>('gore').snapshot(),

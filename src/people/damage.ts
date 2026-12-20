@@ -33,7 +33,7 @@ export const ARM_ZONES: readonly Zone[] = ['upperArm', 'forearm', 'hand'];
 export const LEG_ZONES: readonly Zone[] = ['thigh', 'shin', 'foot'];
 
 export const DAMAGE_TO_KILL = 6;
-export const PARTS_LOST_TO_KILL = 3;
+export const PARTS_LOST_TO_KILL = 2;
 
 /** What hits someone: one of the guns, or anything else (rubble, a blast) that counts as the pistol. */
 export type Gun = 'pistol' | 'rifle';

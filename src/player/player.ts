@@ -6,6 +6,7 @@ import type { GameModule } from '../core/module';
 import { GRAVITY, type World } from '../core/world';
 import { personCapsule } from '../people/people';
 import { applyWalk, buildPerson, personDims, randomLook, type PersonLook } from '../people/personModel';
+import { PlayerHealth } from './health';
 import { SOUND_SETTINGS } from '../audio/settings';
 
 export const WALK_SPEED = 5;
@@ -27,6 +28,8 @@ export const idleIntent = (): PlayerIntent => ({ forward: 0, right: 0, run: fals
 /** You: a person moved by Rapier's character controller (walks, collides, steps up, jumps). */
 export class PlayerModule implements GameModule {
   readonly id = 'player';
+  readonly health = new PlayerHealth();
+  readonly stepStart = new THREE.Vector3();
   intent: PlayerIntent = idleIntent();
   /** Heading, three.js rotation.y in radians (0 = facing north). Set directly by mouse look. */
   yaw = 0;
@@ -48,6 +51,7 @@ export class PlayerModule implements GameModule {
 
   init(world: World): void {
     this.world = world;
+    this.health.init(world);
     const spawn = world.city.player;
     this.look = randomLook(world.rng.fork('player'), 'male', DEFAULT_STYLE.male);
     this.mesh = buildPerson(this.look);
@@ -72,7 +76,12 @@ export class PlayerModule implements GameModule {
   }
 
   update(dt: number): void {
-    const { forward, right, run, jump } = this.intent;
+    this.stepStart.copy(this.position);
+    if (this.health.phase === 'dead' || (this.health.phase === 'dying' && this.grounded)) {
+      this.body.setNextKinematicTranslation(this.body.translation());
+      return;
+    }
+    const { forward, right, run, jump } = this.health.alive ? this.intent : idleIntent();
     let mx = 0;
     let mz = 0;
     const len = Math.hypot(forward, right);
@@ -133,6 +142,7 @@ export class PlayerModule implements GameModule {
 
   /** Put the player somewhere at once (double-click in the top view, tests). */
   teleport(x: number, z: number, facing?: number): void {
+    if (!this.health.alive) return;
     const p = { x, y: this.groundHeight(x, z) + this.centerY + 0.02, z };
     this.body.setTranslation(p, true);
     this.body.setNextKinematicTranslation(p);
@@ -173,6 +183,23 @@ export class PlayerModule implements GameModule {
     return hit ? from - hit.timeOfImpact : 0;
   }
 
+  /** Sweep the player capsule and a moving box in the same step. */
+  sweptBy(box: THREE.Box3, delta: THREE.Vector3, rotation = new THREE.Quaternion(), movingPlayer = true): boolean {
+    const cap = personCapsule(this.look.height);
+    const end = this.body.translation();
+    const foot = new THREE.Vector3(end.x, end.y - cap.centerY, end.z);
+    const start = movingPlayer ? this.stepStart : foot;
+    const playerDelta = foot.clone().sub(start);
+    const centre = box.getCenter(new THREE.Vector3());
+    const half = box.getSize(new THREE.Vector3()).multiplyScalar(0.5);
+    const body = start.clone().add(new THREE.Vector3(0, cap.centerY, 0));
+    if (centre.distanceToSquared(body) > (half.length() + cap.centerY + delta.length() + playerDelta.length()) ** 2) return false;
+    return new RAPIER.Capsule(cap.halfHeight, cap.radius).castShape(
+      body, new THREE.Quaternion(), playerDelta, new RAPIER.Cuboid(half.x, half.y, half.z),
+      centre, rotation, delta, 0, 1, true,
+    ) !== null;
+  }
+
   /** Your physics body, so your own bullets can leave it out. */
   get rigidBody(): RigidBody {
     return this.body;
@@ -203,6 +230,7 @@ export class PlayerModule implements GameModule {
       facing: round(yawToFacing(this.yaw), 2),
       grounded: this.grounded,
       height: round(this.look.height, 3),
+      ...this.health.snapshot(),
     };
   }
 

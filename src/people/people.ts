@@ -28,10 +28,18 @@ export interface Person {
   phase: number;
   /** Hit or frightened: posed and moved by casualties.ts from then on. */
   wounded: boolean;
+  /** Medical transport owns the pose and position. */
+  inCare?: boolean;
+  /** Responders are in sight. Pause flight while they approach. */
+  awaitingAid?: boolean;
   /** Goes up whenever the model is re-posed or moved, so it is drawn again. */
   revision: number;
   /** Indoors (pedestrians): not there to be seen, hit or frightened. */
   away: boolean;
+  /** A bicycle driver already represents this person in the traffic index. */
+  cycling?: boolean;
+  /** A mounted rider delegates the response after the normal injury has been applied. */
+  mountedHit?: (forced: boolean) => void;
   /** Blown to pieces: not there at all any more. */
   gone: boolean;
 }
@@ -215,6 +223,7 @@ export class PeopleModule implements GameModule {
     this.casualties.shoot(hit.person, hit, direction, from, gun);
     // Parts came off or a stump appeared: sort them into batches again.
     if (parts !== countParts(hit.person.mesh)) this.batches.refit(hit.person);
+    hit.person.mountedHit?.(false);
   }
 
   /** A blast at `at` tears limbs off someone or knocks them down. */
@@ -223,6 +232,7 @@ export class PeopleModule implements GameModule {
     const parts = countParts(person.mesh);
     this.casualties.blast(person, effect, at, force, source, sourceId);
     if (parts !== countParts(person.mesh)) this.batches.refit(person);
+    person.mountedHit?.(true);
   }
 
   /** What the detail level allows. */
@@ -234,6 +244,7 @@ export class PeopleModule implements GameModule {
   strike(person: Person, zone: 'head' | 'torso', at: THREE.Vector3, direction: THREE.Vector3, from: THREE.Vector3, drops: number): void {
     this.posed(person);
     this.casualties.strike(person, zone, at, direction, from, drops);
+    person.mountedHit?.(false);
   }
 
   /** A bullet passed from `a` to `b`. */

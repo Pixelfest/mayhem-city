@@ -73,7 +73,10 @@ Anything that changes the camera for a frame (near and far planes, in `renderer.
 before this, or the view test uses the previous planes.
 
 Someone blown to pieces has `gone` set: not drawn, not hit, not frightened, for good (`away` is
-only for being indoors).
+also covers being inside a service vehicle or carried by medics).
+During [ambulance transport](game.md#ambulance-pickup), `inCare` suspends casualty movement
+and posing. The stretcher displays the same full model, with the street capsule disabled.
+A person who has reached the hospital keeps their ID and recorded injuries.
 
 **Levels are about drawing only** (the user's concern: explosions and the like reach people nobody
 sees). Positions, capsules, walk phase and snapshots never depend on the camera. But a model that

@@ -13,7 +13,7 @@ import type { World } from '../core/world';
 import type { PeopleModule, Person } from '../people/people';
 import type { PedestriansModule } from '../people/pedestrians/pedestriansModule';
 import { isCrossing, type Way } from '../people/pedestrians/network';
-import type { PlayerModule } from '../player/player';
+import { RUN_SPEED, type PlayerModule } from '../player/player';
 import type { RoadsModule } from '../world/roads/roadsModule';
 import { ROAD_SETTINGS } from '../world/roads/settings';
 import { buildLanes, nearestLane, pointAt, reverseGaragePath, type LaneGraph, type LanePosition, type Segment } from './lanes';
@@ -162,6 +162,7 @@ export class CarsModule implements GameModule {
   private readonly parkedDrivers = new WeakMap<Car, Driver>();
   private readonly serviceCars: Car[] = [];
   private readonly stoppedTraffic = new Set<Car>();
+  readonly bicycleWrecks = new Set<TrafficObstacle>();
   private readonly trafficObstacles: TrafficObstacle[] = [];
   settings!: CarSettings;
   readonly models = new Map<CarStyle, CarModel>();
@@ -227,7 +228,7 @@ export class CarsModule implements GameModule {
           const a = net!.nodes[w.a];
           const b = net!.nodes[w.b];
           const l = Math.hypot(b.x - a.x, b.z - a.z) || 1;
-          return { centre: [(a.x + b.x) / 2, (a.z + b.z) / 2] as Point, across: [(b.x - a.x) / l, (b.z - a.z) / l] as Point };
+          return { centre: [(a.x + b.x) / 2, (a.z + b.z) / 2] as Point, across: [(b.x - a.x) / l, (b.z - a.z) / l] as Point, halfAcross: w.halfAcross };
         });
       this.lanes = buildLanes(town.graph, this.settings, jaywalks);
       this.traffic = new Traffic(this.lanes, this.settings);
@@ -242,10 +243,15 @@ export class CarsModule implements GameModule {
         }
       this.townCars(world, rng);
     }
+    let hospitalStaffed = false;
     for (const { publicSite } of this.buildings?.lots ?? []) {
       if (!publicSite) continue;
+      if (publicSite.kind === 'hospital') {
+        if (hospitalStaffed) continue;
+        hospitalStaffed = true;
+      }
       for (const stall of publicSite.serviceStalls ?? []) {
-        const style = stall.id === 'fire-engine' ? 'truck-fire' : stall.id === 'patrol' ? 'sedan-police' : 'van-police';
+        const style = stall.id === 'ambulance' || stall.id === 'reserve' ? 'van-ambulance' : stall.id === 'fire-engine' ? 'truck-fire' : stall.id === 'patrol' ? 'sedan-police' : 'van-police';
         const paint = this.paintFor(style, rng.fork(stall.id), style === 'truck-fire' ? 'red' : 'white');
         const colour = style === 'truck-fire' ? this.settings.fireEngine.colour : paint.colour;
         const car = this.addParked(`${publicSite.id}-${stall.id}`, style, paint.paint, colour,
@@ -298,7 +304,7 @@ export class CarsModule implements GameModule {
     }
     const driving = Math.round(owners.length * s.drivingShare);
     const looks = rng.fork('looks');
-    const { 'sedan-police': _patrol, 'van-police': _response, 'truck-fire': _fire, ...civilianMix } = s.mix;
+    const { 'sedan-police': _patrol, 'van-police': _response, 'truck-fire': _fire, 'van-ambulance': _ambulance, ...civilianMix } = s.mix;
     const car = (n: number) => {
       const style = pick(civilianMix, looks);
       return { id: `car-${n}`, style, ...this.paintFor(style, looks) };
@@ -796,11 +802,43 @@ export class CarsModule implements GameModule {
     this.trimMarks();
   }
 
+  private playerImpact = 0;
+  private readonly playerContact = new Set<Car>();
+  private readonly previousPlayerTraffic = new Map<Car, THREE.Vector3>();
+
+  private hitPlayer(dt: number): void {
+    const player = this.player;
+    if (!player?.health.alive || dt <= 0 || !this.previousPlayerTraffic.size) return;
+    const playerDelta = player.position.clone().sub(player.stepStart);
+    for (const [car, previous] of this.previousPlayerTraffic) {
+      if (car.damage.wrecked || car.nuked) {
+        this.playerContact.delete(car);
+        continue;
+      }
+      const movement = new THREE.Vector3(car.x, car.y, car.z).sub(previous);
+      const rotation = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), facingToYaw(car.facing));
+      const m = this.model(car.style);
+      const bounds = new THREE.Box3().setFromCenterAndSize(
+        previous.clone().add(new THREE.Vector3(0, m.height / 2, 0)), new THREE.Vector3(m.width, m.height, m.length));
+      const speed = movement.clone().sub(playerDelta).length() / dt;
+      if (movement.lengthSq() > 0 && speed > player.health.settings.trafficMin && !this.playerContact.has(car)
+        && player.sweptBy(bounds, movement, rotation)) {
+        player.health.hit('traffic', car.id + ':' + (++this.playerImpact), speed);
+        this.playerContact.add(car);
+      }
+      if (this.playerContact.has(car)) {
+        bounds.translate(movement);
+        if (!player.sweptBy(bounds, new THREE.Vector3(), rotation, false)) this.playerContact.delete(car);
+      }
+    }
+  }
+
   private emergencyTime = 0;
   private physicsReady = false;
   private readonly burningCars = new Set<Car>();
 
-  afterPhysics(): void {
+  afterPhysics(dt: number): void {
+    this.hitPlayer(dt);
     this.physicsReady = true;
     if (!this.fires) return;
     for (const car of this.burningCars)
@@ -808,6 +846,23 @@ export class CarsModule implements GameModule {
   }
 
   update(dt: number): void {
+    this.previousPlayerTraffic.clear();
+    const player = this.player;
+    if (player?.health.enabled && player.health.alive) {
+      const { x, z } = player.position;
+      const traffic = this.settings.traffic;
+      const movement = dt * (RUN_SPEED + Math.max(traffic.maxSpeed, traffic.flee.speed));
+      for (const car of this.cars) {
+        if (!car.driver && !this.departures.has(car) && !this.playerContact.has(car)) continue;
+        const design = this.settings.models[car.style];
+        const radius = Math.hypot(design.width, this.model(car.style).length) / 2 + player.look.height / 2 + movement;
+        if (Math.abs(car.x - x) <= radius && Math.abs(car.z - z) <= radius) {
+          this.previousPlayerTraffic.set(car, new THREE.Vector3(car.x, car.y, car.z));
+        } else {
+          this.playerContact.delete(car);
+        }
+      }
+    }
     this.emergencyTime += dt;
     this.burnAndSmoke(dt);
     for (const car of this.serviceCars) {
@@ -820,7 +875,7 @@ export class CarsModule implements GameModule {
       return;
     }
     this.people.length = 0;
-    for (const p of this.crowd?.people ?? []) if (!p.away && !p.gone) this.people.push({ x: p.mesh.position.x, z: p.mesh.position.z });
+    for (const p of this.crowd?.people ?? []) if (!p.away && !p.gone && !p.cycling) this.people.push({ x: p.mesh.position.x, z: p.mesh.position.z });
     if (this.player) this.people.push({ x: this.player.position.x, z: this.player.position.z });
     this.trafficObstacles.length = 0;
     const addObstacle = (car: Car) => {
@@ -830,6 +885,7 @@ export class CarsModule implements GameModule {
         halfLength: model.length / 2, halfWidth: model.width / 2, v: 0 });
     };
     for (const car of this.stoppedTraffic) addObstacle(car);
+    for (const wreck of this.bicycleWrecks) this.trafficObstacles.push(wreck);
     for (const [car, trip] of this.departures) if (trip.travelled > 0 || trip.reverse) addObstacle(car);
     this.traffic.step(dt, this.people, this.trafficObstacles);
     this.honk(dt);
@@ -1325,6 +1381,7 @@ export class CarsModule implements GameModule {
           return { x: round(p.x, 3), y: round(p.y, 3), z: round(p.z, 3) };
         }),
         cause: d ? d.cause : null,
+        ...(d?.overtake ? { overtaking: { rider: d.overtake.bicycle.id, phase: d.overtake.phase } } : {}),
         signal: d ? d.signal : 0,
         braking: d ? d.braking : false,
         on: d ? this.lanes!.segments[d.seg].kind : null,

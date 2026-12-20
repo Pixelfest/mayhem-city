@@ -1,4 +1,8 @@
+import { BLAST_SETTINGS } from '../blast/settings';
+import type { AmbulanceService } from '../services/ambulance';
 import type { FireService } from '../services/fire';
+import { Officers } from '../services/officers';
+import { POLICE_SETTINGS } from '../services/settings';
 import type { PoliceService } from '../services/police';
 import RAPIER from '@dimforge/rapier3d-compat';
 import type { SessionProfile } from '../game/inventory';
@@ -27,6 +31,8 @@ export interface Scenario {
   /** Name of the file in public/cities/ (without .json). */
   city: string;
   profile?: SessionProfile;
+  /** Enable player damage in a test scenario. */
+  health?: boolean;
   /** Fixed outdoor walk network for a mission check. */
   walkNetwork?: WalkNetwork;
   view?: ViewMode;
@@ -35,6 +41,16 @@ export interface Scenario {
   prepare?(city: CityData, seed: number): CityData;
   /** Runs after the world is built, before the first frame. */
   setup?(game: Game): void | Promise<void>;
+}
+
+async function healthRangeOfficer(game: Game, x: number, z: number): Promise<void> {
+  const officer = game.people.spawn(game.world, { id: 'range-officer', kind: 'male', x, z, facing: 0 });
+  const patrol = new Officers(game.world, game.people, game.player, { ...POLICE_SETTINGS, walkSpeed: 0 });
+  await game.world.add({
+    id: 'health-range-officer',
+    update(dt) { patrol.update(dt, [officer], [game.player.position.x, game.player.position.z]); },
+    dispose() { patrol.dispose(); },
+  });
 }
 
 function facePublicEntrance(kind: PublicSiteKind, distance: number): Scenario['setup'] {
@@ -47,7 +63,86 @@ function facePublicEntrance(kind: PublicSiteKind, distance: number): Scenario['s
   };
 }
 
+export function prepareCasualties(game: Pick<Game, 'world' | 'people'>): void {
+  const x = -4.4;
+  const z = 24;
+  const direction = new THREE.Vector3(1, 0, 0);
+  const walking = game.people.spawn(game.world, { id: 'walking-patient', x, z: z + 12, facing: 0 });
+  const chest = new THREE.Vector3(x, 1.2, z + 12);
+  game.people.strike(walking, 'torso', chest, direction, chest.clone().sub(direction), 0);
+  const scared = game.people.spawn(game.world, { id: 'bystander', x, z: z - 5, facing: 0 });
+  game.people.casualties.panic(scared, chest, 0, BLAST_SETTINGS.people);
+  const crawler = game.people.spawn(game.world, { id: 'crawler', x, z, facing: 0 });
+  const point = new THREE.Vector3(x, 0.3, z);
+  game.people.shoot({ person: crawler, point, distance: 1, zone: 'shin', side: 'L' },
+    direction, point.clone().sub(direction));
+}
+
+function ambulancePickup(game: Game): void {
+  const service = game.world.get<AmbulanceService>('ambulance');
+  const [x, z] = service.exercisePoint();
+  const patient = game.people.spawn(game.world, { id: 'patient', x, z, facing: 0 });
+  game.people.casualties.stayAtInjurySite = patient.id;
+  const chest = new THREE.Vector3(x, 1.2, z);
+  const direction = new THREE.Vector3(1, 0, 0);
+  game.people.strike(patient, 'torso', chest, direction, chest.clone().sub(direction), 0);
+  facePublicEntrance('hospital', 5)?.(game);
+}
+
 export const SCENARIOS: Scenario[] = [
+  {
+    id: 'health-food',
+    title: 'Health and food',
+    description: 'Try the three snacks. A rocket at your feet is lethal, while a blast farther away leaves room for a snack.',
+    city: 'empty',
+    view: 'fps',
+    health: true,
+    prepare: city => ({ ...city, people: [], food: [
+      { kind: 'burger', x: 0, z: -3 }, { kind: 'sausage', x: -3, z: -3 }, { kind: 'pie', x: 3, z: -3 },
+    ] }),
+  },
+  {
+    id: 'health-sources',
+    title: 'Player damage sources',
+    description: 'Test explosives and structural collapse at the apartments, traffic on the southern road, and a police sightline beside the bungalow.',
+    city: 'rocket-range',
+    view: 'fps',
+    health: true,
+    prepare: city => ({
+      ...city, people: [],
+      cars: [
+        { id: 'lead-car', style: 'sedan-notchback', drive: true, x: -40, z: 0, facing: 90 },
+        { id: 'second-car', style: 'sedan-notchback', drive: true, x: -63, z: 0, facing: 90 },
+      ],
+      settings: {
+        ...city.settings,
+        health: { trafficScale: 3 },
+        cars: { perLot: { core: 0, inner: 0, outskirts: 0 }, traffic: { blastStop: 0.25, shock: 0.25 } },
+      },
+    }),
+    setup: async game => {
+      const house = game.buildings.list().find(b => b.style === 'house-bungalow')!;
+      const south = Math.max(...house.outline.map(([, z]) => z));
+      const x = house.outline.reduce((sum, point) => sum + point[0], 0) / house.outline.length;
+      const z = south + 3;
+      await healthRangeOfficer(game, x, z);
+    },
+  },
+  {
+    id: 'health-mission',
+    title: 'Mission health check',
+    description: 'A police officer behind the starting point can interrupt the mission. Restart to reset the target, weapons, health and clock.',
+    profile: 'mission01',
+    city: 'empty',
+    view: 'fps',
+    walkNetwork: {
+      nodes: [{ x: 0, z: -16, ways: [0] }, { x: 0, z: -32, ways: [0] }],
+      ways: [{ a: 0, b: 1, kind: 'sidewalk', length: 16 }],
+      doors: [],
+    },
+    prepare: city => ({ ...city, people: [], food: [{ kind: 'burger', x: 3, z: 0 }] }),
+    setup: game => healthRangeOfficer(game, 0, 6),
+  },
   {
     id: 'empty',
     title: 'Empty field',
@@ -186,6 +281,42 @@ export const SCENARIOS: Scenario[] = [
       game.player.teleport(x - distance * dx / length, z - distance * dz / length,
         Math.atan2(dx, -dz) * 180 / Math.PI);
     },
+  },
+  {
+    id: 'ambulance-traffic',
+    title: 'Ambulances in traffic',
+    description: 'Two ambulances respond to a crawling casualty and a walking casualty among cars and pedestrians.',
+    city: 'junction',
+    view: 'top',
+    prepare: city => ({ ...city, publicSites: true, hospital: true, secondHospital: true, cars: [], settings: {
+      ...city.settings, people: { perLot: 6 }, cars: { drivingShare: 1, perLot: { core: 1, inner: 1, outskirts: 1 } },
+    } }),
+    setup: game => {
+      prepareCasualties(game);
+      facePublicEntrance('hospital', 5)?.(game);
+    },
+  },
+  {
+    id: 'ambulance-diversion',
+    title: 'Emergency diversion',
+    description: 'A second hospital can accept the patient if the original hospital is destroyed.',
+    city: 'public-buildings',
+    view: 'top',
+    prepare: city => ({ ...city, hospital: true, secondHospital: true, settings: {
+      ...city.settings, people: { perLot: 0 }, cars: { perLot: { core: 0, inner: 0, outskirts: 0 } },
+    } }),
+    setup: ambulancePickup,
+  },
+  {
+    id: 'ambulance-pickup',
+    title: 'Ambulance pickup',
+    description: 'Follow two medics from the hospital to a wounded pedestrian and back.',
+    city: 'public-buildings',
+    view: 'top',
+    prepare: (city) => ({ ...city, hospital: true, settings: {
+      ...city.settings, people: { perLot: 0 }, cars: { perLot: { core: 0, inner: 0, outskirts: 0 } },
+    } }),
+    setup: ambulancePickup,
   },
   {
     id: 'police-station',
@@ -506,6 +637,83 @@ export const SCENARIOS: Scenario[] = [
       game.rig.target.set(0, 0, 0);
       game.rig.placeTop();
     },
+  },
+  {
+    id: 'bicycle-traffic',
+    title: 'Bicycles at a crossroads',
+    description: 'Watch cars turn across the red cycle track and a cyclist merge into the westbound lane. On the outer streets, a sedan and a fire engine yield to oncoming traffic before passing cyclists.',
+    profile: 'test',
+    city: 'junction',
+    prepare: (city) => ({
+      ...city,
+      ground: { size: 920 },
+      roads: city.roads && {
+        ...city.roads,
+        nodes: city.roads.nodes.map(node => node.z < 0 ? { ...node, z: -360 } : node),
+        edges: city.roads.edges.map(edge => edge.a === 'n11' && edge.b === 'n12' || edge.a === 'n01' && edge.b === 'n11'
+          ? { ...edge, arterial: true } : edge),
+      },
+      cars: [
+        ...(city.cars ?? []).filter(car => car.id !== 'from-north').map(car => car.id === 'from-east' ? { ...car, x: 17 } : car),
+        { id: 'passing-sedan', style: 'sedan-notchback', drive: true, x: -68.4, z: -25, facing: 0 },
+        { id: 'passing-engine', style: 'truck-fire', drive: true, x: 71.6, z: -25, facing: 0 },
+        { id: 'oncoming-west', style: 'mpv-compact', drive: true, x: -71.6, z: -195, facing: 180 },
+        { id: 'oncoming-east', style: 'mpv-compact', drive: true, x: 68.4, z: -195, facing: 180 },
+      ],
+      people: [
+        { id: 'cyclist-south', kind: 'female', x: 1.6, z: 19, facing: 0 },
+        { id: 'cyclist-east', kind: 'male', x: 20, z: -4.8, facing: 270 },
+        { id: 'cyclist-sedan', x: -68.4, z: -46, facing: 0 },
+        { id: 'cyclist-engine', x: 71.6, z: -46, facing: 0 },
+      ],
+      bicycles: ['cyclist-south', 'cyclist-east', 'cyclist-sedan', 'cyclist-engine'].map(riderId => ({ riderId })),
+      settings: { ...city.settings, people: { perLot: 1 } },
+    }),
+    setup: (game) => {
+      game.ground.grid.visible = false;
+      const { lanes, traffic } = game.world.get<CarsModule>('cars');
+      if (!lanes || !traffic) throw new Error('Missing bicycle traffic lanes');
+      for (const driver of traffic.drivers) {
+        if (driver.id === 'oncoming-west' || driver.id === 'oncoming-east') driver.stun = 5;
+      }
+      // Fix the first manoeuvres so every run exercises the same turn and merge.
+      for (const [id, to] of [
+        ['bicycle:cyclist-east', 'n10'], ['from-east', 'n10'], ['from-west', 'n01'],
+        ['bicycle:cyclist-south', 'n01'], ['from-south', 'n01'],
+      ]) {
+        const driver = traffic.drivers.find(d => d.id === id);
+        const link = driver && lanes.segments[driver.seg].next
+          .map(next => lanes.segments[next])
+          .find(next => lanes.segments[next.next[0]].to === to && (!next.bicycleOnly || driver.bicycleSpeed !== undefined));
+        if (!driver || !link) throw new Error(`Missing route for ${id}`);
+        driver.route = [link.id, link.next[0]];
+      }
+      const zebra = lanes.crossings.find(
+        c => c.kind === 'zebra' && c.centre[1] > 0 && c.centre[1] < 15 && Math.abs(c.centre[0]) < 5,
+      );
+      if (!zebra) throw new Error('Missing south zebra crossing');
+      game.player.teleport(1.6, zebra.centre[1], 0);
+      game.rig.distance = 42;
+      game.rig.target.set(0, 0, 0);
+      game.rig.placeTop();
+    },
+  },
+  {
+    id: 'bicycle-hit',
+    title: 'Bicycle damage',
+    description: 'One cyclist rides past you. A torso hit makes the rider fall with seed 1 or flee with seed 8. Follow the medics after a fall or hit the bicycle frame separately.',
+    profile: 'test',
+    city: 'junction',
+    view: 'fps',
+    prepare: city => ({
+      ...city,
+      player: { x: -4.5, z: 20, facing: 90 },
+      publicSites: true,
+      hospital: true,
+      cars: [],
+      people: [{ id: 'hit-rider', x: 1.6, z: 20, facing: 0, seed: 7 }],
+      bicycles: [{ riderId: 'hit-rider' }],
+    }),
   },
   {
     id: 'zebra',

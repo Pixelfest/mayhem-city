@@ -22,6 +22,7 @@ import type { FireRegistry } from '../fire/registry';
 import { ruinFirePosition } from '../fire/ruinFire';
 import * as THREE from 'three';
 import type { BlastModule } from '../blast/blastModule';
+import type { BicyclesModule } from '../bicycles/bicyclesModule';
 import type { BuildingsModule } from '../buildings/buildingsModule';
 import type { CarsModule } from '../cars/carsModule';
 import type { DetailSettings } from '../core/detail';
@@ -138,6 +139,7 @@ export class NukeModule implements GameModule {
     private readonly cars: CarsModule,
     private readonly blast: BlastModule,
     private readonly fires?: FireRegistry,
+    private readonly bicycles?: BicyclesModule,
   ) {}
 
   private world!: World;
@@ -439,6 +441,7 @@ export class NukeModule implements GameModule {
         if (b.carsTo < b.fx.flatten)
           this.buildings.publicSitesWave(b.origin, b.carsTo, Math.min(f, b.fx.flatten), b.fx.vaporise);
         b.cars += this.cars.nuke(b.origin.x, b.origin.z, b.carsTo, f, b.fx.vaporise);
+        this.bicycles?.nuke(b.origin, b.carsTo, f, b.fx.vaporise);
         b.carsTo = f;
       }
       if (b.done >= 0) b.done += dt;

@@ -5,7 +5,7 @@
 import { area, centroid, clip, dist, lerp, positive, type Point } from '../../core/geometry2d';
 import { validateRoads, type RoadGraph, type TownSpec } from '../../core/roads';
 import type { Rng } from '../../core/rng';
-import { deriveTown, junctionStats } from './derive';
+import { deriveTown, faces, junctionStats, streetProfiles } from './derive';
 
 /** What every generated town must satisfy; a layout that does not is drawn again. */
 export const LIMITS = { maxArms: 4, sharpest: 45, shortest: 18 };
@@ -154,6 +154,7 @@ export function generateTown(rng: Rng, spec: TownSpec, lotSeed: number): RoadGra
     if (meetsLimits(candidate)) graph = candidate;
   }
   if (!graph) throw new Error(`No street layout within the junction limits in ${ATTEMPTS} attempts`);
+  if (spec.bicycleArterial) markBicycleArterial(graph);
   graph.areas = landUses(graph, rng.fork('areas'), radius);
 
   // Tune the lot size until the town has about the wanted number of lots, and keep it.
@@ -175,6 +176,24 @@ export function generateTown(rng: Rng, spec: TownSpec, lotSeed: number): RoadGra
   // Zones are shares of the radius; stored so later edits to the rim leave them alone.
   graph.radius = Math.round(deriveTown(graph, lotSeed).radius * 10) / 10;
   return graph;
+}
+
+/** Pick two connected long streets through the interior, away from the narrow rim corners. */
+function markBicycleArterial(graph: RoadGraph): void {
+  const rim = new Set(faces(graph).find(face => area(face.points) < 0)?.ids);
+  const at = new Map(graph.nodes.map(n => [n.id, [n.x, n.z] as Point]));
+  const profiles = streetProfiles(graph, true);
+  const eligible = graph.edges.flatMap((edge, i) => {
+    const length = dist(at.get(edge.a)!, at.get(edge.b)!);
+    return rim.has(edge.a) || rim.has(edge.b) || profiles[i].track === undefined ? [] : [{ edge, length }];
+  }).sort((a, b) => b.length - a.length);
+  for (const { edge } of eligible) {
+    const other = eligible.find(e => e.edge !== edge &&
+      [e.edge.a, e.edge.b].some(id => id === edge.a || id === edge.b));
+    if (!other) continue;
+    edge.arterial = other.edge.arterial = true;
+    return;
+  }
 }
 
 /** Total lot ground, for checks. */

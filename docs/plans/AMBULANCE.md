@@ -15,3 +15,10 @@ Lees [gedeelde uitruk](README.md), [publieke gebouwen](PUBLICBUILDINGS.md), [men
 - Scenario ambulance-pickup bevat een geschrokken persoon, een lopende gewonde, een kruipende gewonde en een druk zebrapad. Controleer via snapshot.ambulance de prioriteit, patiënt-ID, fase, bestemming en afleverteller. Laat twee voertuigen om dezelfde patiënt concurreren. Slechts één reservatie mag slagen.
 - Volg één rit van melding tot ziekenhuis via mc.step en mc.wait. Controleer wachten in verkeer, lopen, dragen, verdwijnen van het straatmodel tijdens vervoer en één aflevering. Controleer dat de patiënt nadien geen actieve voetganger of collider meer heeft.
 - Test overlijden vóór ophalen, vernietiging tijdens vervoer en verlies van de spoedingang met en zonder alternatief. Geen verdwenen levende patiënt, dubbele registratie of onterechte aflevering.
+
+## Voortgang
+
+De vaste rit staat in `ambulance-pickup`. Gebruik `ambulance-traffic` voor de twee wagens,
+de lopende en kruipende gewonde, de geschrokken omstander en bezette oversteekplaatsen.
+Met `ambulance-diversion` kan een tweede ziekenhuis de patiënt overnemen. Zie
+[ambulancevervoer](../game.md#ambulance-pickup) voor de toestanden en test-API.

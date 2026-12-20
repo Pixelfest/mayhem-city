@@ -117,6 +117,11 @@ A city with `policeStation: true` reserves a police base before other civic uses
 `publicSites: true` and a lot that fits the office, public approach and two open garage bays.
 Service stalls have their own frontage access and are never offered to civilian parking.
 The roof and raised doors follow the normal fixture damage rules.
+A city with `publicSites: true` and `hospital: true` reserves a hospital with a central H sign,
+rear wings where the lot permits, and two covered bays. Each intake door depends on its own
+wall anchor. The ambulance service checks the door, canopy and main entrance before admission.
+`secondHospital: true` requires a second suitable lot. See [Ambulance pickup](game.md#ambulance-pickup).
+
 With `fireStation: true`, the civic planner reserves a fire station with a tall, single
 bay and a broad paved forecourt. The access reservation keeps parked civilian cars away
 from the engine's exit. The raised door, roof and supports use normal fixture damage.

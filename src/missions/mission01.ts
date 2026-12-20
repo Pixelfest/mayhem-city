@@ -22,6 +22,10 @@ export class Mission01 implements GameModule {
     this.events.length = 0;
   }
 
+  playerDied(): void {
+    this.state = { status: 'failed', reason: 'player-died' };
+  }
+
   snapshot() {
     return { ...this.state, targetId: this.targetId };
   }

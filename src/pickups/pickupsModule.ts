@@ -13,6 +13,8 @@ import { WEAPONS, type Weapon } from '../weapon/weapon';
 import { PALETTE } from '../world/palette';
 import { KERB_HEIGHT, type RoadsModule } from '../world/roads/roadsModule';
 import { outerSites, publicSites, type PickupSite } from './placement';
+import { foodModel, FOOD_KINDS, type FoodKind } from './food';
+import { zoneAt, zoneSettings, ZONES } from '../world/zones';
 import { pickupSettings, type PickupSettings } from './settings';
 import type { WeaponPickupSpec } from './spec';
 
@@ -46,6 +48,8 @@ function modelFor(weapon: Weapon, settings: PickupSettings): THREE.Group {
 export class PickupsModule implements GameModule {
   readonly id = 'pickups';
   private readonly items = new Map<string, Pickup>();
+  private readonly foodModels = new Map<FoodKind, THREE.Group>();
+  private readonly foods: { kind: FoodKind; root: THREE.Group; y: number; available: boolean }[] = [];
   private settings!: PickupSettings;
   private ring!: THREE.RingGeometry;
   private marker!: Record<'ready' | 'locked', THREE.MeshBasicMaterial>;
@@ -60,18 +64,24 @@ export class PickupsModule implements GameModule {
     private readonly player: PlayerModule,
     private readonly equip: (weapon: Weapon) => void,
     private readonly enabled: boolean,
+    private readonly autoFood: boolean = enabled,
   ) {}
 
   init(world: World): void {
     this.settings = pickupSettings(world.city);
     const town = this.roads.town;
-    if (!this.enabled || (!town && !world.city.pickups?.length && !world.city.pickupStart)) return;
+    const weapons = this.enabled && (town || world.city.pickups?.length || world.city.pickupStart);
+    if (!weapons && !world.city.food?.length && !(town && this.autoFood)) return;
 
     // Populate Rapier's queries once with the static town, before adding people or traffic.
     const timestep = world.physics.timestep;
     world.physics.timestep = 0;
     world.physics.step();
     world.physics.timestep = timestep;
+    if (!weapons) {
+      this.placeFood(world, town ? publicSites(town, this.settings) : []);
+      return;
+    }
     const specs = new Map((world.city.pickups ?? []).map((spec) => [spec.weapon, spec]));
     const reserved = new Set([...specs.values()].map(({ id }) => id));
     const sites = town ? publicSites(town, this.settings) : [];
@@ -133,6 +143,70 @@ export class PickupsModule implements GameModule {
       const site = approaches.get(weapon);
       this.items.set(spec.id, { spec, y, available: true, root, model, approach: site ? { street: site.street, sidewalk: site.sidewalk } : null });
     }
+    this.placeFood(world, sites);
+  }
+
+  private placeFood(world: World, sites: PickupSite[]): void {
+    const town = this.roads.town;
+    const settings = this.player.health.settings;
+    const reserved: Point[] = [...this.items.values()].map(({ spec }) => [spec.x, spec.z]);
+    const add = (kind: FoodKind, point: Point) => {
+      const y = this.surface(world, point);
+      if (y === null || !this.free(world, point, y)) return false;
+      let template = this.foodModels.get(kind);
+      if (!template) {
+        template = foodModel(kind);
+        this.foodModels.set(kind, template);
+      }
+      const root = template.clone();
+      root.name = 'food:' + this.foods.length;
+      root.position.set(point[0], y + this.settings.floatHeight, point[1]);
+      world.scene.add(root);
+      this.foods.push({ kind, root, y, available: true });
+      reserved.push(point);
+      return true;
+    };
+    if (world.city.food) {
+      for (const { kind, x, z } of world.city.food) {
+        if (!add(kind, [x, z])) throw new Error('Food pickup has a blocked location');
+      }
+      return;
+    }
+    if (!town || !this.autoFood) return;
+    const rng = world.rng.fork('food-pickups');
+    const ranked = sites.map(site => ({ site, rank: rng.next() })).sort((a, b) => a.rank - b.rank);
+    const zones = zoneSettings(world.city);
+    for (const zone of ZONES) {
+      let count = 0;
+      for (const { site } of ranked) {
+        if (count >= settings.foodPerZone) break;
+        if (zoneAt(...site.point, town.radius, zones) !== zone || reserved.some(p => dist(p, site.point) < settings.foodSpacing)
+          || !this.clearSite(world, site)) continue;
+        if (add(FOOD_KINDS[count % FOOD_KINDS.length], site.point)) count++;
+      }
+    }
+  }
+
+  private collectFood(world: World): void {
+    const s = this.settings;
+    const from = this.player.position;
+    for (const item of this.foods) {
+      if (!item.available) continue;
+      const { x, z } = item.root.position;
+      item.root.rotation.y = this.elapsed * s.spin;
+      item.root.position.y = item.y + s.floatHeight + Math.sin(this.elapsed * s.bobRate) * s.bobHeight;
+      if (!this.player.health.hurt || Math.hypot(x - from.x, z - from.z) > s.reach
+        || Math.abs(from.y - item.y) > s.heightTolerance) continue;
+      if (!this.visible(world, new THREE.Vector3(from.x, from.y + s.floatHeight, from.z), item.root.position)) continue;
+      if (this.player.health.heal(this.player.health.settings.food[item.kind])) {
+        item.available = false;
+        item.root.removeFromParent();
+      }
+    }
+  }
+
+  foodSnapshot() {
+    return this.foods.map(({ kind, root, y, available }, i) => ({ id: 'food:' + i, kind, x: root.position.x, z: root.position.z, y, available }));
   }
 
   private surface(world: World, point: Point): number | null {
@@ -182,10 +256,11 @@ export class PickupsModule implements GameModule {
     return !distance || !world.physics.castRay(new RAPIER.Ray(from, direction.normalize()), distance, true, undefined, undefined, undefined, this.player.rigidBody);
   }
 
-  afterPhysics(dt: number, world: World): void {
+  collect(dt: number, world: World): void {
     this.hint = null;
-    if (!this.items.size) return;
+    if (!this.player.health.alive || (!this.items.size && !this.foods.length)) return;
     this.elapsed += dt;
+    this.collectFood(world);
     const s = this.settings;
     const { x, y, z } = this.player.position;
     for (const item of this.items.values()) {
@@ -213,8 +288,8 @@ export class PickupsModule implements GameModule {
     item.root.removeFromParent();
   }
 
-  settleWeapons(): void {
-    for (const item of this.items.values()) if (item.available && this.inventory.canUse(item.spec.weapon)) this.remove(item);
+  settleWeapons(keepPistol = false): void {
+    for (const item of this.items.values()) if (item.available && this.inventory.canUse(item.spec.weapon) && !(keepPistol && item.spec.weapon === 'pistol')) this.remove(item);
     this.hint = null;
   }
 
@@ -231,6 +306,17 @@ export class PickupsModule implements GameModule {
         if (object instanceof THREE.Mesh) object.geometry.dispose();
       });
     }
+    for (const { root } of this.foods) root.removeFromParent();
+    for (const model of this.foodModels.values()) {
+      model.traverse(object => {
+        if (object instanceof THREE.Mesh) {
+          object.geometry.dispose();
+          object.material.dispose();
+        }
+      });
+    }
+    this.foods.length = 0;
+    this.foodModels.clear();
     this.ring?.dispose();
     this.marker?.ready.dispose();
     this.marker?.locked.dispose();

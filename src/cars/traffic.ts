@@ -11,6 +11,7 @@
  */
 import type { Point } from '../core/geometry2d';
 import type { Rng } from '../core/rng';
+import { KERB_OFFSET } from '../world/roads/derive';
 import { pointAt, rightOf, type LaneGraph, type Segment } from './lanes';
 import type { CarSettings } from './settings';
 
@@ -22,6 +23,10 @@ export interface Driver {
   halfLength: number;
   halfWidth: number;
   wheelbase: number;
+  /** Shared-lane speed cap for a bicycle. */
+  bicycleSpeed?: number;
+  /** A frightened cyclist uses a higher speed cap while keeping ordinary traffic rules. */
+  bicycleEscape?: { speed: number; remaining: number };
   /** The segment it is on, how far along, and the segments after it (at least the next link and lane). */
   seg: number;
   s: number;
@@ -34,8 +39,15 @@ export interface Driver {
   /** How far right of its lane's middle it drives (negative: over in the other lane, passing). */
   lateral: number;
   pass: { until: number } | null;
+  overtake?: {
+    bicycle: Driver;
+    phase: 'out' | 'alongside' | 'return' | 'abort';
+    target: number;
+  };
   /** The junction link it may drive (it holds that way through the junction). */
   committed: number | null;
+  /** Link still occupied by the back of the vehicle after its centre left. */
+  clearing?: number;
   /** Seconds standing still; seconds standing behind someone in the lane. */
   wait: number;
   blocked: number;
@@ -81,6 +93,8 @@ export class Traffic {
   time = 0;
   /** Drivers holding a way through each junction. */
   private readonly reserved = new Map<string, Set<Driver>>();
+  /** One cyclist overtake at a time per two-way street. */
+  private readonly passing = new Map<number, Driver>();
   /** Until when a walker keeps each crossing. */
   private readonly claims = new Map<number, number>();
   /** Cars coming up to each crossing in the last step: distance from the car's front to the crossing, from its back past it, speed. */
@@ -95,7 +109,7 @@ export class Traffic {
   ) {}
 
   /** A car on `lane`, `s` metres along it. */
-  add(id: string, size: { length: number; width: number; wheelbase: number }, lane: number, s: number, rng: Rng,
+  add(id: string, size: { length: number; width: number; wheelbase: number; bicycleSpeed?: number }, lane: number, s: number, rng: Rng,
     trip?: { route: number[]; destination: NonNullable<Driver['destination']> }, previous?: Driver): Driver {
     const d: Driver = {
       index: previous?.index ?? this.drivers.length,
@@ -103,6 +117,7 @@ export class Traffic {
       halfLength: size.length / 2,
       halfWidth: size.width / 2,
       wheelbase: size.wheelbase,
+      bicycleSpeed: size.bicycleSpeed,
       seg: lane,
       s,
       route: trip?.route ?? [],
@@ -137,7 +152,7 @@ export class Traffic {
 
   /** Set the next fixed itinerary on an already stopped car. */
   assign(d: Driver, route: number[], destination: NonNullable<Driver['destination']>): boolean {
-    if (d.gone || d.v >= 0.1 || route[0] !== d.seg || d.committed !== null) return false;
+    if (d.gone || d.overtake || d.v >= 0.1 || route[0] !== d.seg || d.committed !== null) return false;
     d.route = route.slice(1);
     d.destination = destination;
     d.cause = 'free';
@@ -159,7 +174,7 @@ export class Traffic {
 
   /** Whether it is fleeing now (not standing stunned first). */
   fleeing(d: Driver): boolean {
-    return d.flee > 0 && d.stun <= 0 && !d.gone;
+    return d.flee > 0 && d.stun <= 0 && !d.gone && !d.overtake;
   }
 
   /** Off the road for good: it lets go of any junction it holds and nobody waits for it. */
@@ -170,8 +185,11 @@ export class Traffic {
     d.braking = false;
     d.signal = 0;
     d.pass = null;
+    d.bicycleEscape = undefined;
+    this.releaseOvertake(d);
     for (const set of this.reserved.values()) set.delete(d);
     d.committed = null;
+    d.clearing = undefined;
   }
 
   /**
@@ -261,7 +279,9 @@ export class Traffic {
 
   /** Which way at the end of a lane: straight on more likely than each turn. */
   private choose(d: Driver, lane: Segment): number | undefined {
-    const links = lane.next;
+    const links = d.bicycleSpeed === undefined
+      ? lane.next.filter(id => !this.g.segments[id].bicycleOnly)
+      : lane.next.filter(id => this.g.segments[this.g.segments[id].next[0]].bicycleLane === undefined);
     if (!links.length) return undefined;
     const w = (id: number) => (this.g.segments[id].turn === 'straight' ? this.s.traffic.straightWeight : 1);
     let pick = d.rng.next() * links.reduce((sum, id) => sum + w(id), 0);
@@ -273,11 +293,19 @@ export class Traffic {
     const t = this.s.traffic;
     const segs = this.g.segments;
     const v = d.v;
+    this.planOvertake(d);
+    // Finish yielding and returning before a shaken driver can flee.
     const fleeing = this.fleeing(d);
     if (fleeing) d.flee -= dt;
+    const escape = d.bicycleEscape;
+    const bicycleLimit = escape && escape.remaining > 0 ? escape.speed : d.bicycleSpeed;
+    if (escape) {
+      escape.remaining -= dt;
+      if (escape.remaining <= 0) d.bicycleEscape = undefined;
+    }
     // Fleeing: flat out on a lane and straight over a junction (no caution), a bend taken `flee.turn` times as fast as usual.
     const limit = (seg: Segment) =>
-      !fleeing ? seg.limit : seg.limit >= t.maxSpeed - 0.01 || (seg.kind === 'link' && seg.turn === 'straight') ? t.flee.speed : seg.limit * t.flee.turn;
+      !fleeing ? Math.min(seg.limit, bicycleLimit ?? Infinity) : seg.limit >= t.maxSpeed - 0.01 || (seg.kind === 'link' && seg.turn === 'straight') ? t.flee.speed : seg.limit * t.flee.turn;
     const look = t.lookAhead + (v * v) / (2 * t.brake) + d.halfLength;
     if (!d.destination) this.extend(d, look + 20);
     const path = [d.seg, ...d.route];
@@ -305,6 +333,10 @@ export class Traffic {
       v0 = Math.min(v0, Math.sqrt(2 * t.brake * remaining));
     }
     if (d.pass) v0 = Math.min(v0, t.passSpeed);
+    if (d.overtake) {
+      const { phase, bicycle } = d.overtake;
+      v0 = Math.min(v0, phase === 'out' ? bicycle.v : t.bicyclePass.speed);
+    }
     let off = -d.s;
     let reach = 0;
     for (let k = 0; k < path.length; k++) {
@@ -314,6 +346,17 @@ export class Traffic {
         // Fleeing, it leaves braking for a bend to the last moment.
         const allowed = Math.sqrt(limit(seg) ** 2 + 2 * (fleeing ? t.emergency : t.brake) * room);
         if (allowed < v0) v0 = allowed;
+        // A vehicle waiting behind a zebra must not hold competing turns at a track junction.
+        if (!fleeing && seg.kind === 'link' && this.g.junctions.get(seg.node)?.hasCycleTracks &&
+          seg.crossings.some(h => h.s0 < seg.length / 2 && this.isOccupied(h.crossing))) {
+          if (d.committed === seg.id) {
+            this.reserved.get(seg.node)?.delete(d);
+            d.committed = null;
+          }
+          take(idm(off - d.halfLength - t.stopRoom, 0, 0.05, 0), 'crossing');
+          reach = off;
+          break;
+        }
         // A junction it may not enter yet: stop at the line (and look no further).
         if (seg.kind === 'link' && seg.junction && d.committed !== seg.id) {
           const stop = off - d.halfLength - t.stopRoom;
@@ -390,11 +433,11 @@ export class Traffic {
     cause = d.cause;
     if (cause === 'person' && v < 0.2) d.blocked += dt;
     else if (cause !== 'person') d.blocked = 0;
-    if (d.blocked >= t.passAfter && !d.pass && !fleeing && !d.destination) this.tryPass(d, personAhead);
-    if (d.stun > 0) {
-      d.stun -= dt;
-      return -t.emergency;
-    }
+    if (d.blocked >= t.passAfter && !d.pass && !d.overtake && !fleeing && !d.destination && d.bicycleSpeed === undefined) this.tryPass(d, personAhead);
+    const stunned = d.stun > 0;
+    if (stunned) d.stun -= dt;
+    if (d.overtake?.phase === 'abort') d.cause = 'abort-pass';
+    if (stunned || d.overtake?.phase === 'abort') return -t.emergency;
     return Math.max(-t.emergency, Math.min(fleeing ? t.flee.accel : t.accel, free + best));
   }
 
@@ -413,9 +456,16 @@ export class Traffic {
   private enter(d: Driver, link: Segment): boolean {
     const t = this.s.traffic;
     const segs = this.g.segments;
-    for (const x of this.reserved.get(link.node) ?? []) if (x !== d && x.committed !== null && this.conflict(link.id, x.committed)) return false;
+    for (const x of this.reserved.get(link.node) ?? []) {
+      if (x === d) continue;
+      const held = x.clearing ?? x.committed;
+      if (held !== null && (this.conflict(link.id, held) || (link.bicycleMerge && link.id === held))) return false;
+    }
     // Room on the other side, so it does not end up standing in the junction.
-    for (const x of this.bySeg.get(link.next[0]) ?? []) if (x.s - x.halfLength < d.halfLength * 2 + t.gapStop && x.v < 2) return false;
+    for (const x of this.bySeg.get(link.next[0]) ?? []) {
+      if (x.s - x.halfLength < d.halfLength * 2 + t.gapStop + (link.bicycleMerge ? d.v * t.gapTime : 0)
+        && (link.bicycleMerge || x.v < 2)) return false;
+    }
     const junction = this.g.junctions.get(link.node)!;
     const blockers: Driver[] = [];
     const lane = segs[link.from];
@@ -429,6 +479,8 @@ export class Traffic {
       if (x === d || x.route[0] !== id || x.committed === id) continue;
       const otherLane = segs[other.from];
       if (otherLane.length - x.s - x.halfLength > t.arriving) continue;
+      // A bicycle entering a shared lane yields to moving traffic already approaching that exit.
+      if (link.bicycleMerge && other.next[0] === link.next[0] && x.bicycleSpeed === undefined && x.v >= 0.3) return false;
       if (!this.hasPriority(x, other, d, link, lane, otherLane)) continue;
       // Standing still for something else (people, a blast): it does not hold anyone up.
       if (x.v < 0.3 && x.state !== 'yield') continue;
@@ -460,7 +512,7 @@ export class Traffic {
   private tryPass(d: Driver, personGap: number): void {
     const t = this.s.traffic;
     const seg = this.g.segments[d.seg];
-    if (seg.kind !== 'lane' || !Number.isFinite(personGap)) return;
+    if (seg.kind !== 'lane' || this.passing.has(seg.street) || !Number.isFinite(personGap)) return;
     const at = d.s + d.halfLength + personGap + 0.3;
     if (at + d.halfLength + 12 > seg.length) return;
     const other = this.g.segments[seg.reverse];
@@ -471,6 +523,104 @@ export class Traffic {
     d.pass = { until: at + d.halfLength + 3 };
   }
 
+  private releaseOvertake(d: Driver): void {
+    if (!d.overtake) return;
+    this.passing.delete(this.g.segments[d.seg].street);
+    d.overtake = undefined;
+  }
+
+  /** Test a rectangle along a straight lane against the same local index used for following. */
+  private passSpace(d: Driver, from: number, to: number, left: number, right: number, except?: Driver): boolean {
+    const lane = this.g.segments[d.seg];
+    const { p, d: forward } = pointAt(lane, d.s);
+    const across = rightOf(forward);
+    const x0 = p[0] + from * forward[0], x1 = p[0] + to * forward[0];
+    const z0 = p[1] + from * forward[1], z1 = p[1] + to * forward[1];
+    const reach = Math.max(Math.abs(left), Math.abs(right)) + CELL;
+    for (let x = Math.min(x0, x1) - reach; x <= Math.max(x0, x1) + reach; x += CELL) {
+      for (let z = Math.min(z0, z1) - reach; z <= Math.max(z0, z1) + reach; z += CELL) {
+        for (const e of this.grid.get(key(x, z)) ?? []) {
+          const car = e.car;
+          if (car === d || (except && car === except)) continue;
+          const rel: Point = [(car?.x ?? e.x) - p[0], (car?.z ?? e.z) - p[1]];
+          const longitudinal = dot(rel, forward), lateral = dot(rel, across);
+          const radius = (axis: Point) => car
+            ? Math.abs(dot(car.heading, axis)) * car.halfLength + Math.abs(dot(rightOf(car.heading), axis)) * car.halfWidth
+            : this.s.traffic.bicyclePass.edgeRoom;
+          const depth = radius(forward), width = radius(across);
+          if (longitudinal + depth > from && longitudinal - depth < to && lateral + width > left && lateral - width < right) return false;
+        }
+      }
+    }
+    return true;
+  }
+
+  private planOvertake(d: Driver): void {
+    if (d.bicycleSpeed !== undefined) return;
+    const t = this.s.traffic;
+    const rules = t.bicyclePass;
+    const lane = this.g.segments[d.seg];
+    const pass = d.overtake;
+    const opposite = -2 * t.laneOffset;
+    const speed = Math.min(lane.limit, rules.speed);
+    if (!pass && (d.pass || d.stun > 0 || this.fleeing(d) || lane.kind !== 'lane' ||
+      lane.bicycleLane !== undefined || this.passing.has(lane.street))) return;
+    const bicycle = pass?.bicycle ?? this.bySeg.get(d.seg)?.reduce<Driver | undefined>((first, driver) =>
+      driver.s > d.s && (!first || driver.s < first.s) ? driver : first, undefined);
+    if (!bicycle || bicycle.bicycleSpeed === undefined) return;
+    const gap = bicycle.s - d.s;
+    const length = bicycle.halfLength + d.halfLength;
+    const returnGap = t.gapStop + bicycle.v * rules.returnTime;
+    const ownLaneFree = () => this.passSpace(d, -d.halfLength - returnGap, d.halfLength + returnGap,
+      -d.halfWidth, d.halfWidth);
+    const bicycleClear = bicycle.gone || bicycle.seg !== d.seg || gap <= -length - returnGap;
+    const bicycleTop = bicycle.bicycleEscape?.speed ?? bicycle.bicycleSpeed;
+    if (pass && pass.phase !== 'abort' && (pass.phase === 'return' || bicycleClear) && ownLaneFree()) {
+      pass.phase = 'return';
+      pass.target = 0;
+      return;
+    }
+    if (pass?.phase === 'abort' || pass?.phase === 'return') {
+      pass.phase = 'abort';
+      pass.target = ownLaneFree() ? 0 : d.lateral;
+      return;
+    }
+    const sideRoom = -opposite - bicycle.halfWidth - d.halfWidth - rules.sideRoom;
+    if (!pass && (d.cause !== 'car' || gap > rules.followRange || gap < length + t.gapStop ||
+      d.v > bicycle.v + t.accel || sideRoom < 0 || t.laneOffset + d.halfWidth + rules.edgeRoom > KERB_OFFSET ||
+      speed <= bicycleTop)) return;
+    const shiftTime = (Math.abs(opposite - d.lateral) - opposite) / rules.lateralSpeed;
+    const relative = Math.max(Number.EPSILON, speed - bicycleTop);
+    const duration = shiftTime + Math.max(0, gap + length + returnGap) / relative + Math.max(0, speed - d.v) / t.accel;
+    const finish = speed * duration + d.halfLength + rules.junctionRoom;
+    const end = Math.min(lane.length, d.destination?.lane === d.seg ? d.destination.s : Infinity);
+    // Leave sight distance beyond the return point for a vehicle entering at the far junction.
+    const sight = lane.limit * (shiftTime + d.v / t.emergency);
+    const room = d.s - d.halfLength > rules.junctionRoom && d.s + finish < end && d.s + finish + sight < lane.length &&
+      !lane.crossings.some(c => c.s1 >= d.s - d.halfLength && c.s0 <= d.s + finish);
+    const oncoming = (this.bySeg.get(lane.reverse) ?? []).some(other => {
+      const front = (d.x - other.x) * -d.heading[0] + (d.z - other.z) * -d.heading[1] - other.halfLength;
+      const top = Math.max(other.v, this.fleeing(other) ? t.flee.speed : lane.limit);
+      const advance = other.v > 0 ? Math.min(top * duration, other.v * duration + t.accel * duration ** 2 / 2) : 0;
+      return front > -d.halfLength && front < finish + advance;
+    });
+    const clear = room && !oncoming && this.passSpace(d, -d.halfLength, finish,
+      opposite - d.halfWidth, d.halfWidth, bicycle);
+    if (!clear || (pass && (d.stun > 0 || d.flee > 0))) {
+      if (pass) {
+        pass.phase = 'abort';
+        pass.target = ownLaneFree() ? 0 : d.lateral;
+      }
+      return;
+    }
+    if (!pass) {
+      this.passing.set(lane.street, d);
+      d.overtake = { bicycle, phase: 'out', target: opposite };
+    } else if (-d.lateral >= -opposite - sideRoom) {
+      pass.phase = 'alongside';
+    }
+  }
+
   private move(d: Driver, acc: number, dt: number): void {
     const t = this.s.traffic;
     const segs = this.g.segments;
@@ -478,7 +628,15 @@ export class Traffic {
     d.v = Math.max(0, d.v + acc * dt);
     // Braking at a crawl: stand still (the model alone only creeps up to a stop).
     if (acc < 0 && d.v < 0.15) d.v = 0;
-    const ds = d.v * dt;
+    let ds = d.v * dt;
+    if (d.overtake) {
+      const room = Math.max(0, segs[d.seg].length - d.s - d.halfLength - t.bicyclePass.junctionRoom);
+      if (ds >= room) {
+        ds = room;
+        d.v = 0;
+        d.overtake.phase = 'abort';
+      }
+    }
     d.s += ds;
     d.rolled += ds;
     while (d.s > segs[d.seg].length) {
@@ -491,12 +649,17 @@ export class Traffic {
       }
       const leaving = segs[d.seg];
       if (leaving.kind === 'link' && d.committed === leaving.id) {
-        this.reserved.get(leaving.node)?.delete(d);
+        if (this.g.junctions.get(leaving.node)?.hasCycleTracks) d.clearing = leaving.id;
+        else this.reserved.get(leaving.node)?.delete(d);
         d.committed = null;
       }
       d.s -= leaving.length;
       d.seg = d.route.shift()!;
       if (segs[d.seg].kind === 'link') d.pass = null;
+    }
+    if (d.clearing !== undefined && d.s >= d.halfLength) {
+      this.reserved.get(segs[d.clearing].node)?.delete(d);
+      d.clearing = undefined;
     }
     if (d.destination && !d.route.length && d.seg === d.destination.lane && d.s >= d.destination.s) {
       d.s = d.destination.s;
@@ -504,13 +667,14 @@ export class Traffic {
       d.cause = 'destination';
     }
     // Passing: out into the other lane, back in once past.
-    const target = d.pass && d.s < d.pass.until && segs[d.seg].kind === 'lane' ? -2 * t.laneOffset : 0;
+    const target = d.overtake?.target ?? (d.pass && d.s < d.pass.until && segs[d.seg].kind === 'lane' ? -2 * t.laneOffset : 0);
     if (d.pass && target === 0 && Math.abs(d.lateral) < 0.05) d.pass = null;
-    const shift = Math.sign(target - d.lateral) * Math.min(Math.abs(target - d.lateral), 1.2 * dt);
+    const shift = Math.sign(target - d.lateral) * Math.min(Math.abs(target - d.lateral), (d.overtake ? t.bicyclePass.lateralSpeed : 1.2) * dt);
     d.lateral += shift;
+    if (d.overtake && target === 0 && d.lateral === 0) this.releaseOvertake(d);
 
     d.wait = d.v < 0.1 ? d.wait + dt : 0;
-    d.state = d.stun > 0 ? 'stunned' : this.fleeing(d) ? 'flee' : d.pass ? 'pass' : d.cause === 'junction' && d.v < 0.5 ? 'yield' : d.v < 0.1 ? 'stopped' : 'drive';
+    d.state = d.overtake ? 'pass' : d.stun > 0 ? 'stunned' : this.fleeing(d) ? 'flee' : d.pass ? 'pass' : d.cause === 'junction' && d.v < 0.5 ? 'yield' : d.v < 0.1 ? 'stopped' : 'drive';
     d.braking = acc < -0.5 || d.v < 0.05;
     // Indicators: before and through a turn, and when pulling out to pass.
     d.signal = 0;

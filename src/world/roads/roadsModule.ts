@@ -76,21 +76,40 @@ class Surface {
 }
 
 /** Centre line dashes and zebra crossings, derived from the graph. */
-function markings(town: Town, out: Surface): { zebras: number } {
+function markings(town: Town, out: Surface, islands: Surface, solid: Surface): { zebras: number } {
   /** A painted rectangle along the street from a to b, between distances s0 and s1, `side` m right of it. */
-  const paint = (a: Point, b: Point, s0: number, s1: number, side: number, width: number) => {
+  const strip = (a: Point, b: Point, s0: number, s1: number, side: number, width: number): Point[] => {
     const l = dist(a, b);
     const n: Point = [-(b[1] - a[1]) / l, (b[0] - a[0]) / l];
     const p = lerp(a, b, s0 / l);
     const q = lerp(a, b, s1 / l);
     const shift = (v: Point, k: number): Point => [v[0] + n[0] * k, v[1] + n[1] * k];
-    out.flat([shift(p, side - width / 2), shift(q, side - width / 2), shift(q, side + width / 2), shift(p, side + width / 2)], MARK_Y, COLORS.mark);
+    return [shift(p, side - width / 2), shift(q, side - width / 2), shift(q, side + width / 2), shift(p, side + width / 2)];
   };
+  const paint = (a: Point, b: Point, s0: number, s1: number, side: number, width: number, color: number = COLORS.mark) =>
+    out.flat(strip(a, b, s0, s1, side, width), MARK_Y, color);
   let zebras = 0;
   const half = ROAD_TYPES.normal.road / 2;
-  for (const { a, b, from, to, zebras: crossings } of streetEnds(town.graph)) {
+  for (const { a, b, from, to, length, kerb, track, zebras: crossings } of streetEnds(town.graph)) {
+    if (track !== undefined && to > from) {
+      const { width, buffer } = ROAD_SETTINGS.bicycle;
+      for (const side of [-1, 1]) {
+        paint(a, b, from, to, side * track, width, COLORS.bicycle);
+        // Keep a gap for the pedestrian network's fallback mid-block crossing.
+        const opening = ROAD_SETTINGS.zebraLength / 2;
+        const stretches = crossings.length ? [[from, to]] : [[from, length / 2 - opening], [length / 2 + opening, to]];
+        for (const [start, end] of stretches) {
+          if (end <= start) continue;
+          const island = strip(a, b, start, end, side * (half + buffer / 2), buffer);
+          islands.flat(island, KERB_HEIGHT, COLORS.kerb);
+          islands.wall(island, COLORS.kerb, true);
+          solid.flat(island, KERB_HEIGHT, 0);
+          solid.wall(island, 0, true);
+        }
+      }
+    }
     for (const z of crossings) {
-      for (let side = -half + 0.7; side <= half - 0.6; side += 1) paint(a, b, z.at, z.at + z.length, side, 0.5);
+      for (let side = -kerb + 0.7; side <= kerb - 0.6; side += 1) paint(a, b, z.at, z.at + z.length, side, 0.5);
       zebras++;
     }
     for (let s = from + 0.5; s < to - 1; s += ROAD_SETTINGS.dashEvery) paint(a, b, s, Math.min(s + ROAD_SETTINGS.dashLength, to), 0, 0.15);
@@ -145,7 +164,7 @@ export class RoadsModule implements GameModule {
 
     // Lots, each a little smaller than its piece, so the boundaries show.
     for (const lot of town.lots) lotGround.flat(offsetPolygon(lot.points, ROAD_SETTINGS.lots.drawInset), KERB_HEIGHT, rng.pick(COLORS.lots));
-    this.zebras = markings(town, paintwork).zebras;
+    this.zebras = markings(town, paintwork, walk, solid).zebras;
 
     this.group.add(
       asphalt.mesh('asphalt'),

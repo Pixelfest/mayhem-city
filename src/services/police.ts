@@ -1,3 +1,4 @@
+import { planGarageTrip } from './garage';
 import * as THREE from 'three';
 import { BLAST_SETTINGS } from '../blast/settings';
 import type { PlayerModule } from '../player/player';
@@ -88,16 +89,9 @@ export class PoliceService implements GameModule {
   }
 
   planTrip(destination: LanePosition) {
-    const lanes = this.cars.lanes;
     const bay = this.base?.bays.find(({ id }) => id === this.role);
-    if (!this.base || !lanes || !bay?.connection || !this.buildings.serviceGarageOpen(this.base.building)) return null;
-    const car = this.vehicle;
-    if (!car || car.nuked || car.damage.wrecked || car.damage.burning) return null;
-    const section = lanes.segments[bay.connection.lane];
-    const merge = { lane: section.id, s: bay.connection.s + this.cars.settings.police.turnReach };
-    if (merge.s + this.cars.model(car.style).length / 2 >= section.length) return null;
-    const route = findLaneRoute(lanes, merge, destination);
-    return route ? { vehicle: bay.vehicle, from: bay.connection, merge, to: destination, ...route } : null;
+    return this.base && bay ? planGarageTrip(this.buildings, this.cars, this.base.building,
+      this.vehicle, bay.connection, destination) : null;
   }
 
   request(destination: LanePosition): boolean {

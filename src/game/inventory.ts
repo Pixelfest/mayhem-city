@@ -21,6 +21,7 @@ export type SessionProfile = keyof typeof SESSION_PROFILES;
 export class Inventory {
   private readonly owned: Set<Weapon>;
   private selected: Weapon | null;
+  private pistolFound = false;
   private readonly rules: (typeof SESSION_PROFILES)[SessionProfile];
 
   constructor(readonly profile: SessionProfile) {
@@ -34,7 +35,7 @@ export class Inventory {
   }
 
   get nukeAllowed(): boolean {
-    return this.rules.nuke === 'always' || (this.rules.nuke === 'pistol' && this.canUse('pistol'));
+    return this.rules.nuke === 'always' || (this.rules.nuke === 'pistol' && this.pistolFound);
   }
 
   canUse(weapon: Weapon): boolean {
@@ -49,13 +50,18 @@ export class Inventory {
 
   canCollect(weapon: Weapon): boolean {
     const allowed: readonly Weapon[] = this.rules.allowed;
-    return allowed.includes(weapon) && !this.canUse(weapon) && (weapon === 'pistol' || this.canUse('pistol'));
+    return allowed.includes(weapon) && (weapon === 'pistol' ? !this.pistolFound : !this.canUse(weapon) && this.pistolFound);
   }
 
   collect(weapon: Weapon): boolean {
     if (!this.canCollect(weapon)) return false;
     this.owned.add(weapon);
+    if (weapon === 'pistol') this.pistolFound = true;
     return true;
+  }
+
+  giveWeapons(): void {
+    if (this.profile === 'sandbox') for (const weapon of WEAPONS) this.owned.add(weapon);
   }
 
   cycle(direction: number): Weapon | null {

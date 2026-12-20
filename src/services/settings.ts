@@ -24,3 +24,25 @@ export const POLICE_SETTINGS = {
   /** Trace appearance, measured in metres and simulation seconds. */
   trace: { width: 0.025, seconds: 0.065, cap: 8 },
 };
+
+export const AMBULANCE_SETTINGS = {
+  /** Metres from the lane centre to the patient in the street exercise. */
+  sidewalk: 4,
+  /** Walking speed in m/s, lateral clearance and spacing from the bed centre in metres. */
+  speed: 1.5, clearance: 0.9, handle: 1.2,
+  /** Bed dimensions and carrying height in metres. */
+  length: 2, width: 0.65, thickness: 0.1, height: 0.82,
+  /** Seconds between attempts to find a route. */
+  retry: 1,
+  /** Movement that invalidates a walking route, and pickup reach in metres. */
+  replan: 1, reach: 0.45,
+  /** Maximum walking distance to a pickup and clearance above ground for obstacles (m). */
+  walkRange: 32, obstacleHeight: 0.9,
+  /** Time before reconsidering a blocked stop (s). */
+  blocked: 4,
+  /** A nearby explosion destroys the deployed stretcher within this radius (m). */
+  bedBlast: 3,
+  /** An injured person stops fleeing when a responding team comes within this distance (m). */
+  aidRange: 14,
+  uniform: { shirt: PALETTE.ambulance.stripe, pants: PALETTE.police.trousers, cap: PALETTE.plaster.white },
+};

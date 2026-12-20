@@ -2,6 +2,17 @@
 
 De opdracht-ID blijft BYCYCLE. Gebruik bicycle en cyclist in Engelse code. Lees [werkafspraken](README.md), [stad](../town.md), [auto's](../cars.md), [wandelaars](../walkers.md), [mensen](../people.md) en [letsels](../combat.md).
 
+In `bicycle-traffic` komen een gewone straat en een hoofdader met afgescheiden rode fietspaden
+samen. De browserproeven controleren wachten voor een bezet zebrapad, volgafstand, een
+afslaande auto en invoegen achter verkeer aan het einde van het fietspad.
+Op de buitenstraten volgen een sedan en de brandweerwagen een fietser, breken af voor een
+tegenligger en halen alsnog in zodra er ruimte is.
+In `bicycle-hit` valt de berijder bij de eerste romptreffer met seed 1. Met seed 8
+volgen een vlucht en bij de volgende niet-dodelijke treffer alsnog een val. De proef
+controleert ook een onbruikbaar frame, een dodelijke treffer en precies één fiets en berijder
+na de val. De ambulance neemt de oorspronkelijke gewonde mee en laat de fiets achter.
+Een directe explosie en de nuke verwijderen het frame, de collider en de verkeersreservering.
+
 ## Bouwstappen
 
 1. Bepaal hoofdaders uit de bestaande wegclassificatie. Voeg alleen waar nodig een optionele markering toe in src/core/roads.ts voor handgemaakte wegen en kies in de generator aaneengesloten hoofdroutes. Definieer per richting fietspadbreedte en scheidingsstrook in world/roads/settings.ts. Verbreed het totale profiel vóór afleiding van blokken en kavels. Gebruik dezelfde maten in derive.ts, roadsModule.ts, voetgangersnetwerk en lanes.ts. Behoud gewone straten met gedeelde rijbaan. Laat korte of krappe verbindingen veilig invoegen waar een los pad niet past.

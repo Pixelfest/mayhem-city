@@ -48,7 +48,7 @@ export function contains(p: readonly Point[], q: Point): boolean {
  * Moves every edge of a positive polygon inwards by `width` (negative: outwards), joining the
  * moved edges with mitred corners. The result has the same corners in the same order.
  */
-export function offsetPolygon(p: readonly Point[], width: number): Point[] {
+export function offsetPolygon(p: readonly Point[], width: number | readonly number[]): Point[] {
   const n = p.length;
   return p.map((q, i) => {
     const prev = p[(i + n - 1) % n];
@@ -63,8 +63,12 @@ export function offsetPolygon(p: readonly Point[], width: number): Point[] {
     const a: Point = [-u[1], u[0]];
     const b: Point = [-v[1], v[0]];
     const dot = a[0] * b[0] + a[1] * b[1];
-    const k = width / Math.max(0.15, 1 + dot);
-    return [q[0] + (a[0] + b[0]) * k, q[1] + (a[1] + b[1]) * k];
+    const before = typeof width === 'number' ? width : width[(i + n - 1) % n];
+    const after = typeof width === 'number' ? width : width[i];
+    const k = (before + after) / 2 / Math.max(0.15, 1 + dot);
+    const skew = (before - after) / 2 / Math.max(Number.EPSILON, 1 - dot);
+    return [q[0] + (a[0] + b[0]) * k + (a[0] - b[0]) * skew,
+      q[1] + (a[1] + b[1]) * k + (a[1] - b[1]) * skew];
   });
 }
 
