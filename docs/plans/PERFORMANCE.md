@@ -536,7 +536,7 @@ doel haalt (≥ 45 fps bovenaanzicht bij 800 lots).
 | ☑ | 4.1 Ontwerp: zones op basis van speler en incidenten (nooit de camera), updatefrequenties, overgangen, reproduceerbaarheid (zie "Ontwerp fase 4") | | Opus 5.5 (xhigh) | |
 | ☑ | 4.2 Niveaus en ritme (zie "Stand van stap 4.2"): niveau per cel in het register, beurten op de stapteller met schuldtijd, instellingen, `simLod=0`, `simLodCheck=1`, `mc.snapshot().lod`, golden aan en uit, overgangsscenario's; wandelaars erop (1/2/8 in plaats van `rateTiers`) | `src/incidents/`, `src/people/pedestrians/`, `src/people/settings.ts`, `src/api/testApi.ts`, `src/scenarios/`, `tests/e2e/golden.spec.ts` | Opus 5.5 (xhigh) | `pedestrians.update` 2,0 → ~1,4 ms |
 | ☑ | 4.3 Verkeer op afstand (zie "Stand van stap 4.3"): beslissen 1/2/4, rijden elke stap; altijd-vol-regels (hulpdiensten, vluchten, verdoofd, inhalen), naderingen bewaard tot de volgende beslissing, timers op schuldtijd, vangnet in `move`, incidentsoort `flee`; overgangstests (rij bij een kruising, zebra, vluchtende auto, wekken) | `src/cars/traffic.ts`, `src/cars/carsModule.ts`, `src/cars/settings.ts`, `src/incidents/` | Opus 5.5 (xhigh) | `cars.update` 4,5 → ~2,7 ms |
-| ☐ | 4.4 Rapier: verre rijdende auto's (en fietsframes) zonder actieve body; schoten en raketten raken ze via de laag `cars` in `castShot` | `src/cars/carsModule.ts`, `src/bicycles/`, `src/weapon/cast.ts` | Opus 5.5 | Rapier −0,9 ms |
+| ☑ | 4.4 (zie "Stand van stap 4.4") Rapier: verre rijdende auto's (en fietsframes) zonder actieve body; schoten en raketten raken ze via de laag `cars` in `castShot` | `src/cars/carsModule.ts`, `src/bicycles/`, `src/weapon/cast.ts` | Opus 5.5 | Rapier −0,9 ms |
 | ☐ | 4.5 Rapier: een persoon heeft alleen een body als iets hem nodig heeft (binnen `bodyRange`, gewond, bemanning, berijder, patiënt) | `src/people/`, `src/services/`, `src/bicycles/`, `src/weapon/cast.ts` | Opus 5.5 | Rapier −0,9 ms (800 lots −0,5) |
 | ☐ | 4.6 Alleen als het na 4.5 nodig is: mensen in `Traffic.index` bijwerken (wie bewoog) in plaats van elke stap opnieuw, met dezelfde volgorde per cel | `src/cars/traffic.ts`, `src/cars/carsModule.ts`, `src/people/pedestrians/` | Opus 5.5 | −0,4 tot −0,6 ms |
 | ☐ | 4.7 Raketpiek (open deel van 1d): colliders van een wrak over stappen verdeeld, dichtst bij de inslag eerst, het oude gebouw als tijdelijke vervanger | `src/buildings/buildingsModule.ts` | Opus 5.5 | raket voorbereid < 50 ms (headless) |
@@ -638,6 +638,48 @@ keuze over hoe ver je volle beweging ziet, niet iets voor deze stap.
   beslissingen in 16 stappen; `lod-wake`: een geraakte verre bestuurder beslist de stap erna, een
   brand ver weg en iedereen daar beslist elke stap; `lod-flee`: het incident gaat mee, de auto beslist
   elke stap en zijn cel is vol).
+
+**Stand van stap 4.4.** Gebouwd volgens punt 2 (Rapier, a) van het ontwerp:
+
+- *Bodies uit*: een rijdende auto en een fietsframe op niveau 2 krijgen `setEnabled(false)` (de body
+  blijft bestaan: het aantal bodies staat in golden) en worden niet meer verplaatst. In de stap dat
+  ze op niveau 0 of 1 komen, gaat de body weer aan op de plek van de laatste physics-stap en
+  rijdt hij in dezelfde stap door naar de plek van nu, zoals een body die altijd aan stond. Een auto
+  die stopt met rijden (gestopt, terug de garage in) krijgt zijn body meteen terug.
+- *Een melding wekt meteen*: `IncidentRegistry.onReport` (bij `report` en `reportNear`); de auto's
+  en frames binnen de straal gaan aan en blijven die stap aan.
+- **Afwijking: Rapier ziet een body die in een stap aan of uit gaat pas na de volgende physics-stap**
+  (getest met rapier3d-compat 0.21: een uitgezette body wordt die stap nog geraakt, een aangezette
+  nog niet; er is geen `updateSceneQueries` meer). De melding maakt een auto dus niet in dezelfde stap
+  zichtbaar voor andere stralen, zoals het ontwerp aannam. Daarom kijken `castShot` en een nieuwe
+  `castSolid` (`src/weapon/cast.ts`) zelf naar elke auto en elk frame waarvan de body nu uit is of bij
+  de laatste physics-stap uit was: via de laag `cars` (en `bicycles`), op de plek van de laatste
+  physics-stap (`rest`), met Rapiers eigen `Shape.castRayAndGetNormal` (zelfde getal als de
+  wereldstraal, bit voor bit). Rapier zelf laat die colliders dan weg. `castSolid` is ingezet voor de
+  drie stralen van `casualties.ts` (de grond onder iemand, de muur waar een weggeslingerd persoon
+  tegen komt, de ruimte om te vallen): die lopen in de stap van een verre explosie.
+- *De overige stralen* (punt 2 vroeg om een reden per straal):
+  - `castShot`: alle geweren, de raket in vlucht, het richten van de raket, de politie (zichtlijn
+    op de speler, 24 m): zie boven.
+  - `casualties.ts` (3×): `castSolid`, zie boven.
+  - `CarsModule.exitBlocked` (vertrek uit een garage): toetst ook de auto's zonder body
+    (`intersectsShape`); een vertrek zonder zwaailicht is geen incident.
+  - `CarsModule.servicePathClear`: alleen vaste colliders (`ONLY_FIXED`), auto's niet.
+  - `buildingsModule.ts` (7×): alleen colliders van gebouwen of vaste bodies.
+  - `player.ts`, `pickupsModule.ts`: rond de speler, altijd niveau 0.
+  - `fire.ts` (water naar een brand), `ambulance.ts` (vrije weg voor de brancard), `police.ts`
+    (plek voor de bemanning), `officers.ts` (looproute): bij een hulpdienst op een melding
+    (`service`, 25 m) of een brand: niveau 0 met een ring eromheen.
+  - `bicyclesModule.placeDismounted`: waar de berijder afstapt, naast zijn gevallen fiets; een val
+    volgt op een treffer en dus op een melding. Een verre auto vlak naast een fiets die in de stap van
+    de melding valt, ziet hij niet (alleen de plek van de berijder; niet opgelost).
+  - `testApi.ts`: een testhulp voor gebouwen.
+- *Golden*: beide hashes ongewijzigd na 4.4 (`lod-on` is die van 4.3): de bodies veranderen niets aan
+  wat de stad doet.
+- *Test* (`lod.spec`, `lod bodies`): twee keer dezelfde stad en stappen, één keer met de verre bodies
+  aan (`CarsModule.idleBodies = false`, alleen voor de vergelijking). Verre auto's hebben hun body uit
+  (en geen nabije); drie schoten op een verre auto (deur en ruit, pistool en AK) geven dezelfde
+  treffers (deel, punt), gaten, ruiten en schade als met body. Zonder `castIdle` faalt hij.
 
 #### Ontwerp fase 4 (21-12-2026)
 

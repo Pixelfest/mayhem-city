@@ -43,6 +43,15 @@ export interface Car {
   /** Its collider: fixed when parked, a kinematic body's when driving. */
   collider: number;
   body: RAPIER.RigidBody | null;
+  /**
+   * Simulation LOD: a driving car on level 2 has its body switched off (`idle`): it is not moved in
+   * Rapier, and shots find it through the `cars` layer (`castIdle`). `rest`: where its collider
+   * stood at the last physics step, and whether it was off then. `wokeAt`: the step an incident
+   * close by switched it on; it stays on in that step.
+   */
+  idle?: boolean;
+  rest?: { x: number; z: number; facing: number; idle: boolean };
+  wokeAt?: number;
   damage: CarDamage;
   monitor?: { barrel: THREE.Mesh; yaw: number; pitch: number; broken: boolean };
   emergency?: { siren: boolean; light: boolean; broken: boolean };
@@ -242,6 +251,7 @@ export class CarsModule implements GameModule {
     this.settings = mergeSettings(CAR_SETTINGS, world.city.settings?.cars, 'settings.cars');
     checkPeriods(this.settings.traffic.decideEvery, LEVELS, 'settings.cars.traffic.decideEvery');
     const incidents = this.fires;
+    incidents?.onReport((x, z, r) => this.wakeNear(x, z, r));
     this.rhythm = {
       frame: 0,
       time: 0,
@@ -497,6 +507,123 @@ export class CarsModule implements GameModule {
     this.noteCar(car);
     this.byCollider.set(collider.handle, car);
     this.follow(car, true);
+    car.rest = { x: car.x, z: car.z, facing: car.facing, idle: false };
+  }
+
+  // ---- Bodies far away (simulation LOD) ----
+
+  /**
+   * Whether a driving car on level 2 has its body off (simulation LOD). It changes nothing the
+   * world does, only what Rapier works on: a test sets it false to compare a shot with and without.
+   */
+  idleBodies = true;
+  /** Cars with their body off now, and at the last physics step (none: nothing to look at). */
+  private idleNow = 0;
+  private idleAtRest = 0;
+  /** The step in which `update` last moved the bodies of the driving cars. */
+  private followedAt = -1;
+  /** Per style: its box, for casting at a car whose body is off. */
+  private readonly boxes = new Map<CarStyle, RAPIER.Cuboid>();
+  private readonly wakeList: number[] = [];
+  private readonly castList: number[] = [];
+  private readonly ray = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 });
+
+  private box(style: CarStyle): RAPIER.Cuboid {
+    let box = this.boxes.get(style);
+    if (!box) {
+      const m = this.model(style);
+      box = new RAPIER.Cuboid(m.width / 2, (m.height - this.settings.models[style].clearance) / 2, m.length / 2);
+      this.boxes.set(style, box);
+    }
+    return box;
+  }
+
+  /** Where a driving car's collider stands for a pose: the middle of its box, and its turn. */
+  private bodyPose(car: Car, x: number, z: number, facing: number): { pos: RAPIER.Vector; q: THREE.Quaternion } {
+    const design = this.settings.models[car.style];
+    const h = (this.model(car.style).height - design.clearance) / 2;
+    return {
+      pos: { x, y: design.clearance + h, z },
+      q: new THREE.Quaternion().setFromAxisAngle(THREE.Object3D.DEFAULT_UP, facingToYaw(facing)),
+    };
+  }
+
+  /** Far away: its body off (not moved, not in Rapier's queries from the next physics step). */
+  private sleep(car: Car): void {
+    car.body!.setEnabled(false);
+    car.idle = true;
+    this.idleNow++;
+  }
+
+  /**
+   * Its body back on, as if it had never been off: where it stood at the last physics step, and
+   * (when the driving cars have moved already this step) on its way to where it is now.
+   */
+  private wake(car: Car): void {
+    const body = car.body!;
+    const r = car.rest!;
+    const { pos, q } = this.bodyPose(car, r.x, r.z, r.facing);
+    body.setTranslation(pos, false);
+    body.setRotation(q, false);
+    body.setEnabled(true);
+    car.idle = false;
+    this.idleNow--;
+    if (this.followedAt === this.world.clock.frame) this.moveBody(car, false);
+  }
+
+  /** Something was reported at (x, z): the cars within `r` get their bodies now, in this step. */
+  private wakeNear(x: number, z: number, r: number): void {
+    if (!this.idleNow || !this.carLayer) return;
+    const frame = this.world.clock.frame;
+    // The index has their centres (each box within its margin); their bodies stand where they stood a step ago.
+    for (const id of this.carLayer.queryRadius(x, z, r + this.carLayer.slack, this.wakeList)) {
+      const car = this.cars[id];
+      if (!car.idle) continue;
+      car.wokeAt = frame;
+      this.wake(car);
+    }
+  }
+
+  /** Whether this collider is a car's that Rapier's queries may not hold where it is: `castIdle` tests it. */
+  isIdle(collider: number): boolean {
+    const car = this.byCollider.get(collider);
+    return !!car && (!!car.idle || !!car.rest?.idle);
+  }
+
+  /**
+   * The first car whose body is off (or was at the last physics step) along a ray, as Rapier would
+   * find it with its body on: its box where it stood at the last physics step (`castShot`).
+   */
+  castIdle(from: THREE.Vector3, direction: THREE.Vector3, length: number): { toi: number; normal: RAPIER.Vector; collider: number } | null {
+    if ((!this.idleNow && !this.idleAtRest) || !this.carLayer) return null;
+    const to = direction.clone().multiplyScalar(length).add(from);
+    const near = this.carLayer.querySegment(from.x, from.z, to.x, to.z, this.carLayer.slack, this.castList);
+    const ray = this.ray;
+    ray.origin = { x: from.x, y: from.y, z: from.z };
+    ray.dir = { x: direction.x, y: direction.y, z: direction.z };
+    let best: { toi: number; normal: RAPIER.Vector; collider: number } | null = null;
+    for (const id of near) {
+      const car = this.cars[id];
+      const r = car.rest;
+      if (!r || !(car.idle || r.idle) || !car.body || car.collider < 0) continue;
+      const { pos, q } = this.bodyPose(car, r.x, r.z, r.facing);
+      const hit = this.box(car.style).castRayAndGetNormal(ray, pos, q, best ? best.toi : length, true);
+      if (hit && (!best || hit.timeOfImpact < best.toi)) best = { toi: hit.timeOfImpact, normal: { ...hit.normal }, collider: car.collider };
+    }
+    return best;
+  }
+
+  /** Whether a box (as `exitBlocked` tests it) overlaps a car whose body is off. */
+  private idleOverlap(car: Car, centre: RAPIER.Vector, rotation: THREE.Quaternion, shape: RAPIER.Shape, reach: number): boolean {
+    if ((!this.idleNow && !this.idleAtRest) || !this.carLayer) return false;
+    for (const id of this.carLayer.queryRadius(centre.x, centre.z, reach + this.carLayer.slack, this.castList)) {
+      const other = this.cars[id];
+      const r = other.rest;
+      if (other === car || !r || !(other.idle || r.idle) || !other.body) continue;
+      const { pos, q } = this.bodyPose(other, r.x, r.z, r.facing);
+      if (shape.intersectsShape(centre, rotation, this.box(other.style), pos, q)) return true;
+    }
+    return false;
   }
 
   private freshDamage(): CarDamage {
@@ -657,8 +784,9 @@ export class CarsModule implements GameModule {
       length / 2 + extra);
     const rotation = new THREE.Quaternion().setFromAxisAngle(THREE.Object3D.DEFAULT_UP, Math.atan2(-heading[0], -heading[1]));
     const hit = this.world.physics.intersectionWithShape({ x: point[0], y, z: point[1] }, rotation, shape,
-      undefined, undefined, this.world.physics.getCollider(car.collider));
-    if (!hit) return undefined;
+      undefined, undefined, this.world.physics.getCollider(car.collider), undefined, (c) => !this.isIdle(c.handle));
+    // A driving car far away has its body off: tested on its own (a departure without lights is no incident).
+    if (!hit) return this.idleOverlap(car, { x: point[0], y, z: point[1] }, rotation, shape, Math.hypot(length / 2 + extra, model.width / 2)) ? 'vehicle' : undefined;
     if (this.byCollider.has(hit.handle)) return 'vehicle';
     return hit.shapeType() === RAPIER.ShapeType.Capsule ? 'person' : 'solid';
   }
@@ -730,16 +858,18 @@ export class CarsModule implements GameModule {
     }
   }
 
-  /** A driving car's place, facing and collider from its driver. */
+  /** A driving car's place and facing from its driver, and its collider (unless its body is off). */
   private follow(car: Car, now = false): void {
     const d = car.driver!;
     car.x = d.x;
     car.z = d.z;
     car.facing = yawToFacing(Math.atan2(-d.heading[0], -d.heading[1]));
-    const design = this.settings.models[car.style];
-    const h = (this.model(car.style).height - design.clearance) / 2;
-    const pos = { x: d.x, y: design.clearance + h, z: d.z };
-    const q = new THREE.Quaternion().setFromAxisAngle(THREE.Object3D.DEFAULT_UP, facingToYaw(car.facing));
+    if (!car.idle) this.moveBody(car, now);
+  }
+
+  /** A driving car's body to where the car is (`now`: at once; else in the next physics step). */
+  private moveBody(car: Car, now: boolean): void {
+    const { pos, q } = this.bodyPose(car, car.x, car.z, car.facing);
     if (now) {
       car.body!.setTranslation(pos, false);
       car.body!.setRotation(q, false);
@@ -975,6 +1105,18 @@ export class CarsModule implements GameModule {
   afterPhysics(dt: number): void {
     this.hitPlayer(dt);
     this.physicsReady = true;
+    // Where each body stands now (a car's whose body is off: where it would): `castIdle` and `wake` read it.
+    let idle = 0;
+    for (const car of this.cars) {
+      const r = car.rest;
+      if (!r || !car.body) continue;
+      r.x = car.x;
+      r.z = car.z;
+      r.facing = car.facing;
+      r.idle = !!car.idle;
+      if (r.idle) idle++;
+    }
+    this.idleAtRest = idle;
     if (!this.fires) return;
     for (const car of this.serviceCars) this.trackCall(car);
     this.trackFlight();
@@ -1031,7 +1173,18 @@ export class CarsModule implements GameModule {
     rhythm.audit = this.world.lodAudit.on ? this.world.lodAudit.violations : null;
     this.traffic.step(dt, this.people, this.trafficObstacles, rhythm);
     this.honk(dt);
+    // Simulation LOD: a driving car on level 2 has its body off (unless an incident woke it in this step).
+    const levels = this.idleBodies && !!this.fires?.levelsOn;
+    const frame = this.world.clock.frame;
+    for (const car of this.cars) {
+      if (!car.body) continue;
+      const d = car.driver;
+      const off = levels && !!d && !d.gone && !car.damage.wrecked && d.level === 2 && car.wokeAt !== frame;
+      if (off && !car.idle) this.sleep(car);
+      else if (!off && car.idle) this.wake(car);
+    }
     for (const car of this.cars) if (car.driver && !car.damage.wrecked) this.follow(car);
+    this.followedAt = frame;
     this.runOver();
     this.syncStep();
   }
@@ -1366,6 +1519,10 @@ export class CarsModule implements GameModule {
     this.byCollider.delete(car.collider);
     const collider = this.world.physics.getCollider(car.collider);
     if (collider) this.world.physics.removeCollider(collider, false);
+    if (car.idle) {
+      car.idle = false;
+      this.idleNow--;
+    }
     if (car.body) this.world.physics.removeRigidBody(car.body);
     car.body = null;
     if (car.driver) this.traffic?.remove(car.driver);

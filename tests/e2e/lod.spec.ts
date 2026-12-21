@@ -272,3 +272,50 @@ test('lod flee: a car fleeing into a far street runs over as many as with LOD of
   expect(on.violations).toMatchObject({ total: 0 });
   expect(off.violations).toMatchObject({ total: 0 });
 });
+
+test('lod bodies: far driving cars have no active body, and a shot at one hits the same part and point as with a body', async ({ browser }) => {
+  test.setTimeout(240_000);
+  // Twice the same town and steps, once with far bodies kept on: traffic does not depend on them.
+  const run = async (idle: boolean) => {
+    const page = await browser.newPage();
+    await open(page, 'scenario=lod-edge');
+    const r = await page.evaluate((idle) => {
+      const mc = window.mc!;
+      const cars = mc.game.world.get<import('../../src/cars/carsModule').CarsModule>('cars');
+      cars.idleBodies = idle;
+      mc.step(120);
+      const bodies = cars.cars.filter((c) => c.driver && !c.driver.gone && c.body);
+      const off = bodies.filter((c) => !c.body!.isEnabled()).length;
+      const farOn = bodies.filter((c) => c.body!.isEnabled() && c.driver!.level === 2).length;
+      const nearOff = bodies.filter((c) => !c.body!.isEnabled() && c.driver!.level !== 2).length;
+      // The far car furthest east that is moving: you appear 7 m beside it and shoot it, door and window, pistol and rifle.
+      const target = bodies.filter((c) => c.driver!.level === 2 && c.driver!.v > 3).sort((a, b) => b.x - a.x)[0];
+      const [hx, hz] = target.driver!.heading;
+      mc.game.player.teleport(target.x - hz * 7, target.z + hx * 7, 0);
+      const wasOff = !target.body!.isEnabled();
+      const shots: unknown[] = [];
+      for (const [part, gun] of [['door', 'pistol'], ['window', 'pistol'], ['door', 'rifle']] as const) {
+        mc.shootCar(target.id, part, gun);
+        mc.step(3);
+        const s = mc.snapshot();
+        shots.push({ pistol: s.pistol, rifle: s.rifle });
+      }
+      const car = mc.cars().find((c) => c.id === target.id)!;
+      return { off, farOn, nearOff, wasOff, target: target.id, shots: JSON.stringify(shots), car: { hits: car.hits, broken: car.broken, holes: car.holes, health: car.health, state: car.state }, lod: mc.snapshot().lod };
+    }, idle);
+    await page.close();
+    return r;
+  };
+  const off = await run(true);
+  const on = await run(false);
+  expect(off.off, 'far driving cars with their body off').toBeGreaterThan(0);
+  expect(off.farOn).toBe(0);
+  expect(off.nearOff).toBe(0);
+  expect(on.off).toBe(0);
+  expect(off.wasOff, 'the car shot at had its body off').toBe(true);
+  expect(off.target).toBe(on.target);
+  expect(off.car.hits + off.car.broken, 'the shots hit the car').toBeGreaterThan(0);
+  expect(off.car).toEqual(on.car);
+  expect(off.shots).toBe(on.shots);
+  expect(off.lod.check.violations).toMatchObject({ total: 0 });
+});

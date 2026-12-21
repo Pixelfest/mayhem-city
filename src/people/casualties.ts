@@ -15,6 +15,7 @@ import { blend, capture, crawling, flinching, jolt, running, type Posture } from
 import { peopleSettings, type PeopleSettings } from './settings';
 import { applyPose, applyWalk, rigOf } from './walk';
 import { SOUND_SETTINGS } from '../audio/settings';
+import { castSolid } from '../weapon/cast';
 
 /**
  * Everyone who has been hit, or frightened: what they are doing, where they go, how they are
@@ -196,7 +197,7 @@ export class Casualties {
   /** The height of the ground (or kerb, or roof) under a point. */
   groundAt(x: number, y: number, z: number): number {
     const ray = new RAPIER.Ray({ x, y: y + 0.6, z }, { x: 0, y: -1, z: 0 });
-    const hit = this.world.physics.castRay(ray, 30, true, undefined, undefined, undefined, undefined, (c) => !c.isSensor() && !this.isBody(c.parent()?.handle ?? -1));
+    const hit = castSolid(this.world, ray, 30, (c) => !c.isSensor() && !this.isBody(c.parent()?.handle ?? -1));
     return hit ? y + 0.6 - hit.timeOfImpact : 0;
   }
 
@@ -330,7 +331,7 @@ export class Casualties {
     c.travelled = 0;
     // A wall in the way: they drop where they are.
     const ray = new RAPIER.Ray({ x: person.mesh.position.x, y: person.mesh.position.y + 0.5, z: person.mesh.position.z }, away);
-    const wall = this.world.physics.castRay(ray, far + person.look.height, true, undefined, undefined, undefined, undefined, (col) => !this.isBody(col.parent()?.handle ?? -1));
+    const wall = castSolid(this.world, ray, far + person.look.height, (col) => !this.isBody(col.parent()?.handle ?? -1));
     if (wall) for (const key of dying.keys) key.travel = Math.min(key.travel, Math.max(0, wall.timeOfImpact - person.look.height));
     c.dying = dying;
   }
@@ -458,7 +459,7 @@ export class Casualties {
       const direction = { x: along.x * sign, y: 0, z: along.z * sign };
       const length = reach + travel;
       const ray = new RAPIER.Ray({ x: position.x, y: position.y + 0.5, z: position.z }, direction);
-      return !this.world.physics.castRay(ray, length, true, undefined, undefined, undefined, undefined, (col) => !this.isBody(col.parent()?.handle ?? -1));
+      return !castSolid(this.world, ray, length, (col) => !this.isBody(col.parent()?.handle ?? -1));
     });
   }
 

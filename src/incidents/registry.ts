@@ -81,6 +81,8 @@ export class IncidentRegistry implements GameModule {
   private edgeList: number[] = [];
   /** Cells per level at the last `settle`. */
   private readonly perLevel = [0, 0, 0];
+  /** Told of every report (`report`, `reportNear`) as it comes: where and how far. */
+  private readonly listeners: ((x: number, z: number, radius: number) => void)[] = [];
 
   init(world: World): void {
     this.world = world;
@@ -105,11 +107,20 @@ export class IncidentRegistry implements GameModule {
 
   // ---- Incidents ----
 
+  /**
+   * Calls `listener` at every report, in the step of the report (cells change level only at the end
+   * of the step): the cars switch on the bodies of those within reach at once (simulation LOD).
+   */
+  onReport(listener: (x: number, z: number, radius: number) => void): void {
+    this.listeners.push(listener);
+  }
+
   /** An incident that ends `hold` s from now (none: open until `close`). Returns its id. */
   report(kind: IncidentKind, source: string, x: number, z: number, radius: number, hold?: number): number {
     const id = this.nextId++;
     const start = this.now;
     this.incidents.set(id, { id, kind, source, x, z, radius, start, end: hold === undefined ? null : start + hold });
+    for (const listener of this.listeners) listener(x, z, radius);
     return id;
   }
 
@@ -123,6 +134,7 @@ export class IncidentRegistry implements GameModule {
       if (Math.hypot(incident.x - x, incident.z - z) > join) continue;
       incident.end = Math.max(incident.end, this.now + hold);
       incident.radius = Math.max(incident.radius, radius);
+      for (const listener of this.listeners) listener(x, z, radius);
       return incident.id;
     }
     return this.report(kind, source, x, z, radius, hold);

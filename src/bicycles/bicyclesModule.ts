@@ -8,6 +8,7 @@ import type { Rng } from '../core/rng';
 import { mergeSettings } from '../core/settings';
 import type { World } from '../core/world';
 import { MovingGrid } from '../core/spatial';
+import type { IncidentRegistry } from '../incidents/registry';
 import { personCapsule, type Person, type PeopleModule } from '../people/people';
 import type { Gun } from '../people/damage';
 import { rigOf } from '../people/personModel';
@@ -27,6 +28,14 @@ interface Bicycle {
   health: number;
   removed: boolean;
   wreck?: TrafficObstacle;
+  /**
+   * Simulation LOD, as for cars: a frame on level 2 has its body off (`idle`); `rest` is where its
+   * collider stood at the last physics step and whether it was off then; `wokeAt` the step an
+   * incident close by switched it on.
+   */
+  idle?: boolean;
+  rest?: { position: THREE.Vector3; quaternion: THREE.Quaternion; idle: boolean };
+  wokeAt?: number;
 }
 
 export class BicyclesModule implements GameModule {
@@ -40,6 +49,17 @@ export class BicyclesModule implements GameModule {
   private settings = BICYCLE_SETTINGS;
   private shapes?: ReturnType<BicyclesModule['makeShapes']>;
   private world!: World;
+  private incidents: IncidentRegistry | null = null;
+  /** Whether a riding frame on level 2 has its body off (as `CarsModule.idleBodies`). */
+  idleBodies = true;
+  /** The frames' collider shape (one for all), for casting at frames whose body is off. */
+  private frameShape: RAPIER.Shape | null = null;
+  /** Frames with their body off now, and at the last physics step; the step `update` last moved them. */
+  private idleNow = 0;
+  private idleAtRest = 0;
+  private movedAt = -1;
+  private readonly castList: number[] = [];
+  private readonly ray = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 });
 
   constructor(private readonly cars: CarsModule, private readonly people: PeopleModule) {}
 
@@ -61,6 +81,8 @@ export class BicyclesModule implements GameModule {
       },
     }, { tick: () => world.clock.frame, slack: top }));
     if (!specs.length) return;
+    this.incidents = world.find<IncidentRegistry>('incidents') ?? null;
+    this.incidents?.onReport((x, z, r) => this.wakeNear(x, z, r));
     const traffic = this.cars.traffic;
     if (!traffic) throw new Error('Bicycles need a lane network');
     const s = this.settings;
@@ -79,6 +101,7 @@ export class BicyclesModule implements GameModule {
       const model = this.model();
       model.root.name = driver.id;
       colliderShape ??= this.frameCollider(model.root);
+      this.frameShape ??= colliderShape.shape;
       const body = world.physics.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased());
       const collider = world.physics.createCollider(colliderShape, body);
       const bike: Bicycle = {
@@ -96,10 +119,14 @@ export class BicyclesModule implements GameModule {
       body.setTranslation(model.root.position, false);
       body.setRotation(model.root.quaternion, false);
       rider.body.setTranslation(rider.body.nextTranslation(), false);
+      bike.rest = { position: model.root.position.clone(), quaternion: model.root.quaternion.clone(), idle: false };
     }
   }
 
   update(): void {
+    // Simulation LOD: a riding frame on level 2 has its body off (unless an incident woke it in this step).
+    const levels = this.idleBodies && !!this.incidents?.levelsOn;
+    const frame = this.world.clock.frame;
     for (const bike of this.bikes) {
       const { rider, driver, model } = bike;
       if (driver.gone) continue;
@@ -108,8 +135,81 @@ export class BicyclesModule implements GameModule {
         continue;
       }
       this.place(rider, driver, model);
-      this.moveFrame(bike);
+      const off = levels && driver.level === 2 && bike.wokeAt !== frame;
+      if (off && !bike.idle) {
+        bike.body.setEnabled(false);
+        bike.idle = true;
+        this.idleNow++;
+      } else if (!off && bike.idle) this.wake(bike, false);
+      if (!bike.idle) this.moveFrame(bike);
     }
+    this.movedAt = frame;
+  }
+
+  afterPhysics(): void {
+    // Where each frame's collider stands now (or would): `castIdle` and `wake` read it.
+    let idle = 0;
+    for (const bike of this.bikes) {
+      const r = bike.rest;
+      if (!r || bike.removed) continue;
+      r.position.copy(bike.model.root.position);
+      r.quaternion.copy(bike.model.root.quaternion);
+      r.idle = !!bike.idle;
+      if (r.idle) idle++;
+    }
+    this.idleAtRest = idle;
+  }
+
+  /** Its body back on where it stood at the last physics step (and on its way, if frames moved this step). */
+  private wake(bike: Bicycle, move = this.movedAt === this.world.clock.frame): void {
+    bike.body.setTranslation(bike.rest!.position, false);
+    bike.body.setRotation(bike.rest!.quaternion, false);
+    bike.body.setEnabled(true);
+    bike.idle = false;
+    this.idleNow--;
+    if (move) this.moveFrame(bike);
+  }
+
+  /** Something was reported at (x, z): frames within `r` get their bodies now. */
+  private wakeNear(x: number, z: number, r: number): void {
+    if (!this.idleNow || !this.frameLayer) return;
+    const frame = this.world.clock.frame;
+    for (const id of this.frameLayer.queryRadius(x, z, r + this.reach(), this.castList)) {
+      const bike = this.bikes[id];
+      if (!bike.idle) continue;
+      bike.wokeAt = frame;
+      this.wake(bike);
+    }
+  }
+
+  /** How far a frame's collider reaches from its ground point (m), and a step's travel. */
+  private reach(): number {
+    const s = this.settings;
+    return s.wheelbase / 2 + s.wheelRadius + s.width + this.frameLayer!.slack;
+  }
+
+  /** Whether Rapier's queries must leave this collider out: a frame whose body is off (or was at the last physics step). */
+  isIdle(collider: number): boolean {
+    const bike = this.byCollider.get(collider);
+    return !!bike && (!!bike.idle || !!bike.rest?.idle);
+  }
+
+  /** The first frame whose body is off along a ray, cast where its collider stood at the last physics step (`castShot`). */
+  castIdle(from: THREE.Vector3, direction: THREE.Vector3, length: number): { toi: number; normal: RAPIER.Vector; collider: number } | null {
+    if ((!this.idleNow && !this.idleAtRest) || !this.frameLayer || !this.frameShape) return null;
+    const to = direction.clone().multiplyScalar(length).add(from);
+    const ray = this.ray;
+    ray.origin = { x: from.x, y: from.y, z: from.z };
+    ray.dir = { x: direction.x, y: direction.y, z: direction.z };
+    let best: { toi: number; normal: RAPIER.Vector; collider: number } | null = null;
+    for (const id of this.frameLayer.querySegment(from.x, from.z, to.x, to.z, this.reach(), this.castList)) {
+      const bike = this.bikes[id];
+      const r = bike.rest;
+      if (!r || bike.removed || !(bike.idle || r.idle)) continue;
+      const hit = this.frameShape.castRayAndGetNormal(ray, r.position, r.quaternion, best ? best.toi : length, true);
+      if (hit && (!best || hit.timeOfImpact < best.toi)) best = { toi: hit.timeOfImpact, normal: { ...hit.normal }, collider: bike.collider.handle };
+    }
+    return best;
   }
 
   /** One damage event per impact, with separate streams for each rider and hit. */
@@ -187,6 +287,7 @@ export class BicyclesModule implements GameModule {
   private fall(bike: Bicycle): void {
     const { rider, driver, model, collider, body } = bike;
     if (driver.gone) return;
+    if (bike.idle) this.wake(bike, false);
     this.cars.traffic!.remove(driver);
     rider.cycling = false;
     rider.mountedHit = undefined;
@@ -240,6 +341,10 @@ export class BicyclesModule implements GameModule {
   private removeFrame(bike: Bicycle): void {
     if (bike.wreck) this.cars.bicycleWrecks.delete(bike.wreck);
     this.byCollider.delete(bike.collider.handle);
+    if (bike.idle) {
+      bike.idle = false;
+      this.idleNow--;
+    }
     this.world.physics.removeRigidBody(bike.body);
     bike.model.root.removeFromParent();
     bike.removed = true;

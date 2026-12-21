@@ -115,7 +115,16 @@ later. Damage: see [Damage](#damage) below.
   off what it drove since (v × their age), and a far driver looks v × (p − 1) × dt further ahead
   for crossings. A safety net in `move` keeps a driver that did not decide behind the car ahead on
   its segment or the next (counted in `Traffic.clamped`, `mc.traffic().clamped`; it should stay 0).
-  A fleeing car is a `flee` incident that goes with it, so where it drives wakes up. `&simLod=0`:
+  A fleeing car is a `flee` incident that goes with it, so where it drives wakes up.
+  **Bodies:** a driving car (and a bicycle frame) on level 2 has its kinematic body switched off
+  (`setEnabled(false)`, not removed): it is not moved in Rapier. It comes back on, where it would have
+  stood, as soon as its cell is on level 0 or 1, and at once when an incident is reported within
+  its reach (`IncidentRegistry.onReport`); the ring keeps you from ever standing beside one.
+  Rapier's queries see a body switched on or off only after the next physics step, so `castShot`
+  (all guns, the rockets in flight, the police) and `castSolid` (where a thrown person lands, the
+  wall in their way) cast at those cars themselves through the `cars` layer: at their box where it
+  stood at the last physics step (`rest`), with Rapier's own shape cast, so a shot hits the same part
+  and point as with a body. A garage departure checks them too (`exitBlocked`). `&simLod=0`:
   everyone decides every step, bit for bit as without LOD. `mc.traffic()`: drivers per level, and
   per driver its level and the step of its last decision.
 - **Blasts** (`blast.onExplode`): cars within `blastReach` stop hard and stand `blastStop` s
