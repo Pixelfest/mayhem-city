@@ -238,7 +238,9 @@ in wat fase 4 nodig heeft: weten wat waar is en waar iets gebeurt.
 
 1. **Eén klasse, een laag per soort.** `src/core/spatial.ts`: `SpatialGrid`, puur (getallen, geen
    three.js). Een item is een geheel getal: zijn index in de lijst van de eigenaar (`people.people`,
-   `cars.cars`, de gebouwen, de planten). De module die de dingen heeft, heeft ook hun laag;
+   `cars.cars`, de gebouwen, de planten). Die lijsten groeien alleen (`push`; weg is een vlag
+   `gone`), ook als hulpdiensten mensen of auto's toevoegen, dus een index blijft geldig. Haalt een
+   eigenaar ooit iets uit het midden, dan roept hij `remove`/`invalidate`. De module die de dingen heeft, heeft ook hun laag;
    `world.spatial` is een register van lagen op naam (`people`, `cars`, `bicycles`, `buildings`,
    `plants`), zodat vragers (explosie, soundscape, debugweergave) niet in andere modules hoeven te
    kijken.
@@ -259,7 +261,12 @@ in wat fase 4 nodig heeft: weten wat waar is en waar iets gebeurt.
      straal met `slack` (wat een item van de laag in één stap het verst kan bewegen). Een eigenaar die
      iemand verplaatst buiten het gewone lopen of rijden om (instappen, op de brancard, herstart) roept
      `invalidate()`. Zo kost de laag niets in stappen zonder vraag; geen derde raster dat elke stap
-     wordt bijgewerkt naast dat van verkeer en voetgangers.
+     wordt bijgewerkt naast dat van verkeer en voetgangers. **Maar een stap die vraagt, deelt alles
+     opnieuw in: dat blijft O(n).** De `runOver`-rij van nu (~0,5 ms bij 1200 lots) is bijna helemaal
+     het indelen van 4.800 mensen in een `Map`. Daarom: een counting sort in typed arrays (`head`
+     en `next` als `Int32Array`, zoals het voetgangersraster), doel ≤ 0,05 ms voor de laag `people`
+     bij 1200 lots. (`CarsModule.update` zet nu ook elke stap alle mensen in een lijst voor het
+     verkeer; die kan later uit dezelfde indeling komen.)
    - *Omvang*: mensen staan op `mesh.position`, maar wie ligt wordt aan de torso gemeten; een laag
      heeft een `reach` (de grootste omvang van een item, voor mensen `SPARE + look.height` zoals
      `explode` nu) die elke vraag erbij telt.
@@ -291,7 +298,12 @@ in wat fase 4 nodig heeft: weten wat waar is en waar iets gebeurt.
 9. **Controle.** Unittests vergelijken elke vraag met een volledige scan, met willekeurige
    bewegingen, teleports en verwijderingen. In de browser laat `?spatialCheck=1` elke vraag ook
    volledig scannen en telt de verschillen in `mc.snapshot().spatial.mismatches`; de golden-test
-   draait ermee aan en eist 0.
+   draait ermee aan en eist 0. `local.spec` begint vanaf stap 3 elke getimede aanroep met
+   `invalidate()` (in de game deelt elke vragende stap opnieuw in; zonder dat lijken 99 van de 100
+   aanroepen gratis) en krijgt een eigen rij voor het indelen van `people`. Voor stap 2: de
+   unittests van "de dichtstbijzijnde" (`prefetchNear`) eisen dat de straal groeit tot hij de N-de
+   kandidaat omvat, niet tot er N gevonden zijn; en een lijn van lengte 0 (recht naar beneden
+   schieten).
 10. **Incidentenregister (stap 4): `FireRegistry` uitbreiden, geen tweede register.** Het houdt al
     branden van auto's, planten, puin en ruïnes bij met eigenaar, positie en gereserveerde eenheid.
     Het wordt een register van incidenten (`world.get('incidents')`) met soorten `fire`,
@@ -305,7 +317,8 @@ in wat fase 4 nodig heeft: weten wat waar is en waar iets gebeurt.
     `mc.snapshot().spatial` met aantallen per laag, indelingen en vragen per stap.
 
 **Klaar als** (aangescherpt): de rijen van `npm run perf -- local` bij 1200 lots liggen binnen de ruis
-van 400 lots, `golden` ongewijzigd, `spatialCheck` 0 verschillen.
+van 400 lots, met het indelen meegeteld, en het indelen van `people` zelf ≤ 0,05 ms; `golden`
+ongewijzigd, `spatialCheck` 0 verschillen.
 
 ### Fase 3: rendering en LOD (GPU)
 

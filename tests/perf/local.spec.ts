@@ -11,6 +11,10 @@ import { test } from '@playwright/test';
  * The page is thrown away after: `traffic.blast` looks only at (x, z), so the blasts in the air still
  * stop the cars under them, and the fleeing car may knock people down. `expectNear` and
  * `prefetchNear` ask the worker for real work; they go last so its answers fall in no other row.
+ *
+ * Once the spatial index is in (phase 2, step 3): a moving layer is binned by the first query of a
+ * step, so every timed call has to start with the layer's `invalidate()`, or all but the first look
+ * free; and binning the `people` layer gets a row of its own.
  */
 const LOTS = (process.env.LOCAL_LOTS ?? '400,1200').split(',').map(Number);
 const REPEAT = Number(process.env.LOCAL_REPEAT ?? 25);
