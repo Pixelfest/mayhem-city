@@ -14,7 +14,6 @@ test('foliage sync with a moving camera', async ({ page }) => {
     const mc = window.mc!;
     const { game } = mc;
     const g = game as unknown as Record<string, any>;
-    const { camera } = game.rig;
     const distance = 80; // foliageDetailDistance at medium
     const frustum = g.frustum;
     const viewMatrix = g.viewMatrix;
@@ -23,6 +22,8 @@ test('foliage sync with a moving camera', async ({ page }) => {
       mc.view(view);
       if (view === 'top') { game.rig.distance = 450; game.rig.placeTop(); }
       game.render();
+      // The rig has a camera per view: ask after choosing it.
+      const { camera } = game.rig;
       const eye = camera.position.clone();
       const turn = camera.quaternion.clone();
       const times: number[] = [];
@@ -32,7 +33,7 @@ test('foliage sync with a moving camera', async ({ page }) => {
         for (let i = 0; i < 300; i++) {
           const a = (i / 300) * Math.PI * 2;
           camera.position.set(eye.x + Math.sin(a) * 60 + i * 0.2, eye.y, eye.z + Math.cos(a) * 60);
-          camera.quaternion.copy(turn).premultiply(turn.clone().setFromAxisAngle(camera.up, a));
+          camera.quaternion.copy(turn).premultiply(turn.clone().setFromAxisAngle(camera.position.clone().set(0, 1, 0), a));
           camera.updateMatrixWorld();
           frustum.setFromProjectionMatrix(viewMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
           const t = performance.now();
