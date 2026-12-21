@@ -46,13 +46,13 @@ export const BICYCLE_SETTINGS = {
   /** Crank arm length and metres travelled per pedal revolution. */
   crankRadius: 0.17,
   pedalTravel: 4.5,
-  /** Rider joint angles for the seated cycle. */
-  hip: -0.75,
-  knee: 1.1,
+  /** Rider joint angles for the seated cycle. A model faces -z: a limb swings forward with a positive angle. */
+  hip: 0.75,
+  knee: -1.1,
   pedalSwing: 0.24,
-  lean: 0.23,
-  shoulder: -0.9,
-  elbow: -0.32,
+  lean: -0.23,
+  shoulder: 0.9,
+  elbow: 0.32,
   /** Comfortable riding speed in metres per second. */
   speed: 5,
   /** Shared colour family for the frame and tyres. */
