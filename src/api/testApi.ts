@@ -173,9 +173,16 @@ export interface WorldSnapshot {
   /**
    * The spatial index (`core/spatial.ts`). `mismatches` counts what index answers missed against a
    * scan, with `?spatialCheck=1` (0 otherwise); the layer counts depend on the frame rate (the
-   * soundscape asks every frame), so the golden test leaves this out of its hash.
+   * soundscape asks every frame), so the golden test leaves this out of its hash. Per layer:
+   * `items` in it now, `queries` and `bins` (times sorted into cells) since the start, and `step`,
+   * those of the last simulation step alone.
    */
-  spatial: { on: boolean; checks: number; mismatches: number; layers: Record<string, { queries: number; bins: number }> };
+  spatial: {
+    on: boolean;
+    checks: number;
+    mismatches: number;
+    layers: Record<string, { items: number; queries: number; bins: number; step: { queries: number; bins: number } }>;
+  };
 }
 
 declare global {
@@ -358,7 +365,10 @@ export function createTestApi(game: Game): MayhemTestApi {
           on: game.world.spatialAudit.on,
           checks: game.world.spatialAudit.checks,
           mismatches: game.world.spatialAudit.mismatches,
-          layers: Object.fromEntries(game.world.spatial.names().map((name) => [name, { ...game.world.spatial.get(name).stats }])),
+          layers: Object.fromEntries(game.world.spatial.names().map((name) => {
+            const layer = game.world.spatial.get(name);
+            return [name, { items: layer.count(), ...layer.stats, step: { ...game.world.spatial.lastStep(name) } }];
+          })),
         },
         cars: game.world.get<CarsModule>('cars').snapshot(),
         fuel: game.world.get<FuelModule>('fuel-stations').snapshot(),

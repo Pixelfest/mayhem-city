@@ -21,7 +21,10 @@ in the current browser session. **Main menu** takes you back from the game.
 
 URL options: `?scenario=empty&seed=7&detail=low&view=fps&projection=ortho&paused=1`. `&spatialCheck=1`
 compares every spatial index answer with a scan (the count is `mc.snapshot().spatial.mismatches`, 0
-when it works; slower). `&perf=1`
+when it works; slower). `&grid=1` draws the spatial index on the ground (**G** hides it with the 1 m
+grid; `&grid=0` turns it off in a scenario that has it on), see
+[Seeing the index](docs/explosions.md#seeing-the-index) and try
+[Spatial index and active cells](./?scenario=spatial-grid). `&perf=1`
 opens the timing overlay (also the **I** key): where each frame's time goes, per module, see
 [Frame rate](docs/game.md#frame-rate-and-the-timing-overlay). `&sound=0` starts with the sound off
 (the **M** key turns it off and on).

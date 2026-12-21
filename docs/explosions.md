@@ -95,6 +95,20 @@ keeps its own exact test, so the answer is the one a scan gives. With `?spatialC
 is also compared with a scan, and `mc.snapshot().spatial.mismatches` counts what it missed (0 when it
 works). The nuke keeps its scans: its reach is the whole town.
 
+### Seeing the index
+
+`&grid=1` (on by itself in the scenario `spatial-grid`) draws, on top of the 1 m grid, the borders of
+the 32 m cells (`src/game/spatialView.ts`), the [active cells](#incidents) in orange, and on a label
+per cell how many items each layer has there, for the cells round what you look at (9 × 9 from the
+top view, 3 × 3 in first person). A building counts in every cell its box touches. It is page side
+and only reads (`countCells`): it does not sort a layer or count a query, so looking changes nothing.
+**G** hides it together with the 1 m grid.
+
+`mc.snapshot().spatial.layers.<name>` has `items` (in the layer now), `queries` and `bins` (times
+sorted into cells) since the start, and `step`: the queries and bins of the last simulation step
+alone, without those of the page or of test calls between steps. Tests:
+`tests/unit/spatial.test.ts`, `tests/e2e/spatialView.spec.ts`.
+
 ## Incidents
 
 What is going on where, for the simulation to wake the town up round it later (phase 4 of the

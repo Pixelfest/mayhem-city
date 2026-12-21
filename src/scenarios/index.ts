@@ -1,3 +1,4 @@
+import type { IncidentRegistry } from '../incidents/registry';
 import { BLAST_SETTINGS } from '../blast/settings';
 import type { AmbulanceService } from '../services/ambulance';
 import type { FireService } from '../services/fire';
@@ -37,6 +38,8 @@ export interface Scenario {
   walkNetwork?: WalkNetwork;
   view?: ViewMode;
   projection?: Projection;
+  /** Show the spatial index's cells (as `&grid=1` does). */
+  spatialView?: boolean;
   /** Changes the city before the world is built (with the seed the world will use). */
   prepare?(city: CityData, seed: number): CityData;
   /** Runs after the world is built, before the first frame. */
@@ -636,6 +639,27 @@ export const SCENARIOS: Scenario[] = [
       game.rig.distance = 30;
       game.rig.pitch = (32 * Math.PI) / 180;
       game.rig.target.set(0, 0.8, -16);
+      game.rig.placeTop();
+    },
+  },
+  {
+    id: 'spatial-grid',
+    title: 'Spatial index and active cells',
+    description:
+      'A small town (40 lots) from above with the spatial index drawn on it (&grid=1; G hides it): the 32 m cells, per cell how many people, cars, drivers, bicycles, buildings and plants, and in orange the active cells round you, the fire burning 180 m east of you and everything else going on. To set off a blast, press V, then 3 for the rocket launcher, and left click: the cells round it turn orange until it has settled. Press V again to look from above.',
+    city: 'town-buildings',
+    view: 'top',
+    spatialView: true,
+    prepare: (city) => ({ ...city, name: 'Town with the spatial index', town: city.town && { ...city.town, lots: 40 } }),
+    setup: (game) => {
+      const spot = game.roads.viewpoint();
+      if (spot) game.player.teleport(spot.x, spot.z, spot.facing);
+      const { x, z } = game.player.position;
+      // A fire that stays, far enough off to have active cells of its own.
+      game.world.get<IncidentRegistry>('incidents').ignite({ kind: 'ruin', id: 'spatial-grid' }, { x: x + 180, y: 0.3, z });
+      game.rig.distance = 230;
+      game.rig.pitch = (65 * Math.PI) / 180;
+      game.rig.target.set(x + 70, 0, z);
       game.rig.placeTop();
     },
   },

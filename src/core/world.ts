@@ -100,12 +100,14 @@ export class World {
   step(dt: number): void {
     this.sound.newStep();
     this.combatOrder = 0;
+    this.spatial.beginStep();
     const probe = this.probe;
     if (probe) return this.probedStep(dt, probe);
     for (const m of this.modules) m.update?.(dt, this);
     this.physics.timestep = dt;
     this.physics.step();
     for (const m of this.modules) m.afterPhysics?.(dt, this);
+    this.spatial.endStep();
   }
 
   /** The same step, timed part by part. */
@@ -124,6 +126,7 @@ export class World {
         m.afterPhysics(dt, this);
         probe.mark('after', m.id);
       }
+    this.spatial.endStep();
   }
 
   dispose(): void {

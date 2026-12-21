@@ -33,6 +33,7 @@ import { RoadsModule } from '../world/roads/roadsModule';
 import { CameraRig, type Projection, type ViewMode } from './cameraRig';
 import { Hud } from './hud';
 import { PerfMeter, type PerfReport } from './perfMeter';
+import { SpatialView } from './spatialView';
 import { Input } from './input';
 import { NukePanel } from './nukePanel';
 import { realMs, startLoop } from './loop';
@@ -73,6 +74,8 @@ export interface GameOptions {
   perf?: boolean;
   /** `?spatialCheck=1`: every spatial index answer is also checked against a scan (see `World.checkSpatial`). */
   spatialCheck?: boolean;
+  /** `?grid=1` / `?grid=0`: the spatial index's cells on the ground; otherwise the scenario decides. */
+  spatialView?: boolean;
   /** Builds every building of this style's type in this style (`withStyle`). */
   buildingStyle?: string;
   /** Start with the sound off (`?sound=0`; the M key toggles it). */
@@ -116,6 +119,8 @@ export class Game {
   private worldSpeed = 1;
   /** Times steps and drawing while the timing overlay is on. */
   private meter: PerfMeter | null = null;
+  /** The spatial index drawn on the ground, when asked for (`?grid=1`). */
+  private spatialView: SpatialView | null = null;
   private peopleDetailDistance: number | undefined;
   private readonly frustum = new THREE.Frustum();
   readonly nukePanel: NukePanel;
@@ -326,6 +331,10 @@ export class Game {
     window.addEventListener('resize', () => game?.resize());
     game.resize();
     await scenario.setup?.(game);
+    if (o.spatialView ?? scenario.spatialView) {
+      game.ground.grid.visible = true;
+      game.spatialView = new SpatialView(world);
+    }
     game.precompile();
     game.render();
     return game;
@@ -479,6 +488,11 @@ export class Game {
     const weapon = firstPerson && this.player.health.alive ? this.weapon : null;
     if (weapon) this.viewModel.update(weapon, this.pistol, this.rifle, this.launcher, this.rig.perspective, this.renderer.sunDirection);
     meter?.drawMark('gun in hand');
+    if (this.spatialView) {
+      // With the 1 m grid (the G key).
+      this.spatialView.update(this.rig.focus(this.player), this.ground.grid.visible, this.rig.mode === 'fps');
+      meter?.drawMark('spatial view');
+    }
     meter?.gpuBegin();
     this.renderer.render(camera, this.rig.focus(this.player), weapon ? this.viewModel : undefined, firstPerson);
     meter?.gpuEnd();

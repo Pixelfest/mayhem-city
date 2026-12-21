@@ -50,6 +50,15 @@ export interface SpatialLayer {
   nearest(x: number, z: number, n: number, out: number[], accept?: (id: number) => boolean, distances?: number[]): number[];
   /** Queries answered, and (moving layers) times sorted into cells, since the start. */
   readonly stats: { queries: number; bins: number };
+  /** How many items are in the layer now (not those left out). Only reads: no sorting, no stats. */
+  count(): number;
+  /**
+   * The items per cell now, for the debug view: `out[row * nx + col]` (the numbering of the
+   * incidents' active cells; `out` is `nx * nz` long, on `SpatialCells` over the same bounds and
+   * cell). A box counts in every cell it touches. Only reads: no sorting, no stats. Returns
+   * `count()`.
+   */
+  countCells(out: Int32Array): number;
 }
 
 /** Distance from (x, z) to the box [x0, x1] × [z0, z1] (0 inside). */
@@ -152,6 +161,9 @@ abstract class Grid extends SpatialCells implements SpatialLayer {
   constructor(bounds: SpatialBounds, cell: number) {
     super(bounds, cell);
   }
+
+  abstract count(): number;
+  abstract countCells(out: Int32Array): number;
 
   /** Before a query: brings the cells up to date. */
   protected abstract prepare(): void;
@@ -293,7 +305,7 @@ export class StaticGrid extends Grid {
   /** The query that last listed each id (to list it once). */
   private seen = new Uint32Array(0);
   private query = 0;
-  private count = 0;
+  private size = 0;
   private box: SpatialBounds | null = null;
 
   constructor(bounds: SpatialBounds, cell = SPATIAL_CELL) {
@@ -304,7 +316,7 @@ export class StaticGrid extends Grid {
   /** Puts in item `id`, the box from (x0, z0) to (x1, z1). An id already in is moved. */
   insert(id: number, x0: number, z0: number, x1: number, z1: number): void {
     if (id < 0 || !Number.isInteger(id)) throw new Error(`StaticGrid: id ${id} is not a whole number from 0`);
-    if (id < this.count && this.live[id]) this.remove(id);
+    if (id < this.size && this.live[id]) this.remove(id);
     this.grow(id + 1);
     const b = this.boxes;
     b[id * 4] = Math.min(x0, x1);
@@ -318,7 +330,7 @@ export class StaticGrid extends Grid {
 
   /** Takes item `id` out (nothing when it is not in). */
   remove(id: number): void {
-    if (id >= this.count || !this.live[id]) return;
+    if (id >= this.size || !this.live[id]) return;
     this.live[id] = 0;
     this.box = null;
     this.eachCell(id, (c) => {
@@ -328,11 +340,11 @@ export class StaticGrid extends Grid {
   }
 
   has(id: number): boolean {
-    return id < this.count && this.live[id] === 1;
+    return id < this.size && this.live[id] === 1;
   }
 
   private grow(n: number): void {
-    if (n <= this.count) return;
+    if (n <= this.size) return;
     if (n > this.live.length) {
       const size = Math.max(n, this.live.length * 2, 16);
       const boxes = new Float64Array(size * 4);
@@ -343,7 +355,19 @@ export class StaticGrid extends Grid {
       seen.set(this.seen);
       [this.boxes, this.live, this.seen] = [boxes, live, seen];
     }
-    this.count = n;
+    this.size = n;
+  }
+
+  count(): number {
+    let n = 0;
+    for (let id = 0; id < this.size; id++) n += this.live[id];
+    return n;
+  }
+
+  countCells(out: Int32Array): number {
+    const { nx, nz } = this;
+    for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) out[j * nx + i] = this.cells[i * nz + j]?.length ?? 0;
+    return this.count();
   }
 
   private eachCell(id: number, f: (cell: number) => void): void {
@@ -401,7 +425,7 @@ export class StaticGrid extends Grid {
     if (this.box) return this.box;
     const e = { x0: Infinity, z0: Infinity, x1: -Infinity, z1: -Infinity };
     const b = this.boxes;
-    for (let id = 0; id < this.count; id++) {
+    for (let id = 0; id < this.size; id++) {
       if (!this.live[id]) continue;
       e.x0 = Math.min(e.x0, b[id * 4]);
       e.z0 = Math.min(e.z0, b[id * 4 + 1]);
@@ -438,6 +462,9 @@ export class MovingGrid extends Grid {
   private readonly slack: number;
   private xs = new Float64Array(0);
   private zs = new Float64Array(0);
+  /** `count` and `countCells` read into these. */
+  private readX = new Float64Array(0);
+  private readZ = new Float64Array(0);
   /** Counting sort: cell c holds `order[start[c] … start[c + 1])`, each in ascending id. */
   private readonly start: Int32Array;
   private readonly cursor: Int32Array;
@@ -477,12 +504,36 @@ export class MovingGrid extends Grid {
     return [this.xs[id], this.zs[id]];
   }
 
-  /** How many items each cell holds, as last sorted (for the debug view). */
-  cellCounts(): { nx: number; nz: number; x0: number; z0: number; cell: number; counts: Int32Array } {
-    this.prepare();
-    const counts = new Int32Array(this.nx * this.nz);
-    for (let c = 0; c < counts.length; c++) counts[c] = this.start[c + 1] - this.start[c];
-    return { nx: this.nx, nz: this.nz, x0: this.i0 * this.cell, z0: this.j0 * this.cell, cell: this.cell, counts };
+  /** Read straight from the owner into scratch arrays, so what the queries use is left alone. */
+  private read(): number {
+    const n = this.source.count();
+    if (n > this.readX.length) {
+      this.readX = new Float64Array(n);
+      this.readZ = new Float64Array(n);
+    }
+    this.readX.fill(NaN, 0, n);
+    this.source.positions(this.readX, this.readZ, n);
+    return n;
+  }
+
+  count(): number {
+    const n = this.read();
+    let live = 0;
+    for (let id = 0; id < n; id++) if (this.readX[id] === this.readX[id]) live++;
+    return live;
+  }
+
+  countCells(out: Int32Array): number {
+    const n = this.read();
+    out.fill(0);
+    let live = 0;
+    for (let id = 0; id < n; id++) {
+      const x = this.readX[id];
+      if (x !== x) continue;
+      out[this.row(this.readZ[id]) * this.nx + this.col(x)]++;
+      live++;
+    }
+    return live;
   }
 
   /** Sorts every item into its cell now, whatever the step. */
@@ -618,6 +669,8 @@ function countingSort(
 /** A world's layers by name (`people`, `cars`, `bicycles`, `buildings`, `plants`). */
 export class SpatialLayers {
   private readonly layers = new Map<string, SpatialLayer>();
+  private readonly steps = new Map<string, { queries: number; bins: number }>();
+  private readonly before = new Map<string, { queries: number; bins: number }>();
 
   constructor(readonly bounds: SpatialBounds) {}
 
@@ -625,6 +678,8 @@ export class SpatialLayers {
   register<L extends SpatialLayer>(name: string, layer: L): L {
     if (this.layers.has(name)) throw new Error(`Spatial layer "${name}" registered twice`);
     this.layers.set(name, layer);
+    this.steps.set(name, { queries: 0, bins: 0 });
+    this.before.set(name, { queries: 0, bins: 0 });
     return layer;
   }
 
@@ -637,6 +692,29 @@ export class SpatialLayers {
   /** The layer, or undefined when there is none (a city without bicycles). */
   find<L extends SpatialLayer = SpatialLayer>(name: string): L | undefined {
     return this.layers.get(name) as L | undefined;
+  }
+
+  /** A step starts and ends: what each layer's `stats` grew in between is `lastStep`. */
+  beginStep(): void {
+    for (const [name, layer] of this.layers) {
+      const b = this.before.get(name)!;
+      b.queries = layer.stats.queries;
+      b.bins = layer.stats.bins;
+    }
+  }
+
+  endStep(): void {
+    for (const [name, layer] of this.layers) {
+      const b = this.before.get(name)!;
+      const s = this.steps.get(name)!;
+      s.queries = layer.stats.queries - b.queries;
+      s.bins = layer.stats.bins - b.bins;
+    }
+  }
+
+  /** Queries and sorts during the last simulation step (not those of the page, between steps). */
+  lastStep(name: string): Readonly<{ queries: number; bins: number }> {
+    return this.steps.get(name)!;
   }
 
   names(): string[] {

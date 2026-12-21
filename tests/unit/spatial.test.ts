@@ -4,6 +4,7 @@ import {
   MovingGrid,
   SpatialLayers,
   missingFromIndex,
+  SpatialCells,
   StaticGrid,
   boxDistance,
   segmentBoxDistance,
@@ -320,5 +321,53 @@ describe('audit and growth', () => {
     // Reach 5 m: a point 5 m away is still listed, one 7 m away is not.
     expect(grid.queryRadius(5, 0, 0, [])).toEqual([0]);
     expect(grid.queryRadius(7, 0, 0, [])).toEqual([]);
+  });
+});
+
+describe('counting for the debug view', () => {
+  const bounds = { x0: -64, z0: -64, x1: 64, z1: 64 };
+
+  it('counts per cell, row by row, without sorting or counting a query', () => {
+    // Off the diagonal, so swapped columns and rows show; one away.
+    const at = [[40, -40], [41, -41], [-40, 10], [NaN, 0]];
+    const grid = new MovingGrid(bounds, {
+      count: () => at.length,
+      positions: (xs, zs) => at.forEach(([x, z], i) => ([xs[i], zs[i]] = [x, z])),
+    }, { tick: () => 0 });
+    const cells = new SpatialCells(bounds);
+    const counts = new Int32Array(cells.nx * cells.nz).fill(9);
+    expect(grid.countCells(counts)).toBe(3);
+    expect(grid.count()).toBe(3);
+    expect(counts[cells.row(-40) * cells.nx + cells.col(40)]).toBe(2);
+    expect(counts[cells.row(10) * cells.nx + cells.col(-40)]).toBe(1);
+    expect(counts.reduce((a, b) => a + b)).toBe(3);
+    expect(grid.stats).toEqual({ queries: 0, bins: 0 });
+  });
+
+  it('counts a box in every cell it touches, and each item once', () => {
+    const grid = new StaticGrid(bounds);
+    const cells = new SpatialCells(bounds);
+    const counts = new Int32Array(cells.nx * cells.nz);
+    grid.insert(0, 20, -50, 40, -45);
+    grid.insert(2, 1, 1, 2, 2);
+    expect(grid.countCells(counts)).toBe(2);
+    expect(counts[cells.row(-50) * cells.nx + cells.col(20)]).toBe(1);
+    expect(counts[cells.row(-50) * cells.nx + cells.col(40)]).toBe(1);
+    expect(counts.reduce((a, b) => a + b)).toBe(3);
+    grid.remove(0);
+    expect(grid.countCells(counts)).toBe(1);
+  });
+
+  it('keeps the queries and sorts of the last step apart', () => {
+    const layers = new SpatialLayers(bounds);
+    const buildings = layers.register('buildings', new StaticGrid(bounds));
+    buildings.queryRadius(0, 0, 1, []);
+    layers.beginStep();
+    buildings.queryRadius(0, 0, 1, []);
+    buildings.queryRadius(0, 0, 1, []);
+    layers.endStep();
+    buildings.queryRadius(0, 0, 1, []);
+    expect(layers.lastStep('buildings')).toEqual({ queries: 2, bins: 0 });
+    expect(buildings.stats.queries).toBe(4);
   });
 });

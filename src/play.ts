@@ -24,6 +24,7 @@ import { Game } from './game/game';
  *   &parts=2          how finely buildings break when hit (0.25 to 4; 1 is normal, 2 twice the parts)
  *   &perf=1           show the timing overlay (the I key toggles it)
 *   &spatialCheck=1   compare every spatial index answer with a scan; mismatches in mc.snapshot().spatial
+ *   &grid=1           show the spatial index: its cells, their counts and the active cells (G hides it)
  *   &sound=0          start with the sound off (the M key toggles it)
  *   &style=house-vakwerk  every building of that style's type in that style, each its own version
  *                     (styles in src/buildings/styles.ts)
@@ -62,6 +63,7 @@ Game.create({
   parts,
   perf: params.get('perf') === '1',
   spatialCheck: params.get('spatialCheck') === '1',
+  spatialView: params.has('grid') ? params.get('grid') === '1' : undefined,
   buildingStyle: params.get('style') ?? undefined,
   muted: params.get('sound') === '0',
   legacyCheats: params.get('cheats') === '1',
