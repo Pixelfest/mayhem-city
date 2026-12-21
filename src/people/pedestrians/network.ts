@@ -52,7 +52,18 @@ export const isCrossing = (kind: WayKind): boolean => kind === 'zebra' || kind =
 
 /** The height someone stands at, `along` metres from `a` on a way: the road lies below the rest. */
 export function heightOn(way: Way, along: number): number {
-  return way.middle !== undefined && Math.abs(along - way.middle) < (way.halfAcross ?? KERB_OFFSET) ? 0 : ROAD_SETTINGS.kerbHeight;
+  const [middle, half] = roadAcross(way);
+  return heightAt(middle, half, along);
+}
+
+/** Where a way crosses a road: the road's middle along it (NaN: it crosses none) and its half width. */
+export function roadAcross(way: Way): [number, number] {
+  return [way.middle ?? NaN, way.halfAcross ?? KERB_OFFSET];
+}
+
+/** `heightOn` with the way's `roadAcross` worked out beforehand. */
+export function heightAt(middle: number, half: number, along: number): number {
+  return Math.abs(along - middle) < half ? 0 : ROAD_SETTINGS.kerbHeight;
 }
 
 /** One side of a walkway round a block, with the spots other ways join it. */
