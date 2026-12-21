@@ -1,3 +1,4 @@
+import type { IncidentRegistry } from '../incidents/registry';
 import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import type { World } from '../core/world';
@@ -94,6 +95,7 @@ export class Officers {
         player.health.hit('police', person.id + ':' + this.shots, 1);
         world.sound.emit(this.automatic ? 'rifle' : 'pistol', from.x, from.y, from.z);
         world.reportCombat({ kind: 'shot' }, from, person.id, person.id);
+        world.find<IncidentRegistry>('incidents')?.shots(person.id, from.x, from.z);
         world.reportCombat({ kind: 'player-hit' }, box, person.id, person.id);
         this.trace(from, new THREE.Vector3(box.x, box.y, box.z));
       }

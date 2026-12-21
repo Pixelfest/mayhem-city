@@ -1,6 +1,6 @@
 import { FuelModule } from '../fuel/fuelModule';
 import { AmbulanceService } from '../services/ambulance';
-import { FireRegistry } from '../fire/registry';
+import { IncidentRegistry } from '../incidents/registry';
 import { FireService } from '../services/fire';
 import { PoliceService } from '../services/police';
 import * as THREE from 'three';
@@ -185,7 +185,7 @@ export class Game {
     const ground = await world.add(new GroundModule());
     const roads = await world.add(new RoadsModule());
     // Buildings before foliage: the lots ask for their gardens' plants.
-    const fires = await world.add(new FireRegistry());
+    const fires = await world.add(new IncidentRegistry());
     const buildings = await world.add(new BuildingsModule(fires));
     const foliage = await world.add(new FoliageModule(fires));
     const gore = await world.add(new GoreModule());
@@ -262,6 +262,9 @@ export class Game {
       },
     });
     const mission = walkers.missionTargetId ? await world.add(new Mission01(walkers.missionTargetId)) : null;
+    // Last: every producer has reported this step's incidents (IncidentRegistry.settle).
+    fires.focus = player;
+    await world.add({ id: 'incident-cells', afterPhysics: () => fires.settle() });
     if (mission || police || ambulance) world.onCombat = (event) => {
       mission?.record(event);
       police?.record(event);

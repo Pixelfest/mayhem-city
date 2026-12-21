@@ -5,7 +5,7 @@ import { BuildingsModule } from '../../src/buildings/buildingsModule';
 import { CarsModule } from '../../src/cars/carsModule';
 import { parseCity } from '../../src/core/city';
 import { World } from '../../src/core/world';
-import { FireRegistry } from '../../src/fire/registry';
+import { IncidentRegistry } from '../../src/incidents/registry';
 import { getScenario } from '../../src/scenarios';
 import { FireService } from '../../src/services/fire';
 import { GroundModule } from '../../src/world/ground';
@@ -17,7 +17,7 @@ async function setup() {
   const world = await World.create(scenario.prepare!(parseCity(fixture), fixture.seed));
   await world.add(new GroundModule());
   await world.add(new RoadsModule());
-  const fires = await world.add(new FireRegistry());
+  const fires = await world.add(new IncidentRegistry());
   const buildings = await world.add(new BuildingsModule(fires));
   const cars = await world.add(new CarsModule(null, null, fires, true));
   const service = await world.add(new FireService(buildings, cars, fires));
@@ -45,10 +45,10 @@ test('the engine handles the next fire, returns to its bay, and can respond to a
     const blue = cars.cars.find(({ id }) => id === 'blue-car')!;
     expect(blue.damage).toMatchObject({ health: 0, burning: false, extinguished: true });
     advance(world, 2);
-    expect(fires.get('car:blue-car')).toBeUndefined();
+    expect(fires.fire('car:blue-car')).toBeUndefined();
     cars.blast(new THREE.Vector3(15, 0.7, 43));
     advance(world, 1);
-    expect(fires.get('car:blue-car')?.reservedUnit).toBe(engine.id);
+    expect(fires.fire('car:blue-car')?.reservedUnit).toBe(engine.id);
   } finally {
     world.dispose();
   }
@@ -69,8 +69,8 @@ test.each(['monitor', 'vehicle'])('losing the %s during water contact frees the 
     advance(world, 0.1);
     expect(service.snapshot()).toMatchObject({ phase: 'out-of-service', jet: null });
     expect(engine.emergency).toMatchObject({ light: false, siren: false });
-    expect(fires.get('car:blue-car')?.reservedUnit).toBeNull();
-    expect(fires.get('car:white-car')?.reservedUnit).toBeNull();
+    expect(fires.fire('car:blue-car')?.reservedUnit).toBeNull();
+    expect(fires.fire('car:white-car')?.reservedUnit).toBeNull();
     expect(service.snapshot().jobs).toMatchObject([{ vehicle: null, sources: ['car:blue-car', 'car:white-car'] }]);
   } finally {
     world.dispose();
@@ -89,10 +89,10 @@ test('fire consumes station supports and leaves the collapsed base out of servic
     buildings.damage({ point: new THREE.Vector3(door.x, 1.4, door.z),
       normal: new THREE.Vector3(0, 0, 1), radius: 1.1, power: 7 });
     const id = station.base!;
-    expect(fires.get(`building:${id}`)).toBeDefined();
+    expect(fires.fire(`building:${id}`)).toBeDefined();
     advance(world, 35, () => buildings.wreckOf(id)?.down === true);
     expect(buildings.wreckOf(id)?.down).toBe(true);
-    expect(fires.get(`building:${id}`)).toBeUndefined();
+    expect(fires.fire(`building:${id}`)).toBeUndefined();
     expect(buildings.serviceGarageOpen(id)).toBe(false);
     expect(service.snapshot()).toMatchObject({ phase: 'out-of-service', jet: null });
   } finally {

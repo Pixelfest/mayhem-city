@@ -1,3 +1,4 @@
+import type { IncidentRegistry } from '../incidents/registry';
 import * as THREE from 'three';
 import type { DetailSettings } from '../core/detail';
 import { DEG, round } from '../core/math';
@@ -207,6 +208,7 @@ export class GunModule implements GameModule {
     const muzzle = this.muzzle.clone().applyQuaternion(look).add(eye);
     world.sound.emit(this.id, muzzle.x, muzzle.y, muzzle.z);
     if (world.onCombat) world.reportCombat({ kind: 'shot' }, muzzle, this.id, 'player');
+    world.find<IncidentRegistry>('incidents')?.shots(this.id, muzzle.x, muzzle.z);
 
     // Pressed up against something: the muzzle is past it, so the bullet cannot start there.
     const reach = muzzle.clone().sub(eye);
@@ -277,6 +279,7 @@ export class GunModule implements GameModule {
   private impact(world: World, hit: Target, direction: THREE.Vector3, from: THREE.Vector3): void {
     const { person } = hit;
     let { point, normal } = hit;
+    world.find<IncidentRegistry>('incidents')?.shots(this.id, point.x, point.z);
     const half = world.city.ground.size / 2;
     const edge = Math.max(Math.abs(point.x), Math.abs(point.z)) > half - 0.01 && point.y > 0.01;
     let resolved: Impact | null = null;

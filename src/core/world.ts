@@ -86,6 +86,11 @@ export class World {
     return m as M;
   }
 
+  /** The module, or undefined when this world has none (a test world without it). */
+  find<M extends GameModule>(id: string): M | undefined {
+    return this.modules.find((x) => x.id === id) as M | undefined;
+  }
+
   /** Register a gameplay effect in this tick's production order. */
   reportCombat(effect: CombatEffect, position: CombatEvent['position'], sourceId: string, actorId: string | null): void {
     this.onCombat?.({ tick: this.clock.frame, order: this.combatOrder++, position: { x: position.x, y: position.y, z: position.z }, sourceId, actorId, effect });

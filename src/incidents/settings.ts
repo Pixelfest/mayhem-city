@@ -1,0 +1,20 @@
+/**
+ * The incident register (`registry.ts`): how far around each incident, and around the player, the
+ * town counts as active, and how long an incident without an owner to close it lasts. Starting
+ * values: the design of phase 4 (simulation LOD, docs/plans/PERFORMANCE.md) tunes them.
+ */
+export const INCIDENT_SETTINGS = {
+  /** Cells within this distance (m) of the player are active. */
+  playerRadius: 96,
+  /** Reach of each kind (m). An explosion's comes from the blast itself (its widest effect × scale). */
+  radius: { fire: 15, shots: 25, crash: 15, service: 25 },
+  /**
+   * Seconds an incident lasts after its last report. An explosion: after its wave and its rubble
+   * have come to rest. Fires and service runs have none: their owner closes them.
+   */
+  hold: { explosion: 2, shots: 4, crash: 5 },
+  /** A new shot, or a new crash by the same car, this close (m) to an open one extends that one. */
+  join: { shots: 15, crash: 10 },
+};
+
+export type IncidentSettings = typeof INCIDENT_SETTINGS;

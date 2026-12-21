@@ -24,8 +24,8 @@
       "src": ["src/startMenu.ts", "src/startMenu.css", "src/menu.ts", "src/scenarioPicker.ts", "scenarios.html", "src/style.css", "src/game/input.ts", "src/game/preferences.ts", "src/game/cameraRig.ts"]
     },
     "vehicles": {
-      "specs": ["traffic", "cars", "car-damage", "bicycleHit", "ambulance", "fireDispatch", "fireResponse", "fireStation", "fireStationFire", "policeStation"],
-      "src": ["src/cars/", "src/bicycles/", "src/services/", "src/fire/"]
+      "specs": ["traffic", "cars", "car-damage", "bicycleHit", "ambulance", "fireDispatch", "fireResponse", "fireStation", "fireStationFire", "policeStation", "incidents"],
+      "src": ["src/cars/", "src/bicycles/", "src/services/", "src/fire/", "src/incidents/"]
     },
     "buildings": {
       "specs": ["buildings", "publicBuildings", "rocket", "nuke", "groundFires", "spatial"],

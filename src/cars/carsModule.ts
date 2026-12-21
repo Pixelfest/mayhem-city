@@ -1,4 +1,4 @@
-import type { FireRegistry } from '../fire/registry';
+import type { IncidentRegistry } from '../incidents/registry';
 import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import type { BuildingsModule } from '../buildings/buildingsModule';
@@ -180,6 +180,8 @@ export class CarsModule implements GameModule {
   private readonly departures = new Map<Car, GarageDeparture>();
   private readonly parkedDrivers = new WeakMap<Car, Driver>();
   private readonly serviceCars: Car[] = [];
+  /** The `service` incident of each emergency vehicle out on a call. */
+  private readonly serviceIncidents = new Map<Car, number>();
   private readonly stoppedTraffic = new Set<Car>();
   readonly bicycleWrecks = new Set<TrafficObstacle>();
   private readonly trafficObstacles: TrafficObstacle[] = [];
@@ -226,7 +228,7 @@ export class CarsModule implements GameModule {
   constructor(
     private readonly crowd: PeopleModule | null = null,
     private readonly player: PlayerModule | null = null,
-    private readonly fires: FireRegistry | null = null,
+    private readonly fires: IncidentRegistry | null = null,
     private readonly persistentFire = false,
   ) {}
 
@@ -534,6 +536,26 @@ export class CarsModule implements GameModule {
     if (car.driver && !car.driver.gone) this.traffic?.remove(car.driver);
     if ((car.driver || onApron) && !car.damage.wrecked && car.nuked !== 'gone') this.stoppedTraffic.add(car);
     this.setEmergency(car, false, false);
+  }
+
+  /**
+   * An emergency vehicle with its siren or lights on, driving or leaving its bay, is a `service`
+   * incident that goes with it; parked, back in its bay or with everything off, it is over.
+   */
+  private trackCall(car: Car): void {
+    const fires = this.fires;
+    if (!fires) return;
+    const e = car.emergency;
+    const out = !!e && (e.siren || e.light) && ((!!car.driver && !car.driver.gone) || this.departures.has(car));
+    const id = this.serviceIncidents.get(car);
+    const x = car.driver?.x ?? car.x;
+    const z = car.driver?.z ?? car.z;
+    if (out && id === undefined) this.serviceIncidents.set(car, fires.report('service', car.id, x, z, fires.incidentSettings.radius.service));
+    else if (out) fires.move(id!, x, z);
+    else if (id !== undefined) {
+      fires.close(id);
+      this.serviceIncidents.delete(car);
+    }
   }
 
   setEmergency(car: Car, siren: boolean, light: boolean): void {
@@ -917,8 +939,9 @@ export class CarsModule implements GameModule {
     this.hitPlayer(dt);
     this.physicsReady = true;
     if (!this.fires) return;
+    for (const car of this.serviceCars) this.trackCall(car);
     for (const car of this.burningCars)
-      this.fires.move({ kind: 'car', id: car.id }, this.firePosition(car));
+      this.fires.moveFire({ kind: 'car', id: car.id }, this.firePosition(car));
   }
 
   update(dt: number): void {
@@ -1414,6 +1437,7 @@ export class CarsModule implements GameModule {
           continue;
         }
         crowd.blast(person, 'knockdown', from, force, 'traffic', car.id);
+        this.fires?.crash(car.id, d.x, d.z);
         this.world.sound.emit('crash', position.x, position.y + 0.6, position.z, 0.4);
         this.ranOver++;
       }

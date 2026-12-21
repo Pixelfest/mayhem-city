@@ -95,6 +95,32 @@ keeps its own exact test, so the answer is the one a scan gives. With `?spatialC
 is also compared with a scan, and `mc.snapshot().spatial.mismatches` counts what it missed (0 when it
 works). The nuke keeps its scans: its reach is the whole town.
 
+## Incidents
+
+What is going on where, for the simulation to wake the town up round it later (phase 4 of the
+[performance plan](plans/PERFORMANCE.md)); for now it only records. One register per world,
+`world.get('incidents')` (`src/incidents/registry.ts`, numbers in `incidents/settings.ts`, a city
+file changes them under `settings.incidents`). It also holds the fires (their strength and the fire
+engine reserved for them, see [Car damage](cars.md#damage)). Each incident has an id from one counter
+(report order), a kind, the source that reported it, (x, z), a radius, and a start and an end in game
+seconds (no end: its owner closes it).
+
+| Kind | Reported by | Lasts |
+|---|---|---|
+| `fire` | every fire (`ignite`), and moves with a burning car | until it is out |
+| `explosion` | `BlastModule.explode` (rockets, cars, fuel), the nuke; radius: the widest effect (panic or windows) × scale | while its wave is on the way or rubble flies, then `hold.explosion` |
+| `shots` | the guns at the muzzle and where a bullet lands, the launcher, police officers | `hold.shots` after the last shot; shots from one gun within `join.shots` m are one incident |
+| `crash` | a fleeing car that runs someone over | `hold.crash` |
+| `service` | an emergency vehicle driving or leaving its bay with siren or lights on; it goes with the vehicle | until it parks or heads home with its lights off |
+
+At the end of each step a module added last (`incident-cells` in `Game.create`) drops what ran out
+and marks the active cells: the 32 m cells of the spatial index (`SpatialCells`) that a circle round
+the player (`playerRadius`) or round an incident touches, plus the cell each one is in. Readers ask
+`active(x, z)` or `activeCells()` during the next step, so the answer does not depend on the order of
+the modules. `mc.snapshot().incidents` has the list and the active cells; the golden run leaves it
+out of its hash (it changes nothing yet). Tests: `tests/unit/incidents.test.ts`,
+`tests/e2e/incidents.spec.ts`.
+
 ## Speed
 
 Measured on a laptop's integrated AMD Radeon in headless Chromium, `town-crowd`, medium, waiting

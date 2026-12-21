@@ -1,4 +1,4 @@
-import type { FireRegistry } from '../fire/registry';
+import type { IncidentRegistry } from '../incidents/registry';
 import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import { TOWN_SHADOW_LAYER } from '../core/layers';
@@ -145,7 +145,7 @@ export class FoliageModule implements GameModule {
   shadowVersion = 0;
   private readonly planted: Record<Species, number> = { tree: 0, bush: 0 };
 
-  constructor(private readonly fireRegistry?: FireRegistry) {}
+  constructor(private readonly fireRegistry?: IncidentRegistry) {}
 
   init(world: World): void {
     this.world = world;

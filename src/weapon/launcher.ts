@@ -1,3 +1,4 @@
+import type { IncidentRegistry } from '../incidents/registry';
 import * as THREE from 'three';
 import type { BlastModule } from '../blast/blastModule';
 import type { BuildingsModule } from '../buildings/buildingsModule';
@@ -166,6 +167,7 @@ export class LauncherModule implements GameModule {
     this.group.add(mesh);
     this.rockets.push({ position: mouth, direction, speed: this.settings.speed, age: 0, travelled: 0, trail: 0, mesh });
     if (world.onCombat) world.reportCombat({ kind: 'shot' }, mouth, this.id, 'player');
+    world.find<IncidentRegistry>('incidents')?.shots(this.id, mouth.x, mouth.z);
   }
 
   private backblast(eye: THREE.Vector3, forward: THREE.Vector3, look: THREE.Quaternion): void {

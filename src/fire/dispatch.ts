@@ -1,4 +1,4 @@
-import type { FireSource } from './registry';
+import type { FireSource } from '../incidents/registry';
 
 /** Connected fires share a call even if the two ends of the group are further apart. */
 export function groupFires(sources: Iterable<Readonly<FireSource>>, radius: number): Readonly<FireSource>[][] {

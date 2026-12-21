@@ -1,4 +1,4 @@
-import type { FireOwner, FireRegistry } from '../fire/registry';
+import type { FireOwner, IncidentRegistry } from '../incidents/registry';
 import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import { BUILDING_TYPES } from '../core/city';
@@ -210,7 +210,7 @@ export class BuildingsModule implements GameModule {
   private station?: Built;
   private stationFire?: { supportOrder: number[]; heatToFailure: number; anchor: number; probe: THREE.Vector3 };
 
-  constructor(private readonly fires?: FireRegistry) {}
+  constructor(private readonly fires?: IncidentRegistry) {}
 
   init(world: World): void {
     this.settings = mergeSettings(BUILDING_SETTINGS, world.city.settings?.buildings, 'settings.buildings');
@@ -601,7 +601,7 @@ export class BuildingsModule implements GameModule {
     const wreck = built?.wreck;
     const registry = this.fires;
     if (!built || !fire || !wreck || !registry) return;
-    const source = registry.get(`building:${built.plan.id}`);
+    const source = registry.fire(`building:${built.plan.id}`);
     if (!source) return;
     fire.heatToFailure -= source.strength * dt;
     while (fire.heatToFailure <= 0) {
@@ -619,7 +619,7 @@ export class BuildingsModule implements GameModule {
       const next = fire.supportOrder[fire.supportOrder.length - 1];
       if (next !== undefined) {
         fire.anchor = next;
-        registry.move(source.owner, this.stationFirePosition(wreck, next, fire.probe));
+        registry.moveFire(source.owner, this.stationFirePosition(wreck, next, fire.probe));
       }
     }
   }

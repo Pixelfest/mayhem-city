@@ -1,4 +1,4 @@
-import type { FireRegistry } from '../fire/registry';
+import type { IncidentRegistry } from '../incidents/registry';
 import type { BicyclesModule } from '../bicycles/bicyclesModule';
 import * as THREE from 'three';
 import type { BuildingsModule, Blown } from '../buildings/buildingsModule';
@@ -82,6 +82,8 @@ export class BlastModule implements GameModule {
   private flash = Infinity;
   private flashFrom = new THREE.Vector3();
   private waves: Wave[] = [];
+  /** This module's explosion incidents still going (`IncidentRegistry`). */
+  private incidents: number[] = [];
   private shakes: Shake[] = [];
   /** Who rubble now in the air may fly into. */
   private bystanders: { people: Person[]; from: THREE.Vector3 } = { people: [], from: new THREE.Vector3() };
@@ -101,7 +103,7 @@ export class BlastModule implements GameModule {
     private readonly foliage: FoliageModule,
     private readonly gore: GoreModule,
     private readonly guns: readonly GunModule[],
-    private readonly fires?: FireRegistry,
+    private readonly fires?: IncidentRegistry,
     private readonly bicycles?: BicyclesModule,
   ) {}
 
@@ -214,6 +216,11 @@ export class BlastModule implements GameModule {
       this.player.health.hit('blast', id, distance / scale);
     }
     this.world.sound.emit('explosion', point.x, point.y, point.z);
+    if (this.fires) {
+      // As far as it does anything: the panic of people or the windows, whichever is wider.
+      const radius = Math.max(...Object.values(s.people.radii), s.glass.radius) * scale;
+      this.incidents.push(this.fires.report('explosion', id, point.x, point.z, radius, this.fires.incidentSettings.hold.explosion));
+    }
     for (const listen of this.onExplode) listen(point, scale);
     this.damageSurroundings(point, normal, collider, scale);
 
@@ -648,6 +655,16 @@ export class BlastModule implements GameModule {
     }
     for (const shake of this.shakes) shake.age += dt;
     this.shakes = this.shakes.filter((x) => x.age < s.shake.time);
+    this.holdIncidents();
+  }
+
+  /** Explosions last while a wave is on its way or rubble flies, and `hold` after that. */
+  private holdIncidents(): void {
+    const fires = this.fires;
+    if (!fires || !this.incidents.length) return;
+    if (this.waves.length || this.rubble.flying.size || this.remains.flying.size)
+      for (const id of this.incidents) fires.extend(id, fires.incidentSettings.hold.explosion);
+    this.incidents = this.incidents.filter((id) => fires.has(id));
   }
 
   /** Wall rubble still flying fast hits who it flies into, once each. */

@@ -8,7 +8,7 @@ import type { GameModule } from '../core/module';
 import type { Point } from '../core/geometry2d';
 import type { World } from '../core/world';
 import { groupFires } from '../fire/dispatch';
-import type { FireRegistry, FireSource } from '../fire/registry';
+import type { IncidentRegistry, FireSource } from '../incidents/registry';
 import { FIRE_SETTINGS } from '../fire/settings';
 import { WaterStream } from '../fire/waterStream';
 
@@ -33,7 +33,7 @@ export class FireService implements GameModule {
   private retry = 0;
   private reroutes = 0;
 
-  constructor(private readonly buildings: BuildingsModule, private readonly cars: CarsModule, private readonly fires?: FireRegistry) {}
+  constructor(private readonly buildings: BuildingsModule, private readonly cars: CarsModule, private readonly fires?: IncidentRegistry) {}
 
   private get settings() { return this.fires?.settings.response ?? FIRE_SETTINGS.response; }
 
@@ -222,7 +222,7 @@ export class FireService implements GameModule {
     const searchNow = this.retry <= 0;
     if (searchNow) {
       this.retry = this.settings.retry;
-      const groups = groupFires(fires.active(), this.settings.groupRadius);
+      const groups = groupFires(fires.fires(), this.settings.groupRadius);
       if (this.active) {
         const active = this.active;
         const group = groups.find((sources) => sources.some(({ id }) => id === this.target)) ??
@@ -255,13 +255,13 @@ export class FireService implements GameModule {
     if (!arrived || !this.active) {
       this.clearSpray();
       const driver = car.driver;
-      const source = this.target && fires.get(this.target);
+      const source = this.target && fires.fire(this.target);
       if (searchNow && source && driver && driver.wait >= this.settings.blockedTime && driver.cause !== 'junction' &&
           this.findStop(car, source)) this.reroutes++;
       return;
     }
-    const source = (this.target && fires.get(this.target)) ||
-      [...this.active.members].map((id) => fires.get(id)).find((candidate) => candidate !== undefined);
+    const source = (this.target && fires.fire(this.target)) ||
+      [...this.active.members].map((id) => fires.fire(id)).find((candidate) => candidate !== undefined);
     if (!source) {
       this.release(car);
       return;
@@ -280,7 +280,7 @@ export class FireService implements GameModule {
     if (trace?.contact) {
       this.blocked = 0;
       fires.applyWater(source.id, this.settings.power * dt);
-      if (!fires.get(source.id)) {
+      if (!fires.fire(source.id)) {
         this.active.members.delete(source.id);
         this.target = undefined;
         if (this.active.members.size === 0) this.release(car);
@@ -295,7 +295,7 @@ export class FireService implements GameModule {
           this.clearSpray();
         } else {
           for (const id of this.active.members) {
-            const next = id === source.id ? undefined : fires.get(id);
+            const next = id === source.id ? undefined : fires.fire(id);
             if (!next) continue;
             const canReach = this.trace(car, next, pivot)?.contact;
             if (!canReach && !this.findStop(car, next)) continue;
@@ -315,7 +315,7 @@ export class FireService implements GameModule {
     const phase = !vehicle || this.unavailable(vehicle) ? 'out-of-service' : this.returning ?? this.cars.departurePhase(vehicle) ??
       (vehicle.driver?.cause === 'destination' ? 'arrived' : vehicle.driver ? 'en-route' : 'available');
     const lane = trip && this.cars.lanes?.segments[trip.destination.lane];
-    const pending = this.fires ? groupFires([...this.fires.active()].filter(({ reservedUnit }) => !reservedUnit), this.settings.groupRadius) : [];
+    const pending = this.fires ? groupFires([...this.fires.fires()].filter(({ reservedUnit }) => !reservedUnit), this.settings.groupRadius) : [];
     const jobs = pending.map((group) => ({ id: group[0].id, sources: group.map(({ id }) => id), vehicle: null as string | null }));
     if (this.active) jobs.unshift({ id: this.active.id, sources: [...this.active.members], vehicle: vehicle?.id ?? null });
     const jet = this.spray && { ...this.spray, from: this.spray.from.clone(), to: this.spray.to.clone() };

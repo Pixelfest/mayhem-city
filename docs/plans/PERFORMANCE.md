@@ -208,7 +208,7 @@ in het profiel van de inslag.
 | ☑ | Ontwerp: cellen (grootte meten), statisch versus bewegend, API `queryRadius`/`queryBounds`, wat de bestaande grids van verkeer en voetgangers houden (zie "Ontwerp fase 2") | Opus 5.5 (xhigh) |
 | ☑ | `src/core/spatial.ts` met unittests (pure code, geen three.js); celgrootte gemeten (zie "Stand van stap 2") | Opus 5.5 |
 | ☑ | Explosies, schade, kogelinslagen en geluid via de index (`?spatialCheck=1`, zie "Stand van stap 3") | Opus 5.5 |
-| ☐ | Register van actieve incidenten (branden, explosies, hulpdiensten) | Opus 5.5 |
+| ☑ | Register van actieve incidenten (branden, explosies, hulpdiensten; zie "Stand van stap 4") | Opus 5.5 |
 | ☐ | Debugweergave van actieve cellen en aantallen (`&grid=1` uitbreiden) | Sonnet 5.5 |
 
 Klaar als: kosten van een explosie en een aanrijding niet meer met de stadsgrootte groeien
@@ -421,6 +421,54 @@ krijgen moet de laag niet elke stap opnieuw sorteren (een sortering die alleen d
 van wie is verplaatst, of posities in vlakke arrays, zie CONTEXT "Plans for scale"). Dat hoort bij
 fase 4 (simulation LOD), niet in deze stap.
 
+**Stand van stap 4.** `FireRegistry` is `IncidentRegistry` geworden (`src/incidents/registry.ts`,
+`world.get('incidents')`, getallen in `incidents/settings.ts`, `settings.incidents` in een stadsbestand).
+De branden zitten er nog in met dezelfde gegevens (`fire.sources` in de snapshot is onveranderd);
+`active`/`get`/`move` voor branden heten nu `fires`/`fire`/`moveFire`, omdat `active`, `move` en
+`list` nu over incidenten gaan. Een incident: id uit één teller, soort, bron, (x, z), straal, begin en
+einde in simulatietijd (`clock.time`, dus slow motion rekt niets op). Producenten:
+- `fire`: elke `ignite`, gaat mee met een brandende auto, weg bij `remove`.
+- `explosion`: `BlastModule.explode` (raket, auto, tankstation), straal = de breedste werking
+  (paniek of ruiten) × schaal; loopt door zolang een golf onderweg is of puin vliegt, dan `hold`. De
+  nuke meldt er ook een, zo breed als zijn ruiten breken, tot zijn golf klaar is (dan staat de hele
+  stad even actief; dat klopt: daar gebeurt alles).
+- `shots`: de geweren (loop en inslag), de launcher, agenten. Een salvo van één wapen op één plek is
+  één incident (`join`), anders wordt een AK-47 tientallen incidenten.
+- `crash`: een vluchtende auto die iemand aanrijdt (`runOver`), één per auto.
+- `service`: een dienstauto met sirene of zwaailicht die rijdt of uit zijn garage komt, mee met de auto.
+
+Afwijkingen van de opdracht, met reden:
+- *Hulpdiensten via de auto, niet per dienst.* Eén producent in `CarsModule` (sirene of licht aan, en
+  rijdend) dekt politie, brandweer en ambulance, zonder de drie toestandsmachines aan te raken. Een
+  wagen die met de lichten uit terugrijdt is geen melding meer. De plek van de melding zelf is al
+  een incident (schoten, brand, explosie, aanrijding).
+- *Eén buffer voor de actieve cellen, geen twee.* `settle()` loopt in een module die als laatste wordt
+  toegevoegd (`incident-cells`), na alle producenten en lezers van de stap; wat fase 4 in stap N leest
+  is dus altijd de uitkomst van het eind van stap N−1.
+- *De snapshot heeft een nieuwe sleutel `incidents`, die golden niet meehasht* (net als `spatial`):
+  een nieuwe sleutel zou de hash veranderen zonder dat het gedrag verandert. **De hash is niet
+  hernieuwd** en golden is groen. Pas als fase 4 incidenten laat meesturen, gaan ze in de hash.
+- *Geen eigen scenario.* Het register is onzichtbaar tot stap 5 (de debugweergave, die er een
+  krijgt); de test gebruikt `fire-dispatch` (explosie, twee branden, brandweer, schot) en
+  `spatial.spec` (explosies en een aanrijding: er staat nu iemand voor de vluchtende auto).
+
+Actieve cellen: de cellen van 32 m (`SpatialCells`, dezelfde rekensom als de index, uit `Grid` gehaald)
+die een cirkel rond de speler (`playerRadius`, 96 m) of een incident raakt, plus de cel waarin het
+incident staat (ook buiten de grond: dan de randcel). `active(x, z)` en `activeCells()` (oplopend).
+De stralen en tijden zijn beginwaarden; het ontwerp van fase 4 stelt ze bij.
+
+Controle: `tests/unit/incidents.test.ts` (volgorde van ids, einde in simulatietijd ook bij tijdschaal
+¼, samenvoegen per bron en afstand, `extend`/`finish`/`move`, actieve cellen tegen een controle van
+elke cel met willekeurige punten ver buiten de grond en straal 0, branden, instellingen uit het
+stadsbestand); met opzet gebroken code (de eigen cel vergeten, een verkeerde afstand tot de cel) valt
+erdoor. `tests/e2e/incidents.spec.ts` (groep `vehicles`), `spatial.spec` met aanrijding, golden
+ongewijzigd.
+
+**Meting (`perf:baseline`, 800 lots, seed 1, voor en na in dezelfde sessie).** Stap gem. 7,18 → 6,93 ms,
+p95 9,5 → 10,4, p99 28,4 → 16,2; `cars.update` 3,06 → 2,98, `pedestrians.update` 1,39 → 1,42, Rapier
+1,98 → 1,97. Binnen de ruis: zonder incidenten kost het register per stap alleen de cellen rond de
+speler (~50 cellen).
+
 
 ### Fase 3: rendering en LOD (GPU)
 
@@ -502,6 +550,7 @@ Fase 0 ──┬── 1a traffic.ts ──── 1b carsModule.ts (sync) ──
 | 21-12-2026 | 1a–1c + 1f samen (main) | 6,6 | 9,5 | – | `cars` 2,92, `pedestrians` 1,35, Rapier 1,96 ms; raket voorbereid 90 ms (mediaan), stappen erna 17,7 ms |
 | 21-12-2026 | + 1d, 1e, 1g | 7,4 | 10,6 | – | ruis t.o.v. de vorige regel (modules samen 6,7 ms); raket voorbereid 48–101 ms (mediaan 93), koud 138–293 ms, stappen erna 17,9 ms; zie "Stand van 1d" |
 | 21-12-2026 | Fase 2, stap 3: explosies, schade, kogels en geluid via de index (`voor` en `na` op dezelfde sessie) | 11,6 (voor) → 7,1 (na) | 16,4 → 9,9 | – | zie "Stand van stap 3": `people`-sortering 0,14 ms (1200 lots); `foliage.blast` ~×400 en `panesWithin` ~×15 sneller bij 1200 lots; de stap zelf is in deze meting niet te scheiden van machineruis |
+| 21-12-2026 | Fase 2, stap 4: incidentenregister (voor → na, zelfde sessie) | 7,18 → 6,93 | 9,5 → 10,4 | – | binnen de ruis; zie "Stand van stap 4" |
 
 ### Spreiding tussen seeds (800 lots)
 

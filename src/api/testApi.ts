@@ -1,4 +1,4 @@
-import type { FireRegistry } from '../fire/registry';
+import type { IncidentRegistry } from '../incidents/registry';
 import type { BicyclesModule } from '../bicycles/bicyclesModule';
 import type { AmbulanceService } from '../services/ambulance';
 import type { FireService } from '../services/fire';
@@ -163,7 +163,9 @@ export interface WorldSnapshot {
   bicycles: ReturnType<BicyclesModule['snapshot']>;
   police?: ReturnType<PoliceService['snapshot']>;
   ambulance?: ReturnType<AmbulanceService['snapshot']>;
-  fire: ReturnType<FireRegistry['snapshot']> & Partial<ReturnType<FireService['snapshot']>>;
+  fire: Pick<ReturnType<IncidentRegistry['snapshot']>, 'sources'> & Partial<ReturnType<FireService['snapshot']>>;
+  /** What is going on where, and the spatial cells active round the player and each incident (`incidents/registry.ts`). */
+  incidents: Omit<ReturnType<IncidentRegistry['snapshot']>, 'sources'>;
   /** Sound cues so far, per sound (`core/sound.ts`): what the world said made a noise. */
   sound: ReturnType<Game['world']['sound']['snapshot']>;
   /** Counts of the town's walkers, or null without any. */
@@ -324,6 +326,7 @@ export function createTestApi(game: Game): MayhemTestApi {
     render: () => game.render(),
     snapshot() {
       const cam = game.rig.state();
+      const incidents = game.world.get<IncidentRegistry>('incidents').snapshot();
       return {
         scenario: game.scenario.id,
         seed: game.world.seed,
@@ -361,9 +364,10 @@ export function createTestApi(game: Game): MayhemTestApi {
         fuel: game.world.get<FuelModule>('fuel-stations').snapshot(),
         bicycles: game.world.get<BicyclesModule>('bicycles').snapshot(),
         fire: {
-          ...game.world.get<FireRegistry>('fire').snapshot(),
+          sources: incidents.sources,
           ...(game.world.city.fireStation ? game.world.get<FireService>('fire-service').snapshot() : {}),
         },
+        incidents: { incidents: incidents.incidents, active: incidents.active },
         ...(game.world.city.hospital ? { ambulance: game.world.get<AmbulanceService>('ambulance').snapshot() } : {}),
         ...(game.world.city.policeStation ? { police: game.world.get<PoliceService>('police').snapshot() } : {}),
         sound: game.world.sound.snapshot(),

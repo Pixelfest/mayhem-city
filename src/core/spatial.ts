@@ -96,26 +96,24 @@ export function segmentBoxDistance(ax: number, az: number, bx: number, bz: numbe
   );
 }
 
-/** The cells and the query shapes both kinds share; a kind says how its cells hold items. */
-abstract class Grid implements SpatialLayer {
-  readonly stats = { queries: 0, bins: 0 };
-  protected readonly cell: number;
+/**
+ * The cells over the ground: which column and row a point is in. The index's layers use it, and so
+ * does anything that marks cells of its own on the same grid (the incidents' active cells), so the
+ * two always agree on where a cell is.
+ */
+export class SpatialCells {
+  readonly cell: number;
   /** 1 / cell, and the grid's west and north edge (m). */
-  protected readonly inv: number;
-  protected readonly x0: number;
-  protected readonly z0: number;
+  readonly inv: number;
+  readonly x0: number;
+  readonly z0: number;
   /** First cell column and row (in whole cells), and how many of each. */
-  protected readonly i0: number;
-  protected readonly j0: number;
+  readonly i0: number;
+  readonly j0: number;
   readonly nx: number;
   readonly nz: number;
-  /** Found ids before sorting, and the distances `nearest` sorts by. */
-  private found = new Int32Array(64);
-  private foundCount = 0;
-  private near: number[] = [];
-  private nearD: number[] = [];
 
-  constructor(bounds: SpatialBounds, cell: number) {
+  constructor(bounds: SpatialBounds, cell = SPATIAL_CELL) {
     this.cell = cell;
     this.inv = 1 / cell;
     this.i0 = Math.floor(bounds.x0 * this.inv);
@@ -131,14 +129,28 @@ abstract class Grid implements SpatialLayer {
    * it never goes down as x goes up), so they always agree on which cells to look in. Compared
    * before it is cut to a whole number, so a huge x cannot wrap round.
    */
-  protected col(x: number): number {
+  col(x: number): number {
     const u = (x - this.x0) * this.inv;
     return u <= 0 ? 0 : u >= this.nx ? this.nx - 1 : u | 0;
   }
 
-  protected row(z: number): number {
+  row(z: number): number {
     const v = (z - this.z0) * this.inv;
     return v <= 0 ? 0 : v >= this.nz ? this.nz - 1 : v | 0;
+  }
+}
+
+/** The cells and the query shapes both kinds share; a kind says how its cells hold items. */
+abstract class Grid extends SpatialCells implements SpatialLayer {
+  readonly stats = { queries: 0, bins: 0 };
+  /** Found ids before sorting, and the distances `nearest` sorts by. */
+  private found = new Int32Array(64);
+  private foundCount = 0;
+  private near: number[] = [];
+  private nearD: number[] = [];
+
+  constructor(bounds: SpatialBounds, cell: number) {
+    super(bounds, cell);
   }
 
   /** Before a query: brings the cells up to date. */

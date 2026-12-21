@@ -1,4 +1,4 @@
-import type { FireRegistry } from '../fire/registry';
+import type { IncidentRegistry } from '../incidents/registry';
 /**
  * What you hear: each frame the sound cues of the steps that ran (`world.sound`) are placed around
  * the camera and sent to the synthesiser, with the beds that are always going (people talking in
@@ -233,7 +233,7 @@ export class Soundscape {
     const fires: { x: number; y: number; z: number; size: number; d: number }[] = [];
     for (const fire of h.foliage.fires()) fires.push({ x: fire.at.x, y: fire.at.y, z: fire.at.z, size: Math.max(0.2, 1 - fire.share), d: 0 });
     for (const car of h.cars.cars) if (car.damage.burning && !car.damage.wrecked) fires.push({ x: car.x, y: car.y + 1, z: car.z, size: 1, d: 0 });
-    for (const { position, strength } of h.world.get<FireRegistry>('fire').groundFires()) fires.push({ ...position, size: strength, d: 0 });
+    for (const { position, strength } of h.world.get<IncidentRegistry>('incidents').groundFires()) fires.push({ ...position, size: strength, d: 0 });
     for (const x of fires) x.d = Math.hypot(x.x - l.x, x.z - l.z);
     this.fireBeds = fires
       .filter((x) => x.d < f.radius)

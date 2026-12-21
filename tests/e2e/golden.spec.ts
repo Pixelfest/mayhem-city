@@ -23,8 +23,10 @@ for (const run of RUNS) {
       const mc = window.mc!;
       mc.step(steps);
       // The world's own state; not the camera, the picture, the detail level or the spatial index's
-      // counters (those depend on the frame rate: the soundscape asks every frame).
-      const { camera: _c, graphics: _g, detail: _d, spatial: _s, ...world } = mc.snapshot() as unknown as Record<string, unknown> & { spatial: { checks: number; mismatches: number; on: boolean } };
+      // counters (those depend on the frame rate: the soundscape asks every frame). Nor the
+      // incidents: they only record what happened (phase 2 of the performance plan keeps this hash;
+      // incidents.spec.ts checks them), until phase 4 lets them change what the town does.
+      const { camera: _c, graphics: _g, detail: _d, spatial: _s, incidents: _i, ...world } = mc.snapshot() as unknown as Record<string, unknown> & { spatial: { checks: number; mismatches: number; on: boolean } };
       return {
         state: JSON.stringify({ world, cars: mc.cars(), walkers: mc.walkers() }),
         spatial: { on: _s.on, checks: _s.checks, mismatches: _s.mismatches },

@@ -18,7 +18,7 @@
  * whether it is worked out ahead or at the blast), so the blast itself has little left to do.
  * Add it after the blast module.
  */
-import type { FireRegistry } from '../fire/registry';
+import type { IncidentRegistry } from '../incidents/registry';
 import { ruinFirePosition } from '../fire/ruinFire';
 import * as THREE from 'three';
 import type { BlastModule } from '../blast/blastModule';
@@ -67,6 +67,8 @@ type Ready =
 
 interface Bomb {
   n: number;
+  /** Its `explosion` incident (`IncidentRegistry`). */
+  incident?: number;
   origin: THREE.Vector3;
   fx: NukeEffects;
   /** Seconds since the flash. */
@@ -138,7 +140,7 @@ export class NukeModule implements GameModule {
     private readonly foliage: FoliageModule,
     private readonly cars: CarsModule,
     private readonly blast: BlastModule,
-    private readonly fires?: FireRegistry,
+    private readonly fires?: IncidentRegistry,
     private readonly bicycles?: BicyclesModule,
   ) {}
 
@@ -397,6 +399,8 @@ export class NukeModule implements GameModule {
       trees: 0,
     };
     this.bombs.push(bomb);
+    // An explosion as wide as its windows break, until its wave has done everything (then `hold`).
+    if (this.fires) bomb.incident = this.fires.report('explosion', `nuke-${n}`, p.x, p.z, fx.glass);
     // A newer bomb pushes out the oldest cloud.
     if (this.bombs.length > this.settings.most) this.bombs.shift();
   }
@@ -447,6 +451,7 @@ export class NukeModule implements GameModule {
       if (b.done >= 0) b.done += dt;
       else if (b.front >= b.fx.glass && !b.inner.length && !b.buildings.length && !b.people.length && !b.panes.length) {
         b.done = 0;
+        if (b.incident !== undefined) this.fires?.finish(b.incident, this.fires.incidentSettings.hold.explosion);
         // The workers need not make parts for this bomb any more.
         if (!this.pending) this.buildings.prepareParts([]);
       }
