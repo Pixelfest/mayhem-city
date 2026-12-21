@@ -27,7 +27,7 @@ for (const detail of ['low', 'high']) {
     expect(result.start.calls).toEqual(['patient']);
     expect(result.end.delivered, JSON.stringify(result)).toBe(1);
     if (detail === 'low') {
-      expect(result.phases).toEqual(['reserved', 'approaching', 'stretcher', 'aboard', 'parking', 'handover', 'delivered']);
+      expect(result.phases).toEqual(['available', 'reserved', 'approaching', 'stretcher', 'aboard', 'parking', 'handover', 'delivered']);
       expect(result.transported).toBe(true);
     }
     expect(result.active).toBe(false);
@@ -36,6 +36,32 @@ for (const detail of ['low', 'high']) {
   });
 }
 
+test('a fleeing patient agrees on a pickup spot after 15 seconds, goes there and is collected', async ({ page }) => {
+  await page.goto('/?scenario=ambulance-meeting&paused=1&detail=low');
+  await page.waitForFunction(() => window.mc?.ready || window.mcFatal);
+  expect(await page.evaluate(() => window.mcFatal)).toBeUndefined();
+  const result = await page.evaluate(() => {
+    const mc = window.mc!;
+    const read = () => mc.snapshot().ambulance!;
+    mc.wait(14);
+    const before = read();
+    mc.wait(1.5);
+    const agreed = read();
+    const spot = agreed.meeting!;
+    const away = () => Math.hypot(mc.target('patient').x - spot[0], mc.target('patient').z - spot[1]);
+    let closest = away();
+    for (let i = 0; i < 600 && !read().delivered; i++) {
+      mc.wait(0.25);
+      if (!mc.game.people.byId('patient').away) closest = Math.min(closest, away());
+    }
+    return { before, agreed, closest, end: read() };
+  });
+  expect(result.before).toMatchObject({ phase: 'available', patientId: null, meeting: null });
+  expect(result.agreed).toMatchObject({ phase: 'reserved', patientId: 'patient' });
+  expect(result.closest, JSON.stringify(result)).toBeLessThan(1);
+  expect(result.end.delivered, JSON.stringify(result.end)).toBe(1);
+});
+
 test('two distinct patients have priority over a frightened bystander in traffic', async ({ page }) => {
   await page.goto('/?scenario=ambulance-traffic&paused=1&detail=low');
   await page.waitForFunction(() => window.mc?.ready || window.mcFatal);
@@ -43,7 +69,8 @@ test('two distinct patients have priority over a frightened bystander in traffic
   const result = await page.evaluate(() => {
     const mc = window.mc!;
     const start = mc.snapshot().ambulance!;
-    mc.step();
+    // The pickup delay, then the second van waits its turn for the shared apron.
+    mc.wait(20);
     const assigned = mc.snapshot().ambulance!;
     mc.wait(12);
     return { start, assigned, cars: mc.cars().length, later: mc.snapshot().ambulance! };

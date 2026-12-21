@@ -55,7 +55,9 @@ async function healthRangeOfficer(game: Game, x: number, z: number): Promise<voi
 
 function facePublicEntrance(kind: PublicSiteKind, distance: number): Scenario['setup'] {
   return (game) => {
-    const door = game.buildings.publicSitesSnapshot().sites.find((site) => site.kind === kind)?.door;
+    const site = game.buildings.publicSitesSnapshot().sites.find((s) => s.kind === kind);
+    // A site without a building (the windmill) has no door: stand where its path meets the street.
+    const door = site?.door ?? (site?.entry ? { ...site.entry, facing: (site.entry.facing + 180) % 360 } : null);
     if (!door) return;
     const { x, z, facing } = door;
     const angle = facing * Math.PI / 180;
@@ -78,11 +80,11 @@ export function prepareCasualties(game: Pick<Game, 'world' | 'people'>): void {
     direction, point.clone().sub(direction));
 }
 
-function ambulancePickup(game: Game): void {
+function ambulancePickup(game: Game, stays = true): void {
   const service = game.world.get<AmbulanceService>('ambulance');
   const [x, z] = service.exercisePoint();
   const patient = game.people.spawn(game.world, { id: 'patient', x, z, facing: 0 });
-  game.people.casualties.stayAtInjurySite = patient.id;
+  if (stays) game.people.casualties.stayAtInjurySite = patient.id;
   const chest = new THREE.Vector3(x, 1.2, z);
   const direction = new THREE.Vector3(1, 0, 0);
   game.people.strike(patient, 'torso', chest, direction, chest.clone().sub(direction), 0);
@@ -207,6 +209,16 @@ export const SCENARIOS: Scenario[] = [
     setup: facePublicEntrance('town-hall', 13),
   },
   {
+    id: 'civic-showcase',
+    title: 'All civic buildings',
+    description: 'Every public building at once, with police station, fire station and hospital, to look at each design and shoot it apart.',
+    city: 'public-buildings',
+    view: 'fps',
+    prepare: (city) => ({ ...city, policeStation: true, fireStation: true, hospital: true,
+      settings: { ...city.settings, people: { perLot: 0 }, cars: { perLot: { core: 0, inner: 0, outskirts: 0 } } } }),
+    setup: facePublicEntrance('town-hall', 13),
+  },
+  {
     id: 'public-library',
     title: 'Public library',
     description: 'Start across from the library. Press 1 to shoot the canopy beneath the book sign or 3 to fire a rocket at the reading hall.',
@@ -233,10 +245,19 @@ export const SCENARIOS: Scenario[] = [
   {
     id: 'public-fuel-station',
     title: 'Public fuel station',
-    description: 'Start across from a fuel station with a shop, independent pumps and a breakable canopy.',
+    description: 'Start across from a fuel station with a shop, four pumps, a price pylon and a breakable canopy. Shoot a pump: it burns, and then the whole station blows up.',
     city: 'public-buildings',
     view: 'fps',
     setup: facePublicEntrance('fuel-station', 19),
+  },
+  {
+    id: 'fuel-station-explosion',
+    title: 'Fuel station explosion',
+    description: 'Stand back from the fuel station and shoot a pump. Its fire jumps from pump to pump, the tanks let go in a huge fireball with blasts all over the lot, and a column of black smoke stays.',
+    city: 'public-buildings',
+    view: 'fps',
+    prepare: (city) => ({ ...city, settings: { ...city.settings, people: { perLot: 0 } } }),
+    setup: facePublicEntrance('fuel-station', 34),
   },
   {
     id: 'public-windmill',
@@ -317,6 +338,17 @@ export const SCENARIOS: Scenario[] = [
       ...city.settings, people: { perLot: 0 }, cars: { perLot: { core: 0, inner: 0, outskirts: 0 } },
     } }),
     setup: ambulancePickup,
+  },
+  {
+    id: 'ambulance-meeting',
+    title: 'Ambulance meeting point',
+    description: 'A wounded pedestrian runs off, then after 15 seconds goes to an agreed spot where the ambulance picks them up.',
+    city: 'public-buildings',
+    view: 'top',
+    prepare: (city) => ({ ...city, hospital: true, settings: {
+      ...city.settings, people: { perLot: 0 }, cars: { perLot: { core: 0, inner: 0, outskirts: 0 } },
+    } }),
+    setup: game => ambulancePickup(game, false),
   },
   {
     id: 'police-station',

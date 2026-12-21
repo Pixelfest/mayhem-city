@@ -109,10 +109,11 @@ export class Fireball {
   }
 
   /** A fireball at `at`, out of a surface facing `normal`; `ground` is the height under it. */
-  burst(at: THREE.Vector3, normal: THREE.Vector3, ground: number): void {
+  burst(at: THREE.Vector3, normal: THREE.Vector3, ground: number, scale = 1): void {
     const s = this.s;
+    const grow = Math.sqrt(scale);
     const r = this.rng;
-    for (let k = 0; k < s.balls && this.limit > 0; k++) {
+    for (let k = 0; k < s.balls * scale && this.limit > 0; k++) {
       if (this.balls.length >= this.limit) this.balls.shift();
       // A way on the open side of the surface, leaning out of it and up.
       const way = new THREE.Vector3(r.range(-1, 1), r.range(-0.2, 1), r.range(-1, 1));
@@ -120,7 +121,7 @@ export class Fireball {
       way.addScaledVector(normal, 0.5).add(new THREE.Vector3(0, 0.35, 0)).normalize();
       const inner = r.chance(s.innerShare);
       const speed = r.range(...(inner ? s.innerSpeed : s.outerSpeed));
-      const velocity = way.multiplyScalar(speed);
+      const velocity = way.multiplyScalar(speed * grow);
       velocity.y = Math.max(0, velocity.y);
       this.balls.push({
         at: at.clone(),
@@ -128,8 +129,8 @@ export class Fireball {
         // One after the other, a few ms apart.
         age: -k * s.stagger,
         life: r.range(...s.life) * (inner ? 1.15 : 0.85),
-        size: r.range(...s.startSize),
-        max: r.range(...(inner ? s.innerSize : s.outerSize)),
+        size: r.range(...s.startSize) * grow,
+        max: r.range(...(inner ? s.innerSize : s.outerSize)) * grow,
         hot: inner ? 1 : r.range(0.8, 0.95),
         lift: r.range(...s.lift),
         flicker: r.range(0, 10),
@@ -137,7 +138,7 @@ export class Fireball {
       });
     }
     const e = s.embers;
-    for (let k = 0; k < e.count; k++) {
+    for (let k = 0; k < e.count * scale; k++) {
       const a = r.range(0, Math.PI * 2);
       const side = r.range(...e.speed);
       const velocity = new THREE.Vector3(Math.cos(a) * side, r.range(...e.lift), Math.sin(a) * side).addScaledVector(normal, e.out);

@@ -30,7 +30,8 @@ test('traffic permits two independent patient transfers through occupied crossin
     world.onCombat = event => service.record(event);
     prepareCasualties({ world, people });
     const causes = new Set<string>();
-    for (let second = 0; second < 180 && service.delivered < 2; second++) {
+    // Each patient first flees for `pickupDelay` and then walks to the agreed spot.
+    for (let second = 0; second < 300 && service.delivered < 2; second++) {
       for (let i = 0; i < 60; i++) {
         world.step(world.clock.tick());
         for (const unit of service.units) if (unit.car.driver) causes.add(unit.car.driver.cause);
@@ -43,4 +44,4 @@ test('traffic permits two independent patient transfers through occupied crossin
   } finally {
     world.dispose();
   }
-}, 30000);
+}, 60000);

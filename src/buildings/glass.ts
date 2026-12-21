@@ -36,6 +36,22 @@ function triangle(): THREE.BufferGeometry {
   return geo;
 }
 
+/** What breaks: a building's upright pane, or a sloping one (a windscreen) with its own `up`. */
+export type ShatterPane = Pick<Pane, 'centre' | 'normal' | 'width' | 'height'> & { up?: THREE.Vector3 };
+
+export interface ShatterOptions {
+  /** Share of the usual number of shards. */
+  density?: number;
+  /** Whether jagged pieces stay where the pane was (only for panes that never move). */
+  remnants?: boolean;
+  /** Shard size, as a share of a building pane's. */
+  scale?: number;
+  /** Height the shards come to lie at; without it, what is below them. */
+  floor?: number;
+  /** Velocity of what the pane sits on (m/s). */
+  drift?: THREE.Vector3;
+}
+
 const Y = new THREE.Vector3(0, 1, 0);
 
 export class GlassDebris {
@@ -91,11 +107,12 @@ export class GlassDebris {
   }
 
   /** Breaks a pane, hit at `hit` (or in its middle) by something travelling along `direction`. */
-  shatter(p: Pane, hit?: THREE.Vector3, direction?: THREE.Vector3, { density = 1, remnants = true } = {}): void {
+  shatter(p: ShatterPane, hit?: THREE.Vector3, direction?: THREE.Vector3, { density = 1, remnants = true, scale = 1, floor, drift }: ShatterOptions = {}): void {
     const s = this.s;
     const r = this.rng;
-    const side = new THREE.Vector3().crossVectors(Y, p.normal);
-    const hole = hit ? new THREE.Vector2(hit.clone().sub(p.centre).dot(side), hit.y - p.centre.y) : new THREE.Vector2(0, 0);
+    const up = p.up ?? Y;
+    const side = new THREE.Vector3().crossVectors(up, p.normal);
+    const hole = hit ? new THREE.Vector2(hit.clone().sub(p.centre).dot(side), hit.clone().sub(p.centre).dot(up)) : new THREE.Vector2(0, 0);
     hole.x = THREE.MathUtils.clamp(hole.x, -p.width / 2, p.width / 2);
     hole.y = THREE.MathUtils.clamp(hole.y, -p.height / 2, p.height / 2);
     const count = Math.min(s.maxPerPane, Math.round(p.width * p.height * s.perSquareMetre * density));
@@ -106,7 +123,7 @@ export class GlassDebris {
       const at = spray
         ? hole.clone().add(new THREE.Vector2(r.range(-0.15, 0.15), r.range(-0.15, 0.15)))
         : new THREE.Vector2(r.range(-0.5, 0.5) * p.width, r.range(-0.5, 0.5) * p.height);
-      const position = p.centre.clone().addScaledVector(side, at.x).add(new THREE.Vector3(0, at.y, 0)).addScaledVector(p.normal, 0.03);
+      const position = p.centre.clone().addScaledVector(side, at.x).addScaledVector(up, at.y).addScaledVector(p.normal, 0.03);
       const velocity = new THREE.Vector3();
       if (spray) {
         // Mostly back out towards the shooter, with some along the bullet; fast and wide.
@@ -120,8 +137,9 @@ export class GlassDebris {
         velocity.copy(p.normal).multiplyScalar(r.range(...s.fallSpeed));
         velocity.addScaledVector(side, r.range(-s.burst, s.burst)).add(new THREE.Vector3(0, -r.range(...s.drop), 0));
       }
+      if (drift) velocity.add(drift);
       const big = !spray && r.chance(s.bigShare);
-      const size = big ? r.range(...s.bigSize) : r.range(...s.size) * (spray ? 0.6 : 1);
+      const size = (big ? r.range(...s.bigSize) : r.range(...s.size) * (spray ? 0.6 : 1)) * scale;
       // Where it will come down, to know the ground there (sidewalk, road or lot).
       const fall = Math.sqrt((2 * Math.max(0.1, position.y)) / -GRAVITY);
       const land = position.clone().addScaledVector(velocity, fall);
@@ -135,7 +153,7 @@ export class GlassDebris {
         scale: new THREE.Vector3(size * r.range(0.6, 1.4), size * r.range(0.6, 1.4), 1),
         color: new THREE.Color(s.color).multiplyScalar(r.chance(s.glints) ? 1.6 : shade),
         age: 0,
-        floor: this.groundAt(land.x, position.y, land.z),
+        floor: floor ?? this.groundAt(land.x, position.y, land.z),
         rest: false,
       });
     }

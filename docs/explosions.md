@@ -62,6 +62,14 @@ already lying there are affected the same way. The player is never hurt.
   counts as one body shot. Chunks of people and glass hurt nobody.
 - **Camera shake** is on the drawn camera only, so your aim does not move.
 
+## Bigger blasts
+
+`BlastModule.explode({ …, scale })` (default 1) makes a blast bigger: people and glass reach, the hole
+in buildings (radius and power), the player's blast range, the fireball (balls, speed, size, embers),
+sparks, flash and shake all grow with it, and `onExplode` listeners get the scale (`CarsModule.blast`
+scales its reach). The burning fuel station uses 1.7 for a pump and 5.5 for the tanks
+([buildings](buildings.md#burning-fuel-station)).
+
 ## What stays
 
 - **Chunks** of people (40 each; one face in the colour they wore, the others red and dark red) and

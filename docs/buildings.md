@@ -102,13 +102,16 @@ The nuke's flattening wave strips or throws sculptures. When it strips or cuts d
 the fixtures come off with its shell. The library's canopy and two roof lights have separate
 colliders and anchors on the shell. Its two book-sign panels fall with the canopy. Walkers stop
 using a civic entrance once its supporting facade is gone. The church has a gabled nave with
-a seeded left or right tower and four separately breakable buttresses. The spire falls with
-its tower. The mosque has a paved forecourt, a faceted dome with a matching convex collider and
+a seeded left or right tower and four separately breakable buttresses. The belfry, spire, cross
+and four pinnacles fall with the tower (`supports`). The mosque has a paved forecourt, a faceted dome with a matching convex collider and
 a corbelled porch arch. Each pier can break independently. The crown falls when both corbels
 are gone. A freestanding minaret may be placed in the forecourt depending on the seed. The fuel station reserves an outer lot with a shop, paved forecourt and two
-clear street approaches. Its two pumps break independently, and the canopy falls when
-both posts are gone. The windmill checks the entire sail sweep fits within its lot and clears
-the entrance headroom. It turns one shared rendering mesh and four convex colliders on simulation
+clear street approaches. Its four pumps (two islands, `pump-<left|right>-<front|back>`) break
+independently, and the canopy (with its lights) falls when all four posts are gone. A shot or
+blasted pump burns and blows up, and the fire takes the whole station ([Burning fuel station](#burning-fuel-station)).
+The windmill is built from fixtures alone (no shell building, so its snapshot has `door: null`;
+scenarios stand at `entry`, where its path meets the street). It checks the entire sail sweep fits
+in its lot. It turns one shared rendering mesh and four convex colliders on simulation
 steps. A detached sail carries its current angle and tangential speed into the debris simulation.
 The other sails keep turning until the axle or their own supports fail. The furniture hall has
 parking beside its walkway, a rear loading platform and a breakable portal and roadside sign.
@@ -134,6 +137,56 @@ The terrace uses a free lot near the grill when there is one, with a continuous 
 from the sidewalk between two seating groups. Tables, chairs, parasols and planters each own
 their damage state and component colliders. Their geometry shares the site mesh. Destroying
 an item removes all its colliders and leaves the other furniture standing.
+
+**Designs** (all numbers in `BUILDING_SETTINGS.publicSites`, colours in `PALETTE.civic`): the shell
+takes its colours from its style, the rest are fixtures that break and fall on their own.
+- The furniture store is a blue shell with a yellow roof band (`roof-fascia`), yellow entrance
+  portal and a tall blue pylon with a yellow panel.
+- The mosque always has two minarets, one at each front corner: an octagonal shaft (`minaret-left`,
+  anchored to the facade) with a balcony, a pointed cap and a gold crescent that fall with it
+  (`supports`). The dome carries a crescent (`dome-crescent`).
+- The windmill is an octagonal tower that tapers: a brick base (`mill-base`), a whitewashed body
+  (`mill-body`, with `mill-windows` and `mill-door`), a gallery between them (`mill-gallery`), a
+  thatched cap (`mill-cap`) and an axle with a hub (`axle`) carrying four lattice sails (blade, spar
+  and cross bars: one damage state, several colliders). Volumes of one part are centred on the same
+  point, so a thrown sail leaves from its middle. The body falls with the base, the cap with the body,
+  the axle with the cap, the sails with the axle.
+- The church has a tower with a belfry (louvres), an octagonal spire with a gold cross and four
+  pinnacles, a pointed window and a cross on the front gable, a porch (two piers, a pyramid roof
+  that falls when both are gone) and an apse behind the nave when the lot has room.
+- The furniture store is the biggest civic site: a 9 m high hall up to 27 m wide, a 12 m pylon. The
+  lot decides the width; the parking shrinks to what fits.
+- The fuel station has a red-and-white canopy over two pump islands with two pumps each, tank vents,
+  a price pylon with a board, and a shop with a red band and awning.
+
+## How fixtures break up
+
+A fixture that comes off (shot, blasted, unsupported, thrown by the fuel station) breaks the way every
+other building does: into closed solid chunks, never loose polygons. Each of its convex volumes is kept
+as a solid (`Fixture.solids`) and, when it comes off, cut by a 3D Voronoi pattern of seeds on a jittered
+grid (`shatter.ts`, `breakSolid`): irregular convex chunks of about `damage.pieceSize` (1.7 m, at most
+`maxPieces` per volume) that together fill the volume exactly. Cut faces show broken concrete
+(`PALETTE.interior.concrete`), the rest keeps the fixture's colours. Each chunk gets the part's
+velocity plus its own push away from the part's middle (`damage.scatter`) and its own spin, and is
+thrown as debris like any other piece, so a tower or mill body comes down as storey-high chunks.
+Thin volumes (a sign, a fascia) come off as a few slabs; small ones stay whole.
+
+## Burning fuel station
+
+`src/fuel/` (`FuelModule`, numbers in `fuel/settings.ts`). `PublicSites.onHit` tells it when a fixture
+is shot or blasted. A pump that is hit catches fire (flames and smoke, a seeded fuse of a few
+seconds); when it blows up (a blast 1.7 times an ordinary one, the pump thrown) the pumps near it
+catch fire a moment later. A pump shot to pieces blows up at once. When the last is gone the tanks
+heat up for about a second, then the station detonates: a blast 5.5 times an ordinary one in the middle
+of the forecourt, every fixture thrown outward (`PublicSites.explodeSite`), nine secondary blasts
+over the lot, one in the shop, tall flames for 9 s and a black smoke column for about a minute. Cars
+in reach wreck and catch fire, people nearby are gibbed or knocked down, the shell is blown up and
+the camera shakes. Everything runs on the simulation clock. `mc.snapshot().fuel` shows the phase
+(`idle`, `burning`, `waiting`, `detonating`, `burnt`) and which pumps burn. Scenario `fuel-station-explosion`.
+- The police station has a blue band, a blue lamp by the door, a `POLICE` sign and a roof antenna;
+  the fire station a white band, a `FIRE` sign and a hose tower with a pyramid cap (`hose-tower`,
+  `tower-cap`); the hospital a red cross high on the front and a helipad on the roof. Signs are
+  pixel letters drawn as faces (`stationSign` in `publicSites.ts`), read from the street side.
 
 `mc.snapshot().publicSites` lists the reserved lot IDs, approaches, entrance and shell status,
 individual fixture states, current rotor angle and any skipped landmarks. `public-buildings` uses hand-written roads

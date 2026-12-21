@@ -17,10 +17,10 @@ test('scenario picker: lists the scenarios and opens one; the game links back', 
   await expect(page.locator('#scenarios li').first()).toBeVisible();
   const ids = await page.locator('#scenarios li').evaluateAll((items) => items.map((i) => (i as HTMLElement).dataset.scenario));
   expect(ids).toEqual([
-    'health-food', 'health-sources', 'health-mission', 'empty', 'shooting-range', 'rocket-range', 'wounds', 'deaths', 'public-buildings',
-    'public-library', 'public-church', 'public-mosque', 'public-fuel-station', 'public-windmill',
+    'health-food', 'health-sources', 'health-mission', 'empty', 'shooting-range', 'rocket-range', 'wounds', 'deaths', 'public-buildings', 'civic-showcase',
+    'public-library', 'public-church', 'public-mosque', 'public-fuel-station', 'fuel-station-explosion', 'public-windmill',
     'public-furniture-store', 'public-fast-food', 'public-terrace',
-    'ambulance-traffic', 'ambulance-diversion', 'ambulance-pickup',
+    'ambulance-traffic', 'ambulance-diversion', 'ambulance-pickup', 'ambulance-meeting',
     'police-station', 'police-response', 'fire-station', 'fire-response', 'fire-dispatch',
     'fire-station-fire', 'rubble-fires', 'public-town', 'sandbox', 'mission01', 'mission01-check',
     'guns-square', 'town-buildings', 'town-people', 'town-crowd', 'building-types', 'building-styles',

@@ -222,6 +222,26 @@ describe('traffic', () => {
     expect(d.v).toBeGreaterThan(1);
   });
 
+  it('a service vehicle on a call drives over 50 km/h, never over 80 km/h, and brakes for the junction', () => {
+    const t = new Traffic(g, CAR_SETTINGS);
+    const lane = laneInto(g, graph, 'n21', 'n11');
+    const d = carAt(t, lane, 55, 'straight', 'ambulance');
+    d.rush = true;
+    d.v = 13;
+    let top = 0;
+    run(t, 4, [], () => (top = Math.max(top, d.v)));
+    // The lane is short, and it brakes for the junction at its end as anyone does.
+    expect(top).toBeGreaterThan(CAR_SETTINGS.traffic.maxSpeed + 0.5);
+    expect(top).toBeLessThanOrEqual(CAR_SETTINGS.traffic.service.speed + 1e-6);
+    // An ordinary car on the same lane never passes 50 km/h.
+    const e = new Traffic(g, CAR_SETTINGS);
+    const other = carAt(e, lane, 55, 'straight', 'car');
+    other.v = 13;
+    let ordinary = 0;
+    run(e, 4, [], () => (ordinary = Math.max(ordinary, other.v)));
+    expect(ordinary).toBeLessThanOrEqual(CAR_SETTINGS.traffic.maxSpeed + 1e-6);
+  });
+
   it('a driver who is shot at flees: faster than 50 km/h, never over 80, through a zebra with someone on it', () => {
     const t = new Traffic(g, CAR_SETTINGS);
     const lane = laneInto(g, graph, 'n21', 'n11');

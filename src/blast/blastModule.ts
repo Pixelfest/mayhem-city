@@ -37,6 +37,8 @@ export interface Explosion {
   normal: THREE.Vector3;
   /** The collider that was hit, or null (a person, the air). */
   collider: number | null;
+  /** How much bigger than an ordinary blast: reach, hole, fireball, flash and shake (default 1). */
+  scale?: number;
 }
 
 /** A shockwave on its way: what it has still to reach, nearest first. */
@@ -102,7 +104,7 @@ export class BlastModule implements GameModule {
   ) {}
 
   /** Others that react to an explosion (cars stop). */
-  readonly onExplode: ((at: THREE.Vector3) => void)[] = [];
+  readonly onExplode: ((at: THREE.Vector3, scale: number) => void)[] = [];
 
   init(world: World): void {
     this.world = world;
@@ -191,27 +193,27 @@ export class BlastModule implements GameModule {
     this.glow.emit({ at, velocity, drag: 1, life, size, grow: 0.3, color });
   }
 
-  explode({ point, normal, collider }: Explosion): void {
+  explode({ point, normal, collider, scale = 1 }: Explosion): void {
     const s = this.settings;
     const id = String(++this.explosions);
     const origin = point.clone().addScaledVector(normal, s.sight);
     const centre = this.player.rigidBody.translation();
     const target = new THREE.Vector3(centre.x, centre.y, centre.z);
     const distance = target.distanceTo(point);
-    if (this.player.health.enabled && distance < this.player.health.settings.blastRange && !this.buildings.blocks(this.world, origin, target)) {
-      this.player.health.hit('blast', id, distance);
+    if (this.player.health.enabled && distance < this.player.health.settings.blastRange * scale && !this.buildings.blocks(this.world, origin, target)) {
+      this.player.health.hit('blast', id, distance / scale);
     }
     this.world.sound.emit('explosion', point.x, point.y, point.z);
-    for (const listen of this.onExplode) listen(point);
-    this.damageSurroundings(point, normal, collider);
+    for (const listen of this.onExplode) listen(point, scale);
+    this.damageSurroundings(point, normal, collider, scale);
 
-    const reach = Math.max(...Object.values(s.people.radii));
+    const reach = Math.max(...Object.values(s.people.radii)) * scale;
     const people = this.people.people
       .filter((p) => !p.away && !p.gone && Math.hypot(p.mesh.position.x - point.x, p.mesh.position.z - point.z) < reach + SPARE + p.look.height)
-      .map((person) => ({ person, distance: this.distanceTo(person, point) }))
-      .filter((x) => x.distance <= reach)
+      .map((person) => ({ person, distance: this.distanceTo(person, point) / scale }))
+      .filter((x) => x.distance <= reach / scale)
       .sort((a, b) => a.distance - b.distance);
-    const panes = this.buildings.panesWithin(point, s.glass.radius).sort((a, b) => a.distance - b.distance);
+    const panes = this.buildings.panesWithin(point, s.glass.radius * scale).sort((a, b) => a.distance - b.distance);
     const from = this.player.position.clone();
     const bicycles = this.bicycles?.blastTargets(point, s.people.radii.gib,
       target => this.buildings.blocks(this.world, origin, target),
@@ -222,17 +224,17 @@ export class BlastModule implements GameModule {
     const near = people.map((x) => x.person).filter((p) => canBeWounded(p.kind));
     this.bystanders = { people: [...new Set([...earlier, ...near])], from: origin.clone() };
 
-    this.effects(point, normal);
+    this.effects(point, normal, scale);
   }
 
   /** What stands around: the wall that was hit (or one close by), the ground, the plants. */
-  private damageSurroundings(point: THREE.Vector3, normal: THREE.Vector3, collider: number | null): void {
+  private damageSurroundings(point: THREE.Vector3, normal: THREE.Vector3, collider: number | null, scale = 1): void {
     const s = this.settings;
     void collider;
     const ground = this.groundUnder(point);
     const low = point.y - ground < 0.3;
     // Buildings in reach lose parts (buildings/wreck.ts): a wall hit, or one close to a hit on the ground.
-    const blown = this.buildings.damage({ point, normal, radius: s.hole.radius, power: s.hole.power });
+    const blown = this.buildings.damage({ point, normal, radius: s.hole.radius * scale, power: s.hole.power * scale });
     if (blown) this.wreck(blown);
     if (low && normal.y > 0.7) this.scorchGround(point.x, ground, point.z);
 
@@ -540,17 +542,17 @@ export class BlastModule implements GameModule {
   }
 
   /** The fireball and its smoke, sparks, the ring of dust, the flash and the shake. */
-  private effects(point: THREE.Vector3, normal: THREE.Vector3): void {
+  private effects(point: THREE.Vector3, normal: THREE.Vector3, scale = 1): void {
     const s = this.settings;
     const { sparks, dust } = s;
     // A little out of what was hit.
     const centre = point.clone().addScaledVector(normal, 0.3);
     const ground = this.groundUnder(point);
-    this.fireball.burst(centre, normal, ground);
-    for (let i = 0; i < sparks.count; i++) {
+    this.fireball.burst(centre, normal, ground, scale);
+    for (let i = 0; i < sparks.count * Math.min(scale, 3); i++) {
       const way = this.scattered(1).normalize();
       if (way.dot(normal) < 0) way.reflect(normal);
-      this.glow.emit({ at: centre.clone(), velocity: way.multiplyScalar(this.rng.range(...sparks.speed)), gravity: -9.81, drag: 1, life: this.rng.range(...sparks.life), size: this.rng.range(...sparks.size), color: sparks.color, grow: 0.05 });
+      this.glow.emit({ at: centre.clone(), velocity: way.multiplyScalar(this.rng.range(...sparks.speed) * Math.sqrt(scale)), gravity: -9.81, drag: 1, life: this.rng.range(...sparks.life), size: this.rng.range(...sparks.size), color: sparks.color, grow: 0.05 });
     }
     if (point.y - ground < dust.height)
       for (let i = 0; i < dust.puffs; i++) {
@@ -573,8 +575,8 @@ export class BlastModule implements GameModule {
     this.flashFrom.copy(centre).addScaledVector(normal, 0.5);
     this.light.position.copy(this.flashFrom);
     this.flash = 0;
-    this.light.intensity = s.flash.intensity;
-    const strength = 1 - this.player.position.distanceTo(point) / s.shake.range;
+    this.light.intensity = s.flash.intensity * scale;
+    const strength = 1 - this.player.position.distanceTo(point) / (s.shake.range * scale);
     if (strength > 0) this.shakes.push({ age: 0, strength });
   }
 

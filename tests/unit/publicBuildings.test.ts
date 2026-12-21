@@ -5,6 +5,7 @@ import { World } from '../../src/core/world';
 import { describe, expect, it } from 'vitest';
 import { planTownLayout } from '../../src/buildings/plan';
 import { BUILDING_SETTINGS } from '../../src/buildings/settings';
+import { PALETTE } from '../../src/world/palette';
 import { parseCity, type BuildingSpec } from '../../src/core/city';
 import { contains } from '../../src/core/geometry2d';
 import { Rng } from '../../src/core/rng';
@@ -28,7 +29,11 @@ describe('civic lot reservation', () => {
     expect(church?.building).toMatchObject({ style: 'church', storeys: 1, roof: 'gable' });
     expect(church?.publicSite?.parts).toEqual(expect.arrayContaining([
       expect.objectContaining({ id: 'tower', bottom: 0 }),
-      expect.objectContaining({ id: 'spire', supports: ['tower'], taper: 0 }),
+      expect.objectContaining({ id: 'tower-belfry', supports: ['tower'] }),
+      expect.objectContaining({ id: 'tower-spire', supports: ['tower-belfry'] }),
+      expect.objectContaining({ id: 'tower-cross', supports: ['tower-spire'] }),
+      expect.objectContaining({ id: 'gable-window' }),
+      expect.objectContaining({ id: 'porch-roof', supports: ['porch-left-pier', 'porch-right-pier'] }),
     ]));
     expect(church?.publicSite?.parts.filter(({ id }) => id.startsWith('buttress-'))).toHaveLength(4);
     const library = layout.lots.find((lot) => lot.publicSite?.kind === 'library');
@@ -37,6 +42,26 @@ describe('civic lot reservation', () => {
       'canopy', 'book-left', 'skylight-left', 'book-right', 'skylight-right',
     ]);
     expect(layout.lots.find((lot) => lot.building?.style === 'house-cottage')?.building?.storeys).toBe(1);
+  });
+
+  it('draws recognisable designs: two minarets and a crescent on the mosque, blue and yellow furniture store, tall mill with a gallery', () => {
+    const city = parseCity(civicFixture);
+    const layout = planTownLayout(deriveTown(city.roads!, city.seed), BUILDING_SETTINGS, ZONE_SETTINGS, city.seed, city.buildings, city.publicSites, [], true, true, true);
+    const ids = (kind: string) => layout.lots.find((lot) => lot.publicSite?.kind === kind)?.publicSite?.parts.map(({ id }) => id) ?? [];
+    expect(ids('mosque')).toEqual(expect.arrayContaining(['minaret-left', 'minaret-left-balcony', 'minaret-left-cap', 'minaret-left-crescent',
+      'minaret-right', 'minaret-right-cap', 'dome', 'dome-crescent']));
+    const store = layout.lots.find((lot) => lot.publicSite?.kind === 'furniture-store')!;
+    expect(store.building?.colors).toMatchObject({ wall: PALETTE.civic.storeBlue, trim: PALETTE.civic.storeYellow });
+    expect(ids('furniture-store')).toContain('roof-fascia');
+    expect(ids('windmill')).toEqual(expect.arrayContaining(['mill-base', 'mill-body', 'mill-gallery', 'mill-cap', 'mill-door', 'mill-windows', 'axle', 'sail-vertical-positive']));
+    // The mill is built entirely of fixtures: no shell building.
+    expect(layout.lots.find((lot) => lot.publicSite?.kind === 'windmill')?.building).toBeNull();
+    expect(ids('fuel-station')).toEqual(expect.arrayContaining(['canopy', 'pump-left-front', 'pump-right-back', 'island-left', 'tank-vent-left', 'price-panel', 'shop-band']));
+    expect(ids('fire-station')).toEqual(expect.arrayContaining(['fire-sign', 'hose-tower', 'tower-cap']));
+    expect(ids('police-station')).toEqual(expect.arrayContaining(['station-sign', 'police-band', 'blue-lamp', 'antenna']));
+    expect(ids('hospital')).toEqual(expect.arrayContaining(['hospital-sign', 'hospital-cross', 'helipad']));
+    // A minaret's balcony and cap fall with its shaft.
+    expect(layout.lots.find((lot) => lot.publicSite?.kind === 'mosque')?.publicSite?.parts.find(({ id }) => id === 'minaret-left-cap')?.supports).toEqual(['minaret-left']);
   });
 
   it('builds civic colliders and only removes hit or unsupported parts', async () => {
@@ -70,20 +95,31 @@ describe('civic lot reservation', () => {
       const standing = (id: string) => publicSites.snapshot().find((site) => site.id === id)!
         .parts.filter((part) => part.standing).map((part) => part.id);
       shoot(church, 'tower');
-      expect(standing(church.id)).toEqual(church.parts.filter(({ id }) => id.startsWith('buttress-')).map(({ id }) => id));
+      // The belfry, spire, cross and pinnacles fall with the tower; the rest of the church stands.
+      expect(standing(church.id).filter((id) => id.startsWith('tower'))).toEqual([]);
+      expect(standing(church.id)).toEqual(expect.arrayContaining(['gable-cross', 'porch-roof', 'buttress-left-1']));
+      shoot(church, 'porch-left-pier');
+      expect(standing(church.id)).toContain('porch-roof');
+      shoot(church, 'porch-right-pier');
+      expect(standing(church.id)).not.toContain('porch-roof');
       shoot(mosque, 'porch-left-pier');
       expect(standing(mosque.id)).toEqual(expect.arrayContaining(['dome', 'porch-crown', 'porch-right-corbel']));
       shoot(mosque, 'porch-right-pier');
       expect(standing(mosque.id)).not.toContain('porch-crown');
       shoot(mosque, 'dome');
       expect(standing(mosque.id)).not.toContain('dome');
-      shoot(station, 'pump-left');
-      expect(standing(station.id)).not.toContain('pump-left');
-      expect(standing(station.id)).toEqual(expect.arrayContaining(['pump-right', 'canopy', 'price-sign']));
-      shoot(station, 'canopy-left-post');
+      shoot(station, 'pump-left-front');
+      expect(standing(station.id)).not.toContain('pump-left-front');
+      expect(standing(station.id)).toEqual(expect.arrayContaining(['pump-right-front', 'pump-left-back', 'canopy', 'price-sign']));
+      shoot(station, 'canopy-post-left-front');
       expect(standing(station.id)).toContain('canopy');
-      shoot(station, 'canopy-right-post');
+      shoot(station, 'canopy-post-left-back');
+      shoot(station, 'canopy-post-right-front');
+      shoot(station, 'canopy-post-right-back');
       expect(standing(station.id)).not.toContain('canopy');
+      expect(standing(station.id)).not.toContain('canopy-lights');
+      shoot(station, 'price-sign');
+      expect(standing(station.id)).not.toContain('price-panel');
       shoot(store, 'sign-post');
       expect(standing(store.id)).not.toContain('sign-panel');
       expect(standing(store.id)).toEqual(expect.arrayContaining(['portal-header', 'loading-platform']));
@@ -191,8 +227,10 @@ describe('civic lot reservation', () => {
       const hit = part(id).at;
       expect(hit).not.toEqual(initial);
       expect(colliderAt(initial)).toBeUndefined();
-      expect(colliderAt(hit)).toBe(handle);
-      shoot(handle, id);
+      // A sail has two colliders (blade and spar); either one is the sail.
+      const moved = colliderAt(hit)!;
+      expect(moved).toBeDefined();
+      shoot(moved, id);
       expect(part(id).standing).toBe(false);
       expect(windmill().rotor?.spinning).toBe(true);
       publicSites.update(1 / 60);
@@ -200,11 +238,15 @@ describe('civic lot reservation', () => {
       expect(part(id).at).toEqual(hit);
       const mean = new THREE.Vector3();
       const vertex = new THREE.Vector3();
-      for (let i = 0; i < debris[0].length; i += 3) mean.add(vertex.fromArray(debris[0], i));
-      expect(mean.multiplyScalar(3 / debris[0].length).distanceTo(vertex.fromArray(hit))).toBeLessThan(0.001);
+      // A sail breaks into several chunks; together they are centred on the sail's pose.
+      let corners = 0;
+      for (const piece of debris) for (let i = 0; i < piece.length; i += 3, corners++) mean.add(vertex.fromArray(piece, i));
+      expect(debris.length).toBeGreaterThan(1);
+      expect(mean.multiplyScalar(1 / corners).distanceTo(vertex.fromArray(hit))).toBeLessThan(0.6);
 
       shoot(colliderAt(part('axle').at)!, 'axle');
-      expect(windmill().parts.every(({ standing }) => !standing)).toBe(true);
+      // The gallery is fixed to the tower, not to the axle.
+      expect(windmill().parts.filter(({ id }) => id === 'axle' || id.startsWith('sail-')).every(({ standing }) => !standing)).toBe(true);
       const stopped = windmill().rotor;
       publicSites.update(1 / 60);
       world.step(1 / 60);

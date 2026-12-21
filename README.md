@@ -53,18 +53,19 @@ See [Player health](docs/game.md#player-health) and try `?scenario=health-food`,
 `?scenario=health-sources` or `?scenario=health-mission`.
 
 **Public buildings.** The sandbox reserves lots for a town hall, a library, a church, a mosque, a fuel station, a windmill, a furniture store, a corner grill, a terrace and two freestanding sculptures.
-Open `/?scenario=public-buildings` to start opposite the hall, or `/?scenario=public-town` to see
+Open `/?scenario=civic-showcase` for all of them plus police station, fire station and hospital at once. Open `/?scenario=public-buildings` to start opposite the hall, or `/?scenario=public-town` to see
 automatic placement in a generated town. Open `/?scenario=public-library` to start opposite the
 library and shoot the canopy beneath the book sign. Shoot the sculptures' supports or use the launcher to
 break the hall's facade and portico. Open `/?scenario=public-church` to see the nave,
 buttresses and spire. The tower can be destroyed separately from the nave. Open `/?scenario=public-mosque` to see the domed prayer hall
 and break the two piers of its porch arch. Open `/?scenario=public-fuel-station` to try the
-shop and forecourt. Each pump can break independently. Open `/?scenario=public-windmill` to watch
+shop and forecourt, or `/?scenario=fuel-station-explosion` to shoot a pump from a distance: it burns, the pumps blow up one after the other and then the whole station goes up in a huge fireball. Open `/?scenario=public-windmill` to watch
 the sails turn, then hit the hub to dislodge them. Open `/?scenario=public-furniture-store` for
 the hall, parking bays and roadside sign, or `/?scenario=public-fast-food` for the corner grill. Open `/?scenario=public-terrace`
 to walk between two seating areas with independently breakable furniture. See [Public sites](docs/buildings.md#public-sites).
 
-Open [Ambulance pickup](./?scenario=ambulance-pickup) to follow one patient from injury to
+In [Ambulance meeting point](./?scenario=ambulance-meeting), a wounded pedestrian runs off and
+after 15 seconds goes to a spot agreed with the ambulance. Open [Ambulance pickup](./?scenario=ambulance-pickup) to follow one patient from injury to
 hospital. In [Ambulances in traffic](./?scenario=ambulance-traffic), two vans share the
 forecourt and respond to separate patients among cars and pedestrians. In
 [Emergency diversion](./?scenario=ambulance-diversion), destroy the original hospital during

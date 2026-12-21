@@ -38,6 +38,8 @@ export class AmbulanceService implements GameModule {
   readonly units: Ambulance[] = [];
   readonly bays: Bay[] = [];
   delivered = 0;
+  /** Simulation seconds each call has left before a pickup can be agreed. */
+  private readonly fleeing = new Map<Person, number>();
   settings = AMBULANCE_SETTINGS;
   private retry = 0;
 
@@ -84,7 +86,10 @@ export class AmbulanceService implements GameModule {
     if (effect.kind !== 'injury' && effect.kind !== 'death') return;
     const person = this.people.byId(effect.targetId);
     if (effect.kind === 'death') this.calls.delete(person);
-    else if (!this.calls.has(person)) this.calls.set(person, tick);
+    else if (!this.calls.has(person)) {
+      this.calls.set(person, tick);
+      this.fleeing.set(person, this.settings.pickupDelay);
+    }
   }
 
   hitBed(handle: number) {
@@ -110,6 +115,10 @@ export class AmbulanceService implements GameModule {
   }
 
   afterPhysics(dt: number): void {
+    for (const [person, left] of this.fleeing) {
+      if (!this.calls.has(person) || left <= dt) this.fleeing.delete(person);
+      else this.fleeing.set(person, left - dt);
+    }
     // Give the highest priority call first use of a shared apron.
     for (const unit of this.units) unit.advance(dt);
     this.retry -= dt;
@@ -118,13 +127,13 @@ export class AmbulanceService implements GameModule {
     const queue = this.queue();
     for (const patient of queue) {
       if (!this.units.some(unit => unit.available)) break;
-      if (patient.away || patient.gone || patient.cycling || this.units.some(unit => unit.patient === patient)) continue;
+      if (this.fleeing.has(patient) || patient.away || patient.gone || patient.cycling || this.units.some(unit => unit.patient === patient)) continue;
       const offers = this.units.flatMap(unit => {
-        const trip = unit.offer(patient);
-        return trip ? [{ unit, trip }] : [];
+        const offer = unit.offer(patient);
+        return offer ? [{ unit, ...offer }] : [];
       });
       offers.sort((a, b) => a.trip.seconds - b.trip.seconds || a.unit.car.id.localeCompare(b.unit.car.id));
-      if (offers.length) offers[0].unit.reserve(patient, offers[0].trip);
+      if (offers.length) offers[0].unit.reserve(patient, offers[0]);
     }
   }
 
@@ -164,6 +173,8 @@ class Ambulance {
   private goal?: Point;
   private blocked = 0;
   private stop?: LanePosition;
+  /** Where the patient has agreed to be. */
+  private meeting?: Point;
   private departure?: NonNullable<ReturnType<typeof planGarageTrip>>;
   private reroutes = 0;
   bedCollider?: RAPIER.Collider;
@@ -226,20 +237,44 @@ class Ambulance {
     });
   };
 
+  /** The sidewalk beside a stop, and the way there on foot; null when the patient cannot get there. */
+  private meetingAt(patient: Person, stop: LanePosition): { at: Point; path: Point[] } | null {
+    const { p, d } = pointAt(this.cars.lanes!.segments[stop.lane], stop.s);
+    const at: Point = [p[0] - d[1] * this.settings.sidewalk, p[1] + d[0] * this.settings.sidewalk];
+    const from: Point = [patient.mesh.position.x, patient.mesh.position.z];
+    const direct = this.clear(from, at);
+    if (direct && dist(from, at) <= this.settings.sidewalk) return { at, path: [at] };
+    const route = footRoute(this.walkers.network, from, at, this.clear).map(step => step.at);
+    return route.length || direct ? { at, path: [...route, at] } : null;
+  }
+
+  private agree(patient: Person, meeting: { at: Point; path: Point[] }): void {
+    this.meeting = meeting.at;
+    this.people.casualties.appoint(patient, meeting.path);
+  }
+
+  private callOff(): void {
+    if (this.patient) this.people.casualties.appoint(this.patient, null);
+    this.meeting = undefined;
+  }
+
   offer(patient: Person) {
     if (!this.available) return null;
     for (const stop of this.stops(patient)) {
       const trip = planGarageTrip(this.fleet.buildings, this.cars, this.bay.hospital, this.car, this.bay.connection, stop, this.routeFor);
-      if (trip && this.routeFor(stop, trip.merge)) return trip;
+      if (!trip || !this.routeFor(stop, trip.merge)) continue;
+      const meeting = this.meetingAt(patient, stop);
+      if (meeting) return { trip, meeting };
     }
     return null;
   }
 
-  reserve(patient: Person, trip: NonNullable<ReturnType<typeof planGarageTrip>>): void {
+  reserve(patient: Person, { trip, meeting }: NonNullable<ReturnType<Ambulance['offer']>>): void {
     this.departure = trip;
     this.blocked = 0;
     this.stop = trip.to;
     this.patient = patient;
+    this.agree(patient, meeting);
     this.phase = 'reserved';
     this.cars.setEmergency(this.car, true, true);
     this.tryDeparture();
@@ -379,6 +414,7 @@ class Ambulance {
     this.phase = 'out-of-service';
     this.hideBed();
     if (this.patient) this.patient.awaitingAid = false;
+    this.callOff();
     const passengers = this.crew.filter(p => p.away);
     if (this.patient?.inCare) {
       if (this.patient.mesh.parent) this.release(this.patient, this.centre);
@@ -434,8 +470,11 @@ class Ambulance {
     for (const stop of this.stops(this.patient)) {
       if (stop.lane === driver.seg && Math.abs(stop.s - driver.s) < this.settings.replan) continue;
       const route = this.routeFor({ lane: driver.seg, s: driver.s }, stop);
-      if (!route || !this.cars.traffic?.assign(driver, route.segments, stop)) continue;
+      const meeting = route && this.meetingAt(this.patient, stop);
+      if (!meeting || !this.cars.traffic?.assign(driver, route!.segments, stop)) continue;
       this.stop = stop;
+      this.patient.awaitingAid = false;
+      this.agree(this.patient, meeting);
       this.phase = 'reserved';
       this.reroutes++;
       this.cars.setEmergency(this.car, true, true);
@@ -465,8 +504,7 @@ class Ambulance {
     const driver = car.driver;
     if (this.patient && !this.patient.inCare) {
       const { x, z } = this.patient.mesh.position;
-      this.patient.awaitingAid ||= (this.phase === 'approaching' && dist(this.centre, [x, z]) <= this.settings.walkRange)
-        || Math.hypot(car.x - x, car.z - z) <= this.settings.aidRange;
+      this.patient.awaitingAid ||= this.phase === 'approaching' && dist(this.centre, [x, z]) <= this.settings.walkRange;
     }
     if (this.phase === 'reserved') {
       if (this.departure) return this.tryDeparture();
@@ -503,6 +541,7 @@ class Ambulance {
       if (this.patient && !this.patient.inCare) {
         if (this.changeStop()) return;
         this.patient.awaitingAid = false;
+        this.callOff();
         this.patient = undefined;
       }
       this.patient?.mesh.removeFromParent();
@@ -558,7 +597,7 @@ class Ambulance {
 
   snapshot() {
     return { phase: this.phase, patientId: this.patient?.id ?? null, destination: this.bay.hospital,
-      open: this.open(), vehicle: this.car.id, reroutes: this.reroutes, route: this.route.map(s => s.at),
+      open: this.open(), vehicle: this.car.id, meeting: this.patient ? this.meeting ?? null : null, reroutes: this.reroutes, route: this.route.map(s => s.at),
       crew: this.crew.map(p => ({ id: p.id, aboard: p.away })),
       stretcher: this.bed.visible, entranceOpen: this.open(),
       x: this.car.x, z: this.car.z, blocker: this.cars.departureBlocker(this.car),

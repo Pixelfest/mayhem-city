@@ -406,11 +406,24 @@ function buildParts(d: CarDesign, s: CarSettings): CarPart[] {
     const end = d.roofRear;
     const top = d.belt - p.stripeHeight / 2;
     const width = halfWidth(d, top);
+    // An ambulance also has a cross on each side of the load space.
+    const cross: THREE.BufferGeometry[] = [];
+    if (d.ambulance) {
+      const cx = (d.glassTo + d.roofRear) / 2;
+      const cy = (d.belt + d.height) / 2 + 0.1;
+      const arm = 0.62;
+      const thick = 0.24;
+      const w = halfWidth(d, cy);
+      cross.push(
+        ...pair(cx - arm, cx + arm, cy - thick / 2, cy + thick / 2, w - PROUD, w + PROUD * 2, PALETTE.ambulance.stripe),
+        ...pair(cx - thick / 2, cx + thick / 2, cy - arm, cy + arm, w - PROUD, w + PROUD * 2, PALETTE.ambulance.stripe));
+    }
     parts.push({ name: 'service-livery', painted: false, geometry: mergeGeometries([
       ...pair(start, end, top - p.stripeHeight, top, width - PROUD, width + PROUD, d.ambulance ? PALETTE.ambulance.stripe : p.stripe),
       ...pair(start, start + p.badgeLength, top - p.badgeHeight, top, width, width + PROUD * 2, p.badge),
+      ...cross,
     ]) });
-    const bar = (d.roofFront + d.roofRear) / 2;
+    const bar = d.barAt ?? (d.roofFront + d.roofRear) / 2;
     parts.push({ name: 'service-lightbar', painted: false, geometry: mergeGeometries([
       ...pair(bar - p.barDepth / 2, bar + p.barDepth / 2, H, H + p.barHeight, p.barWidth / 6, p.barWidth / 2, stripe),
       box(bar - p.barDepth / 2, bar + p.barDepth / 2, H, H + p.barHeight, -p.barWidth / 6, p.barWidth / 6, p.light),

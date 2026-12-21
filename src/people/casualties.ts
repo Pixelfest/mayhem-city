@@ -4,6 +4,7 @@ import { DEG } from '../core/math';
 import { hash32, type Rng } from '../core/rng';
 import type { Sound } from '../core/sound';
 import { GRAVITY, type World } from '../core/world';
+import type { Point } from '../core/geometry2d';
 import { addWound, exitOf, sever, type ModelHit } from './anatomy';
 import { death, deathTime, goLimp, poseDeath, type Death, type DeathCause, type DeathKind } from './deaths';
 import type { InjurySource } from '../core/combatEvents';
@@ -20,7 +21,7 @@ import { SOUND_SETTINGS } from '../audio/settings';
  * posed and where they bleed. The rules are in damage.ts; this acts them out.
  */
 /** `calm` is an unhurt runner stopping; `gone` is blown to pieces. */
-export type Action = 'flinch' | 'flee' | 'fall' | 'crawl' | 'die' | 'dead' | 'calm' | 'gone';
+export type Action = 'flinch' | 'flee' | 'wait' | 'fall' | 'crawl' | 'die' | 'dead' | 'calm' | 'gone';
 
 /** The parts that can be torn off, per limb. */
 const LIMBS: readonly { zones: readonly Zone[]; side: Side }[] = [
@@ -61,6 +62,10 @@ const BLEED_TIME = 7;
 const TRAIL_TIME = 25;
 /** How close a bullet must pass to frighten a child. */
 const SCARE_RADIUS = 2.5;
+/** How close to a point on the way to a pickup spot counts as there (m). */
+const ARRIVE = 0.6;
+/** Seconds someone who ran into something keeps their new way before aiming again. */
+const DETOUR = 0.6;
 
 export interface Casualty {
   person: Person;
@@ -95,6 +100,10 @@ export interface Casualty {
   trail: THREE.Vector2;
   /** Seconds of running after which they stop, when unhurt; null runs on. */
   calm: number | null;
+  /** The way on foot to where an ambulance will pick them up; empty once there. */
+  path: Point[] | null;
+  /** Seconds left going round an obstacle. */
+  detour: number;
 }
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -356,6 +365,30 @@ export class Casualties {
     this.begin(c, 'flee');
   }
 
+  /**
+   * Go to an agreed spot along `path` and wait there, instead of running away. `null` calls it off.
+   */
+  appoint(person: Person, path: readonly Point[] | null): void {
+    const c = this.all.get(person);
+    if (!c || c.health.dead) return;
+    c.path = path && [...path];
+    c.detour = 0;
+    if (c.action === 'wait') this.begin(c, 'flee');
+  }
+
+  /** Aim for the next point of the way to the pickup spot; stop at the end of it. */
+  private follow(c: Casualty, dt: number): void {
+    const { position } = c.person.mesh;
+    const path = c.path!;
+    while (path.length && Math.hypot(path[0][0] - position.x, path[0][1] - position.z) <= ARRIVE) path.shift();
+    if (!path.length) {
+      if (c.action === 'flee') this.begin(c, 'wait');
+      return;
+    }
+    c.detour -= dt;
+    if (c.detour <= 0) c.heading = yawTowards(path[0][0] - position.x, path[0][1] - position.z);
+  }
+
   /** Resume ordinary casualty posing at ground level, preserving any injury action. */
   dismount(person: Person, calmTime: number): void {
     applyPose(person.mesh, 'standing');
@@ -477,6 +510,8 @@ export class Casualties {
       sinceSpurt: 0,
       trail: new THREE.Vector2(p.x, p.z),
       calm: null,
+      path: null,
+      detour: 0,
     };
     this.all.set(person, c);
     person.wounded = true;
@@ -525,8 +560,9 @@ export class Casualties {
       else if (c.action === 'fall' && c.time >= FALL_TIME) this.begin(c, 'crawl');
       else if (c.action === 'die' && c.time >= deathTime(c.dying!)) this.finishDying(c);
       if (c.person.awaitingAid || c.person.id === this.stayAtInjurySite) continue;
+      if (c.path && (c.action === 'flee' || c.action === 'crawl')) this.follow(c, dt);
       if (c.action === 'flee') this.run(c, dt);
-      else if (c.action === 'crawl') this.crawl(c, dt);
+      else if (c.action === 'crawl' && c.path?.length !== 0) this.crawl(c, dt);
     }
   }
 
@@ -560,6 +596,7 @@ export class Casualties {
     if (c.stuck > 0.25) {
       c.heading += (this.rng.range(0, 1) < 0.5 ? -1 : 1) * this.rng.range(0.8, 1.8);
       c.stuck = 0;
+      c.detour = DETOUR;
     }
     const t = body.translation();
     body.setNextKinematicTranslation({ x: t.x + m.x, y: t.y + m.y, z: t.z + m.z });
@@ -610,7 +647,7 @@ export class Casualties {
         else if (action === 'flee') blend(mesh, c.from, running(c.phase, c.health), Math.min(1, time / 0.2));
         else if (action === 'fall') blend(mesh, c.from, crawling(look, c.phase), Math.min(1, time / FALL_TIME) ** 2);
         else if (action === 'crawl') blend(mesh, c.from, crawling(look, c.phase), 1);
-        else if (action === 'calm') blend(mesh, c.from, { tip: 0, y: 0, z: 0 }, Math.min(1, time / this.stopping));
+        else if (action === 'calm' || action === 'wait') blend(mesh, c.from, { tip: 0, y: 0, z: 0 }, Math.min(1, time / this.stopping));
         else this.fallTo(c, poseDeath(mesh, c.from, c.dying!, time));
         this.shake(c);
         person.revision++;

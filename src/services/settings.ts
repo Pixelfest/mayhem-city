@@ -42,7 +42,7 @@ export const AMBULANCE_SETTINGS = {
   blocked: 4,
   /** A nearby explosion destroys the deployed stretcher within this radius (m). */
   bedBlast: 3,
-  /** An injured person stops fleeing when a responding team comes within this distance (m). */
-  aidRange: 14,
+  /** Seconds an injured person flees before agreeing on a pickup spot; no van leaves earlier. */
+  pickupDelay: 15,
   uniform: { shirt: PALETTE.ambulance.stripe, pants: PALETTE.police.trousers, cap: PALETTE.plaster.white },
 };

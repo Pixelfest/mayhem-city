@@ -13,7 +13,7 @@ import type { PlayerModule } from '../player/player';
 import { chunkOf, Debris, pieceFromTriangles, pieceOf, type Block, type Floor, type Piece } from './debris';
 import { near, WALL, type Part } from './fracture';
 import { Fracturer } from './fracturer';
-import { GlassDebris } from './glass';
+import { GlassDebris, type ShatterOptions, type ShatterPane } from './glass';
 import { Wreck } from './wreck';
 import type { Clearance, PlantSpot } from '../foliage/placement';
 import type { RoadsModule } from '../world/roads/roadsModule';
@@ -406,6 +406,11 @@ export class BuildingsModule implements GameModule {
     this.markBroken(p);
     this.world.sound.emit('glass', p.centre.x, p.centre.y, p.centre.z, p.width * p.height);
     this.glass?.shatter(p, hit, direction, options);
+  }
+
+  /** Shards for glass that is not a building's (a car window): the same debris and budget. */
+  shatterGlass(pane: ShatterPane, hit?: THREE.Vector3, direction?: THREE.Vector3, options?: ShatterOptions): void {
+    this.glass?.shatter(pane, hit, direction, options);
   }
 
   /** The whole panes within `radius` of a point, with how far each is. */
@@ -1216,6 +1221,21 @@ export class BuildingsModule implements GameModule {
     const built = this.byId.get(id);
     if (!built) return false;
     return this.wallStands(built, built.plan.door.x, this.settings.door.height, built.plan.door.z);
+  }
+
+  /** Listen for shots and blasts that hit a civic fixture (the fuel station catches fire from this). */
+  onFixtureHit(listen: (site: string, part: string, how: 'shot' | 'blast') => void): void {
+    this.publicSites?.onHit.push(listen);
+  }
+
+  /** Blow a whole civic site apart: its fixtures fly out from `origin`. */
+  explodeSite(id: string, origin: THREE.Vector3, speed: number, lift: number): void {
+    this.publicSites?.explodeSite(id, origin, speed, lift);
+  }
+
+  /** Remove one fixture and throw it. */
+  breakFixture(site: string, part: string, velocity: THREE.Vector3): boolean {
+    return this.publicSites?.breakPart(site, part, velocity) ?? false;
   }
 
   publicSitesWave(origin: THREE.Vector3, from: number, to: number, vaporise: number): void {

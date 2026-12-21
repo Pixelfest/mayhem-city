@@ -143,7 +143,7 @@ test('the library canopy loses its book sign after pistol hits and its roof ligh
   expect(await obstaclesAt(page, library.parts.map(({ at }) => at))).toEqual(library.parts.map(() => false));
 });
 
-test('a church tower hit brings down its spire while the nave and the buttresses stand', async ({ page }) => {
+test('a church tower hit brings down its belfry, spire and cross while the nave, porch and buttresses stand', async ({ page }) => {
   const initial = await open(page, 'public-church');
   const church = initial.sites.find((site) => site.kind === 'church')!;
   const tower = church.parts.find((part) => part.id === 'tower')!;
@@ -151,8 +151,11 @@ test('a church tower hit brings down its spire while the nave and the buttresses
   await shootFixture(page, church.id, tower.id, tower.at, 6);
   const damaged = (await sites(page)).find((site) => site.id === church.id)!;
   expect(damaged).toMatchObject({ shell: 'whole', entranceOpen: true });
-  expect(damaged.parts.filter(({ standing }) => !standing).map(({ id }) => id)).toEqual(['tower', 'spire']);
-  expect(await obstaclesAt(page, [tower.at])).toEqual([false]);
+  expect(damaged.parts.filter(({ standing }) => !standing).map(({ id }) => id).sort())
+    .toEqual(['tower', 'tower-belfry', 'tower-cross', 'tower-pinnacle-1', 'tower-pinnacle-2', 'tower-pinnacle-3', 'tower-pinnacle-4', 'tower-spire']);
+  expect(damaged.parts.find(({ id }) => id === 'porch-roof')?.standing).toBe(true);
+  // The tower's middle overlaps the nave wall, so look at the spire, high above the roof.
+  expect(await obstaclesAt(page, [church.parts.find(({ id }) => id === 'tower-spire')!.at])).toEqual([false]);
   expect(await open(page, 'public-church', 'high')).toEqual(initial);
 });
 
@@ -170,30 +173,52 @@ test('a mosque keeps its arch crown on one pier and loses it after both piers br
   }
 });
 
-test('a fuel pump breaks without removing its neighbour or the shop', async ({ page }) => {
+test('a shot pump burns, the pumps blow up one after the other and then the whole station goes up', async ({ page }) => {
   const initial = await open(page, 'public-fuel-station');
   const station = initial.sites.find((site) => site.kind === 'fuel-station')!;
-  const pump = station.parts.find((part) => part.id === 'pump-left')!;
-  await shootFixture(page, station.id, pump.id, pump.at, 6);
-  const current = (await sites(page)).find((site) => site.id === station.id)!;
-  expect(current).toMatchObject({ shell: 'whole', entranceOpen: true });
-  expect(current.parts.filter(({ standing }) => !standing).map(({ id }) => id)).toEqual(['pump-left']);
-  expect(await obstaclesAt(page, [pump.at])).toEqual([false]);
+  const pump = station.parts.find((part) => part.id === 'pump-left-front')!;
+  expect(await page.evaluate(() => window.mc!.snapshot().fuel.map(({ phase }) => phase))).toEqual(['idle']);
+  await shootFixture(page, station.id, pump.id, pump.at, 1);
+  // One bullet is enough to set it alight; nothing has exploded yet.
+  let fuel = await page.evaluate(() => window.mc!.snapshot().fuel[0]);
+  expect(fuel.phase).toBe('burning');
+  expect(fuel.pumps.find(({ id }) => id === pump.id)).toMatchObject({ burning: true, gone: false });
+  expect((await sites(page)).find(({ id }) => id === station.id)!.parts.every(({ standing }) => standing)).toBe(true);
+  // The fire runs along the row, then the tanks go.
+  const phases = await page.evaluate(() => {
+    const mc = window.mc!;
+    const seen: string[] = [];
+    for (let i = 0; i < 200 && seen[seen.length - 1] !== 'detonating'; i++) {
+      mc.wait(0.1);
+      const phase = mc.snapshot().fuel[0].phase;
+      if (seen[seen.length - 1] !== phase) seen.push(phase);
+    }
+    return seen;
+  });
+  expect(phases).toEqual(['burning', 'waiting', 'detonating']);
+  fuel = await page.evaluate(() => { window.mc!.wait(12); return window.mc!.snapshot().fuel[0]; });
+  expect(fuel.pumps.every(({ gone }) => gone)).toBe(true);
+  const burnt = (await sites(page)).find(({ id }) => id === station.id)!;
+  expect(burnt.parts.every(({ standing }) => !standing)).toBe(true);
+  expect(burnt.shell).not.toBe('whole');
+  expect(await obstaclesAt(page, burnt.parts.map(({ at }) => at))).toEqual(burnt.parts.map(() => false));
 });
 
 test('windmill sails only turn on simulation steps and fall when the axle breaks', async ({ page }) => {
   const initial = await open(page, 'public-windmill');
   const mill = initial.sites.find((site) => site.kind === 'windmill')!;
   const axle = mill.parts.find((part) => part.id === 'axle')!;
-  expect(mill).toMatchObject({ shell: 'whole', entranceOpen: true, rotor: { spinning: true } });
+  // The mill is made of fixtures only: it has no shell.
+  expect(mill).toMatchObject({ shell: null, entranceOpen: null, door: null, rotor: { spinning: true } });
   expect((await sites(page)).find(({ id }) => id === mill.id)).toEqual(mill);
   await page.evaluate(() => window.mc!.step(30));
   expect((await sites(page)).find(({ id }) => id === mill.id)?.rotor?.angle).not.toBe(mill.rotor?.angle);
 
   await shootFixture(page, mill.id, axle.id, axle.at, 6);
   const damaged = (await sites(page)).find(({ id }) => id === mill.id)!;
-  expect(damaged).toMatchObject({ shell: 'whole', entranceOpen: true, rotor: { spinning: false } });
-  expect(damaged.parts.every(({ standing }) => !standing)).toBe(true);
+  expect(damaged).toMatchObject({ rotor: { spinning: false } });
+  // The gallery is fixed to the tower, not to the axle.
+  expect(damaged.parts.filter(({ id }) => id === 'axle' || id.startsWith('sail-')).every(({ standing }) => !standing)).toBe(true);
   await page.evaluate(() => window.mc!.step(30));
   expect((await sites(page)).find(({ id }) => id === mill.id)?.rotor).toEqual(damaged.rotor);
   expect(await open(page, 'public-windmill', 'high')).toEqual(initial);

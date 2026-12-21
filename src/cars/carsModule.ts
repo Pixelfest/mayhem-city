@@ -21,6 +21,7 @@ import type { DetailSettings } from '../core/detail';
 import type { BlastForce } from '../people/casualties';
 import { canBeWounded, type Gun } from '../people/damage';
 import type { Impact } from '../weapon/gun';
+import { crackGeometry, paneShape, teethGeometry, type PaneShape } from './glass';
 import { buildCar, carGeometries, partAt, type CarModel, type LightBox, type PartRange } from './model';
 import { CAR_SETTINGS, type CarSettings } from './settings';
 import { Traffic, type Driver, type TrafficObstacle } from './traffic';
@@ -54,6 +55,8 @@ export interface CarDamage {
   hits: number;
   /** Its broken glass panes (model.ts `PartRange.pane`). */
   broken: Set<number>;
+  /** Cracks webs on its windscreen, while that is splintered but still in. */
+  webs: number;
   /** Whether the car is producing fire. */
   burning: boolean;
   /** Seconds to explosion in timed profiles. */
@@ -71,12 +74,15 @@ export interface CarDamage {
 
 /**
  * A damaged car leaves the batch for meshes of its own: a copy of its body (paint in the vertex
- * colours) whose broken windows turn black, four wheels, and its bullet holes, which then move with it.
+ * colours) whose broken windows turn black, four wheels, its bullet holes and what is left of its
+ * glass (glass.ts), which then move with it.
  */
 interface Own {
   group: THREE.Group;
   body: THREE.Mesh;
   wheels: THREE.Mesh[];
+  /** Jagged glass and cracks, by pane. */
+  glass: { pane: number; mesh: THREE.Mesh }[];
 }
 
 /** What each style's body is made of: its geometry (for the batch and for copies), its parts, and a picker for bullets. */
@@ -191,6 +197,11 @@ export class CarsModule implements GameModule {
   private readonly ownMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.6, metalness: 0.1 });
   private readonly pickMaterial = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
   private damageRng!: Rng;
+  private glassRng!: Rng;
+  private shardMaterial!: THREE.MeshStandardMaterial;
+  private crackMaterial!: THREE.MeshBasicMaterial;
+  /** Panes that may still throw shards this step (a blast breaks many at once). */
+  private shardPanes = 0;
   private buildings: BuildingsModule | null = null;
   /** Smoke, flames and explosions: set by the game (the blast module comes after the cars). */
   effects: CarEffects | null = null;
@@ -214,6 +225,10 @@ export class CarsModule implements GameModule {
     const dmg = this.settings.damage;
     this.markGeometry = new THREE.CircleGeometry(dmg.holeSize, 7).rotateX(-Math.PI / 2);
     this.markMaterial = new THREE.MeshBasicMaterial({ color: dmg.colours.hole });
+    this.glassRng = world.rng.fork('car-glass');
+    this.shardMaterial = new THREE.MeshStandardMaterial({ color: dmg.colours.shard, roughness: 0.15, metalness: 0, emissive: 0x2a3a3e, side: THREE.DoubleSide, flatShading: true });
+    this.crackMaterial = new THREE.MeshBasicMaterial({ color: dmg.colours.crack, side: THREE.DoubleSide });
+    this.shardPanes = dmg.glass.panesPerStep;
     this.group.name = 'cars';
     world.scene.add(this.group);
     const town = world.modules.find((m): m is RoadsModule => m.id === 'roads')?.town ?? null;
@@ -422,7 +437,7 @@ export class CarsModule implements GameModule {
   }
 
   private freshDamage(): CarDamage {
-    return { health: this.settings.damage.health, hits: 0, broken: new Set(), burning: false, explosionFuse: null, wrecked: false, own: null, owed: { smoke: 0, flames: 0, soot: 0 }, alarm: false };
+    return { health: this.settings.damage.health, hits: 0, broken: new Set(), webs: 0, burning: false, explosionFuse: null, wrecked: false, own: null, owed: { smoke: 0, flames: 0, soot: 0 }, alarm: false };
   }
 
   private fixedBodyRef: RAPIER.RigidBody | null = null;
@@ -603,6 +618,7 @@ export class CarsModule implements GameModule {
         this.parkedDrivers.get(car));
       this.parkedDrivers.delete(car);
       driver.rolled = trip.travelled;
+      driver.rush = true;
       car.driver = driver;
       this.departures.delete(car);
     }
@@ -638,15 +654,16 @@ export class CarsModule implements GameModule {
    * A blast: cars close by stop and stand still for a while. Those it reaches are hurt (the closer,
    * the harder), lose their windows, and their drivers flee after a moment. The closest catch fire.
    */
-  blast(at: THREE.Vector3): void {
+  blast(at: THREE.Vector3, scale = 1): void {
     this.traffic?.blast(at.x, at.z);
-    const b = this.settings.damage.blast;
+    const base = this.settings.damage.blast;
+    const b = { ...base, reach: base.reach * scale, glass: base.glass * scale, wreck: base.wreck * scale };
     for (const car of this.cars) {
       const dm = car.damage;
       if (dm.wrecked || car.nuked) continue;
       const d = this.distanceToCar(car, at);
       if (d > b.reach) continue;
-      if (d < b.glass) for (const r of this.shape(car.style).ranges) if (r.pane >= 0) this.breakPane(car, r.pane);
+      if (d < b.glass) for (const r of this.shape(car.style).ranges) if (r.pane >= 0) this.breakPane(car, r.pane, { from: at });
       if (d < b.wreck) {
         dm.health = 0;
         this.ignite(car, b.fuse);
@@ -713,6 +730,7 @@ export class CarsModule implements GameModule {
 
   /** A damaged car's own meshes, burnt out: the body all one colour, the wheels another. */
   private burnOut(own: Own, body: THREE.Color, wheels: THREE.Color): void {
+    this.clearGlass(own);
     const colour = own.body.geometry.attributes.color as THREE.BufferAttribute;
     for (let i = 0; i < colour.count; i++) colour.setXYZ(i, body.r, body.g, body.b);
     colour.needsUpdate = true;
@@ -741,7 +759,7 @@ export class CarsModule implements GameModule {
     this.soundAlarm(car);
     if (!range) return { target: car.id, part: 'wheel', point: at, normal, ownMark: true, sound: 'hitWood' };
     if (range.pane >= 0) {
-      this.breakPane(car, range.pane);
+      this.breakPane(car, range.pane, { at, direction });
       return { target: car.id, part: 'glass', pane: range.pane, point: at, normal };
     }
     car.damage.hits++;
@@ -846,6 +864,7 @@ export class CarsModule implements GameModule {
   }
 
   update(dt: number): void {
+    this.shardPanes = this.settings.damage.glass.panesPerStep;
     this.previousPlayerTraffic.clear();
     const player = this.player;
     if (player?.health.enabled && player.health.alive) {
@@ -978,7 +997,7 @@ export class CarsModule implements GameModule {
     }
     group.add(body, ...wheels);
     this.group.add(group);
-    dm.own = { group, body, wheels };
+    dm.own = { group, body, wheels, glass: [] };
     const drawn = this.drawnOf.get(car);
     if (drawn && this.batch) for (const id of [drawn.body, ...drawn.wheels]) this.batch.setVisibleAt(id, false);
     this.place(car);
@@ -991,18 +1010,105 @@ export class CarsModule implements GameModule {
     if (drawn) this.syncOne(drawn, false, null);
   }
 
-  /** A pane breaks: black for now. */
-  private breakPane(car: Car, pane: number): void {
+  /** A car's pane as it stands now, in the world. */
+  paneOf(id: string, pane: number): PaneShape {
+    const car = this.cars.find((c) => c.id === id);
+    const shape = car && this.shape(car.style);
+    const range = shape?.ranges.find((r) => r.pane === pane);
+    if (!car || !shape || !range) throw new Error(`no pane ${pane} of car "${id}"`);
+    return this.toWorld(car, paneShape(shape.body.attributes.position, range.start, range.count));
+  }
+
+  private toWorld(car: Car, p: PaneShape): PaneShape {
+    const m = this.matrixOf(car, new THREE.Matrix4());
+    const turn = (v: THREE.Vector3) => v.clone().transformDirection(m);
+    return { ...p, centre: p.centre.clone().applyMatrix4(m), normal: turn(p.normal), side: turn(p.side), up: turn(p.up) };
+  }
+
+  /**
+   * A pane breaks, by a bullet (`at`, `direction`) or a blast (`from`). A bullet splinters the
+   * windscreen (pane 0), which stays in; anything else, and a blast, takes the pane out: shards,
+   * a dark opening and jagged glass left in the frame.
+   */
+  private breakPane(car: Car, pane: number, cause: { at?: THREE.Vector3; direction?: THREE.Vector3; from?: THREE.Vector3 }): void {
     const dm = car.damage;
-    if (dm.broken.has(pane) || dm.wrecked) return;
-    dm.broken.add(pane);
+    const s = this.settings.damage.glass;
+    const splintered = pane === 0 && dm.webs > 0;
+    const bullet = !!cause.at;
+    if (dm.wrecked || (dm.broken.has(pane) && !(splintered && !bullet))) {
+      // Another bullet in a splintered windscreen: another web.
+      if (!dm.wrecked && splintered && bullet && dm.webs < s.webs) this.crack(car, cause.at!, cause.direction!);
+      return;
+    }
     const range = this.shape(car.style).ranges.find((r) => r.pane === pane);
     if (!range) return;
+    dm.broken.add(pane);
     this.world.sound.emit('glass', car.x, car.y + 1.1, car.z, 0.4);
-    const colour = this.own(car).body.geometry.attributes.color as THREE.BufferAttribute;
-    const black = new THREE.Color(this.settings.damage.colours.brokenGlass);
-    for (let i = range.start; i < range.start + range.count; i++) colour.setXYZ(i, black.r, black.g, black.b);
-    colour.needsUpdate = true;
+    const own = this.own(car);
+    const colour = own.body.geometry.attributes.color as THREE.BufferAttribute;
+    const paint = (c: THREE.Color) => {
+      for (let i = range.start; i < range.start + range.count; i++) colour.setXYZ(i, c.r, c.g, c.b);
+      colour.needsUpdate = true;
+    };
+    if (pane === 0 && bullet) {
+      const frosted = new THREE.Color().fromBufferAttribute(colour, range.start);
+      paint(frosted.lerp(new THREE.Color(this.settings.damage.colours.crack), s.frost));
+      this.crack(car, cause.at!, cause.direction!);
+      return;
+    }
+    dm.webs = 0;
+    this.clearGlass(own, pane);
+    paint(new THREE.Color(this.settings.damage.colours.brokenGlass));
+    const local = paneShape(own.body.geometry.attributes.position, range.start, range.count);
+    this.addGlass(own, pane, new THREE.Mesh(teethGeometry(local, s, this.glassRng), this.shardMaterial));
+    if (this.shardPanes <= 0) return;
+    this.shardPanes--;
+    const world = this.toWorld(car, local);
+    const d = car.driver;
+    this.buildings?.shatterGlass(world, cause.at, cause.direction ?? world.centre.clone().sub(cause.from!).normalize(), {
+      density: bullet ? s.shards : s.blastShards,
+      remnants: false,
+      scale: s.shardSize,
+      // On the street, not on the car's own box collider.
+      floor: d ? ROAD_SETTINGS.asphaltY : car.y,
+      drift: d && !d.gone ? new THREE.Vector3(d.heading[0] * d.v, 0, d.heading[1] * d.v) : undefined,
+    });
+  }
+
+  /** A web of cracks and a hole where a bullet meets the windscreen. */
+  private crack(car: Car, at: THREE.Vector3, direction: THREE.Vector3): void {
+    const own = this.own(car);
+    const range = this.shape(car.style).ranges.find((r) => r.pane === 0)!;
+    const local = paneShape(own.body.geometry.attributes.position, range.start, range.count);
+    const inverse = this.matrixOf(car, new THREE.Matrix4()).invert();
+    // Where the shot's line meets the glass.
+    const origin = at.clone().applyMatrix4(inverse);
+    const along = direction.clone().transformDirection(inverse);
+    const slope = along.dot(local.normal);
+    const hit = Math.abs(slope) < 1e-6 ? origin : origin.addScaledVector(along, local.centre.clone().sub(origin).dot(local.normal) / slope);
+    car.damage.webs++;
+    this.addGlass(own, 0, new THREE.Mesh(crackGeometry(local, hit, this.settings.damage.glass, this.glassRng), this.crackMaterial));
+    const hole = new THREE.Mesh(this.markGeometry, this.markMaterial);
+    hole.quaternion.setFromUnitVectors(UP, local.normal);
+    hole.position.copy(hit).addScaledVector(local.normal, this.settings.damage.glass.lift * 2);
+    this.addGlass(own, 0, hole);
+    this.world.sound.emit('glass', at.x, at.y, at.z, 0.2);
+  }
+
+  private addGlass(own: Own, pane: number, mesh: THREE.Mesh): void {
+    mesh.name = 'glass-bits';
+    own.group.add(mesh);
+    own.glass.push({ pane, mesh });
+  }
+
+  /** Takes away a pane's jagged glass and cracks (all panes' without one). */
+  private clearGlass(own: Own, pane?: number): void {
+    own.glass = own.glass.filter((x) => {
+      if (pane !== undefined && x.pane !== pane) return true;
+      x.mesh.removeFromParent();
+      if (x.mesh.geometry !== this.markGeometry) x.mesh.geometry.dispose();
+      return false;
+    });
   }
 
   /** A bullet hole where it struck, on the car's own meshes, so it goes where the car goes. */
@@ -1139,6 +1245,7 @@ export class CarsModule implements GameModule {
     if (car.body) this.world.physics.removeRigidBody(car.body);
     car.body = null;
     if (car.driver) this.traffic?.remove(car.driver);
+    this.clearGlass(own);
     own.group.removeFromParent();
     for (let i = this.marks.length - 1; i >= 0; i--) if (this.marks[i].car === car) this.marks.splice(i, 1);
 
@@ -1349,7 +1456,7 @@ export class CarsModule implements GameModule {
       const side = Math.floor(this.emergencyTime * p.flashRate) % 2 ? -1 : 1;
       write({
         centre: new THREE.Vector3(side * p.barWidth / 3, design.height + p.barHeight / 2,
-          (design.roofFront + design.roofRear - model.length) / 2),
+          ((design.barAt ?? (design.roofFront + design.roofRear) / 2) * 2 - model.length) / 2),
         size: new THREE.Vector3(p.barWidth / 3 + 0.02, p.barHeight + 0.02, p.barDepth + 0.02),
       }, c.monitor ? this.settings.fireEngine.flash : p.flashColor);
     }
@@ -1374,6 +1481,8 @@ export class CarsModule implements GameModule {
         health: round(c.damage.health, 1),
         hits: c.damage.hits,
         broken: c.damage.broken.size,
+        /** Webs of cracks on a windscreen that is splintered but still in. */
+        webs: c.damage.webs,
         panes: this.shape(c.style).ranges.filter((r) => r.pane >= 0).length,
         /** Its bullet holes where they are now, in the world. */
         holes: this.marks.filter((x) => x.car === c).map(({ mesh }) => {

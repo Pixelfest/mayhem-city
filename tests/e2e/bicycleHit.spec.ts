@@ -133,7 +133,7 @@ test('bicycle hit: a lethal hit forces separation and the nuke removes the frame
 });
 
 test('bicycle hit: the ambulance collects the original injured rider and leaves the bicycle', async ({ page }) => {
-  test.setTimeout(120_000);
+  test.setTimeout(300_000);
   await open(page, 1);
   const result = await page.evaluate(() => {
     const mc = window.mc!;
@@ -144,7 +144,8 @@ test('bicycle hit: the ambulance collects the original injured rider and leaves 
     mc.wait(0.25);
     const start = mc.snapshot();
     let aboard = false;
-    for (let i = 0; i < 160; i++) {
+    // The ambulance drives at 80 km/h and can reach the first stop before the rider has settled; then it regroups and tries again.
+    for (let i = 0; i < 400; i++) {
       mc.wait(0.75);
       const service = mc.snapshot().ambulance!;
       aboard = service.phase === 'aboard' && service.patientId === rider.id && rider.away && !rider.body.isEnabled();

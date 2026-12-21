@@ -20,6 +20,8 @@ export const PALETTE = {
   roof: { tiles: 0x8a3e2e, slate: 0x5a4a42, flat: 0x6e6e6a, black: 0x37393c, thatch: 0x7a6a50, orange: 0xa3573a },
   foliage: { dark: 0x3e5f34, mid: 0x4f7a3a, light: 0x6b8f3e, trunk: 0x5b4636 },
   ground: { grass: 0x5f8a45, paving: 0x9a968c, asphalt: 0x4b4f55, mark: 0xeeeade, soil: 0x4a3b2c },
+  /** Shop and civic branding: the blue and yellow of a furniture warehouse, a mosque's gold finial, a hospital's red cross, a station's blue lamp. */
+  civic: { storeBlue: 0x0a4f9e, storeYellow: 0xf4c317, gold: 0xd8b24a, crossRed: 0xc5262d, lampBlue: 0x2f7be0, signWhite: 0xf3f1ea, fuelRed: 0xd1262e, pad: 0x6b7076, padMark: 0xe6e2d4, sail: 0xe3dfd0, sailSpar: 0x4a3a2e },
   accent: { red: 0x8a3e2e, teal: 0x3f6e6a, ochre: 0xc9a43e, green: 0x2f5a3c, blue: 0x2e4a66 },
   /**
    * Cars: paints as seen on European streets (greys, white, black and silver most, then dark blue
@@ -54,9 +56,11 @@ export const PALETTE = {
     /** Lights when they are on: brake lights and blinking indicators. */
     brakeOn: 0xff3b2a,
     indicatorOn: 0xffa21c,
-    /** Damage: a bullet hole, a broken window (black for now), the smoke of a hurt engine and of a fire. */
+    /** Damage: a bullet hole, the opening of a broken window, the glass left in it, a windscreen's cracks, the smoke of a hurt engine and of a fire. */
     hole: 0x0e0e0f,
     brokenGlass: 0x0a0b0c,
+    shard: 0x8fb4bd,
+    crack: 0xdcebee,
     smoke: 0x5a5856,
     soot: 0x262422,
   },
@@ -77,6 +81,8 @@ export const PALETTE = {
   fire: { white: 0xfff2b0, yellow: 0xffc23a, orange: 0xf2711c, red: 0xc2340f },
   /** A ball of fire cooling down, white-hot first, then soot (blast/fireball.ts). */
   heat: [0xfffbe6, 0xffe27a, 0xffad33, 0xff6a14, 0xd83a10, 0x7a2210, 0x2e1c16, 0x1c1a19],
+  /** A burning fuel station: the flames, hot and cool (the smoke is `smoke.black`). */
+  fuelFire: { flame: 0xff8a1c, hot: 0xffd04a },
   smoke: { black: 0x1f1d1c, dark: 0x2e2c2a, mid: 0x55514c, trail: 0xd8d5cd, dust: 0xa8977c },
   /** The inside of a blown-up body, and a burnt surface. */
   flesh: { red: 0x9c1010, dark: 0x5e0606 },

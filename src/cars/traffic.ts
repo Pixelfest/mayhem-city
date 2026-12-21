@@ -58,6 +58,8 @@ export interface Driver {
    * without stopping, and through people.
    */
   flee: number;
+  /** A service vehicle on its way: drives `service.speed` where others drive the limit, and keeps the traffic rules. */
+  rush?: boolean;
   /** Off the road for good (blown up): no longer drives, and nobody waits for it. */
   gone: boolean;
   state: DriverState;
@@ -304,8 +306,13 @@ export class Traffic {
       if (escape.remaining <= 0) d.bicycleEscape = undefined;
     }
     // Fleeing: flat out on a lane and straight over a junction (no caution), a bend taken `flee.turn` times as fast as usual.
-    const limit = (seg: Segment) =>
-      !fleeing ? Math.min(seg.limit, bicycleLimit ?? Infinity) : seg.limit >= t.maxSpeed - 0.01 || (seg.kind === 'link' && seg.turn === 'straight') ? t.flee.speed : seg.limit * t.flee.turn;
+    // A service vehicle on a call: the same, up to `service.speed`, but it stops for junctions and crossings like anyone.
+    const limit = (seg: Segment) => {
+      if (fleeing) return seg.limit >= t.maxSpeed - 0.01 || (seg.kind === 'link' && seg.turn === 'straight') ? t.flee.speed : seg.limit * t.flee.turn;
+      if (d.rush && seg.kind !== 'link' && seg.limit >= t.maxSpeed - 0.01) return t.service.speed;
+      if (d.rush && seg.kind === 'link') return seg.limit * t.service.turn;
+      return Math.min(seg.limit, bicycleLimit ?? Infinity);
+    };
     const look = t.lookAhead + (v * v) / (2 * t.brake) + d.halfLength;
     if (!d.destination) this.extend(d, look + 20);
     const path = [d.seg, ...d.route];
@@ -390,7 +397,7 @@ export class Traffic {
       reach = off;
       if (off > look) break;
     }
-    const free = (fleeing ? t.flee.accel : t.accel) * (1 - (v / Math.max(v0, 0.1)) ** 4);
+    const free = (fleeing ? t.flee.accel : d.rush ? t.service.accel : t.accel) * (1 - (v / Math.max(v0, 0.1)) ** 4);
 
     // Cars and people in the lane ahead.
     const end = Math.min(look, reach);
@@ -438,7 +445,7 @@ export class Traffic {
     if (stunned) d.stun -= dt;
     if (d.overtake?.phase === 'abort') d.cause = 'abort-pass';
     if (stunned || d.overtake?.phase === 'abort') return -t.emergency;
-    return Math.max(-t.emergency, Math.min(fleeing ? t.flee.accel : t.accel, free + best));
+    return Math.max(-t.emergency, Math.min(fleeing ? t.flee.accel : d.rush ? t.service.accel : t.accel, free + best));
   }
 
   private hold(node: string): Set<Driver> {

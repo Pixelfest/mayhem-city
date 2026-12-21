@@ -1,3 +1,4 @@
+import { breakSolid, type Solid } from './shatter';
 import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import { dist } from '../core/geometry2d';
@@ -15,6 +16,8 @@ interface Fixture {
   centre: THREE.Vector3;
   handles: number[];
   shots: number;
+  /** Each volume as a closed convex solid, to break into chunks when it comes off. */
+  solids: Solid[];
 }
 
 interface Rotor {
@@ -40,6 +43,8 @@ export class PublicSites {
   private readonly sites: Site[] = [];
   private readonly rotatingSites: Site[] = [];
   private readonly byCollider = new Map<number, { site: Site; part: Fixture }>();
+  /** Told when a fixture is shot or blown off: the site, the part and how. The fuel station catches fire from this. */
+  readonly onHit: ((site: string, part: string, how: 'shot' | 'blast') => void)[] = [];
 
   constructor(
     private readonly world: World,
@@ -87,7 +92,7 @@ export class PublicSites {
   private build(plan: PublicPartPlan): Fixture {
     const mesh = new Mesher();
     const volumes = (plan.volumes ?? [plan]).map((volume) => this.buildVolume(plan.id, volume, mesh));
-    return { plan, mesh, centre: volumes[0].centre, handles: volumes.map(({ handle }) => handle), shots: 0 };
+    return { plan, mesh, centre: volumes[0].centre, handles: volumes.map(({ handle }) => handle), shots: 0, solids: volumes.map(({ solid }) => solid) };
   }
 
   private buildVolume(id: string, plan: PublicVolumePlan, mesh: Mesher) {
@@ -99,9 +104,12 @@ export class PublicSites {
       return radius === 0 ? [centre.clone().setY(y)] : bottom.map((p) => p.clone().lerp(centre, 1 - radius).setY(y));
     })];
     centre.y = this.ground + (plan.bottom + plan.top) / 2;
+    const solid: Solid = [];
+    const rgb = new THREE.Color(plan.color);
     const face = (points: THREE.Vector3[]) => {
       const out = points.reduce((sum, p) => sum.add(p), new THREE.Vector3()).divideScalar(points.length).sub(centre);
       mesh.face(points, plan.color, out);
+      solid.push({ points: points.map((p) => p.toArray() as [number, number, number]), color: [rgb.r, rgb.g, rgb.b] });
     };
     face(bottom);
     for (let layer = 1; layer < rings.length; layer++) {
@@ -115,13 +123,13 @@ export class PublicSites {
     const top = rings[rings.length - 1];
     if (top.length > 1) face(top);
     if (id === 'clock') this.clock(mesh, bottom[0], bottom[1], centre.y);
-    if (id === 'station-sign' || id === 'hospital-sign')
-      this.stationSign(mesh, bottom[0], bottom[1], centre.y, plan.top - plan.bottom, id === 'hospital-sign');
+    if (id === 'station-sign' || id === 'fire-sign' || id === 'hospital-sign')
+      this.stationSign(mesh, bottom[0], bottom[1], centre.y, plan.top - plan.bottom, id);
     const hull = new Float32Array(rings.flat(1).flatMap((p) => p.toArray()));
     const desc = RAPIER.ColliderDesc.convexHull(hull);
     if (!desc) throw new Error(`Invalid convex fixture "${id}"`);
     const handle = this.world.physics.createCollider(desc).handle;
-    return { centre, handle };
+    return { centre, handle, solid };
   }
 
   private clock(mesh: Mesher, left: THREE.Vector3, right: THREE.Vector3, y: number): void {
@@ -140,22 +148,22 @@ export class PublicSites {
     hand(0.55, -0.3);
   }
 
-  private stationSign(mesh: Mesher, left: THREE.Vector3, right: THREE.Vector3, y: number, height: number, hospital: boolean): void {
-    const letters = hospital ? [['101', '101', '111', '101', '101']] : [
-      ['110', '101', '110', '100', '100'],
-      ['111', '101', '101', '101', '111'],
-      ['100', '100', '100', '100', '111'],
-      ['111', '010', '010', '010', '111'],
-      ['111', '100', '100', '100', '111'],
-      ['111', '100', '110', '100', '111'],
-    ];
+  private stationSign(mesh: Mesher, left: THREE.Vector3, right: THREE.Vector3, y: number, height: number, id: string): void {
+    // Letters as 3 × 5 pixels: P O L I C E, F I R E, or the H of a hospital.
+    const glyphs: Record<string, string[]> = {
+      P: ['110', '101', '110', '100', '100'], O: ['111', '101', '101', '101', '111'], L: ['100', '100', '100', '100', '111'],
+      I: ['111', '010', '010', '010', '111'], C: ['111', '100', '100', '100', '111'], E: ['111', '100', '110', '100', '111'],
+      F: ['111', '100', '110', '100', '100'], R: ['110', '101', '110', '101', '101'], H: ['101', '101', '111', '101', '101'],
+    };
+    const word = id === 'hospital-sign' ? 'H' : id === 'fire-sign' ? 'FIRE' : 'POLICE';
+    const letters = [...word].map((letter) => glyphs[letter]);
     const along = right.clone().sub(left).normalize();
     const out = new THREE.Vector3(along.z, 0, -along.x);
     const origin = left.clone().lerp(right, 0.5).setY(y).addScaledVector(out, 0.01);
     const columns = letters.length * 4 - 1;
     const pixel = Math.min(left.distanceTo(right) / (columns + 2), height / 7);
     const at = (col: number, row: number) => origin.clone()
-      .addScaledVector(along, (col - columns / 2) * pixel).add(new THREE.Vector3(0, (2.5 - row) * pixel, 0));
+      .addScaledVector(along, (columns / 2 - col) * pixel).add(new THREE.Vector3(0, (2.5 - row) * pixel, 0));
     for (const [letter, rows] of letters.entries()) {
       for (const [row, cells] of rows.entries()) {
         for (const [column, cell] of [...cells].entries()) {
@@ -235,8 +243,35 @@ export class PublicSites {
         const radius = part.centre.clone().sub(rotor.pivot);
         velocity.add(radius.crossVectors(rotor.axis, radius).multiplyScalar(rotor.speed));
       }
-      this.throwPiece(positions, new Float32Array(part.mesh.color), false, velocity,
-        new THREE.Vector3(rng.range(-spin, spin), rng.range(-spin, spin), rng.range(-spin, spin)));
+      // Not one block: every volume is cut into closed convex chunks (shatter.ts), each with its own
+      // push away from the middle of the fixture and its own spin.
+      const d = this.settings.damage;
+      const inside = new THREE.Color(PALETTE.interior.concrete);
+      const middle = part.centre;
+      const turn = (p: [number, number, number]): [number, number, number] => {
+        if (!rotor) return p;
+        const v = new THREE.Vector3(...p).applyQuaternion(rotor.mesh.quaternion).add(rotor.mesh.position);
+        return [v.x, v.y, v.z];
+      };
+      for (const solid of part.solids) {
+        const moved = rotor ? solid.map((f) => ({ ...f, points: f.points.map(turn) })) : solid;
+        for (const chunk of breakSolid(moved, d.pieceSize, d.maxPieces, [inside.r, inside.g, inside.b], rng)) {
+          const mesher = new Mesher();
+          const here = new THREE.Vector3(...chunk.centre);
+          for (const f of chunk.faces) {
+            const out = f.points.reduce((sum, p) => sum.add(new THREE.Vector3(...p)), new THREE.Vector3()).divideScalar(f.points.length).sub(here);
+            const start = mesher.position.length;
+            mesher.face(f.points.map((p) => new THREE.Vector3(...p)), 0, out);
+            for (let c = start / 3; c < mesher.position.length / 3; c++) mesher.color.splice(c * 3, 3, ...f.color);
+          }
+          const own = velocity.clone();
+          const away = here.clone().sub(middle);
+          if (away.lengthSq() > 1e-6) own.addScaledVector(away.normalize(), rng.range(0, d.scatter));
+          own.y += rng.range(0, d.scatter * 0.5);
+          this.throwPiece(new Float32Array(mesher.position), new Float32Array(mesher.color), false, own,
+            new THREE.Vector3(rng.range(-spin, spin), rng.range(-spin, spin), rng.range(-spin, spin)));
+        }
+      }
     }
   }
 
@@ -263,7 +298,8 @@ export class PublicSites {
     const hit = this.byCollider.get(collider);
     if (!hit) return null;
     const { site, part } = hit;
-    const shots = site.building ? this.settings.damage.masonryShots : this.settings.damage.sculptureShots;
+    const shots = part.plan.shots ?? (site.building ? this.settings.damage.masonryShots : this.settings.damage.sculptureShots);
+    for (const listen of this.onHit) listen(site.plan.id, part.plan.id, 'shot');
     if (++part.shots >= shots) {
       this.remove(site, part, direction.clone().multiplyScalar(this.settings.damage.bulletSpeed));
       this.settle(site);
@@ -282,6 +318,7 @@ export class PublicSites {
         });
         if (!hit) continue;
         const centre = this.partCentre(site, part);
+        for (const listen of this.onHit) listen(site.plan.id, part.plan.id, 'blast');
         const away = centre.clone().sub(damage.point).normalize().add(damage.normal).normalize();
         this.remove(site, part, away.multiplyScalar(damage.power));
         const [left, right] = part.plan.footprint;
@@ -302,6 +339,33 @@ export class PublicSites {
       }
       if (changed) this.settle(site);
     }
+  }
+
+  /** A whole site blown apart from `origin`: every part standing flies away at about `speed` m/s (and up). */
+  explodeSite(id: string, origin: THREE.Vector3, speed: number, lift: number): void {
+    const site = this.sites.find((s) => s.plan.id === id);
+    if (!site) return;
+    const rng = this.world.rng.fork(id).fork('explode');
+    for (const part of site.parts) {
+      if (!part.handles.length) continue;
+      const centre = this.partCentre(site, part);
+      const away = centre.clone().sub(origin).setY(0);
+      if (away.lengthSq() < 1e-4) away.set(rng.range(-1, 1), 0, rng.range(-1, 1));
+      const velocity = away.normalize().multiplyScalar(speed * rng.range(0.5, 1.2));
+      velocity.y = lift * rng.range(0.6, 1.4);
+      this.remove(site, part, velocity);
+    }
+    this.settle(site);
+  }
+
+  /** One part removed and thrown (a pump that blows up). */
+  breakPart(id: string, partId: string, velocity: THREE.Vector3): boolean {
+    const site = this.sites.find((s) => s.plan.id === id);
+    const part = site?.parts.find((p) => p.plan.id === partId);
+    if (!site || !part || !part.handles.length) return false;
+    this.remove(site, part, velocity);
+    this.settle(site);
+    return true;
   }
 
   strip(building: string, fall = false): void {
@@ -328,7 +392,7 @@ export class PublicSites {
     return this.sites.map((site) => {
       const { plan, building, parts, rotor } = site;
       return {
-        id: plan.id, kind: plan.kind, lots: plan.lots, at: plan.at, approach: plan.approach, building,
+        id: plan.id, kind: plan.kind, lots: plan.lots, at: plan.at, approach: plan.approach, entry: plan.entry ?? null, building,
         ...(plan.serviceStalls ? { serviceStalls: plan.serviceStalls } : {}),
         ...(rotor ? { rotor: { angle: rotor.angle, spinning: rotor.mesh.visible } } : {}),
         parts: parts.map((part) => ({

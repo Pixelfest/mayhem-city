@@ -265,8 +265,13 @@ updates the same person's condition. A scare alone produces no call. Death cance
 The vehicles share the garage planner, lane traffic, emergency lights, siren and reverse
 parking with other services. Only one van leaves the forecourt at a time. Medics check
 clearance, use sidewalk routes for longer walks, wait for traffic at crossings and replan
-as the patient moves. Patients stop fleeing when help is nearby. A blocked approach can
-send the van to another stop. Distances and delays are in `settings.ambulance`.
+as the patient moves.
+
+A call waits `pickupDelay` (15 s) while the injured person flees or crawls away; no van leaves
+for them before that. Then the van and the person agree on a meeting point: the sidewalk beside
+a stop both can reach. The person runs or crawls there along the pedestrian network and waits
+(`Casualties.appoint`). If the van has to take another stop, they agree anew. A blocked
+approach can send the van to another stop. Distances and delays are in `settings.ambulance`.
 
 During carrying the original model leaves the batches and travels on the bed. The patient
 body is disabled. The bed has its own collider while deployed. A bullet or nearby explosion
@@ -277,7 +282,8 @@ free receiving bay, with retries on simulation time if there is none. Successful
 keeps the person indoors and counts the delivery once.
 
 Use `ambulance-pickup` for one stationary patient, `ambulance-traffic` for two casualties
-and a frightened bystander, and `ambulance-diversion` for an alternate destination.
+and a frightened bystander, `ambulance-meeting` for a patient who runs off before agreeing on a
+spot, and `ambulance-diversion` for an alternate destination.
 In `bicycle-hit`, the team waits for the wounded cyclist to dismount and checks the approach
 and return routes around the fallen bicycle. The original rider and their injuries go aboard.
 Inspect `mc.snapshot().ambulance` for queue order, assignments, per-unit phases, walking routes,

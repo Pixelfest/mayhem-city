@@ -1,3 +1,4 @@
+import { FuelModule } from '../fuel/fuelModule';
 import { AmbulanceService } from '../services/ambulance';
 import { FireRegistry } from '../fire/registry';
 import { FireService } from '../services/fire';
@@ -221,7 +222,7 @@ export class Game {
       );
     // After everything it blows up.
     const blast = await world.add(new BlastModule(people, player, buildings, foliage, gore, [pistol, rifle], fires, bicycles));
-    blast.onExplode.push((at) => cars.blast(at));
+    blast.onExplode.push((at, scale) => cars.blast(at, scale));
     const up = new THREE.Vector3(0, 1, 0);
     cars.effects = {
       smoke: (at, velocity, size, life, color) => blast.smoke(at, velocity, size, life, color),
@@ -230,6 +231,7 @@ export class Game {
     };
     cars.applyDetail(DETAIL[o.detail]);
     blast.applyDetail(DETAIL[o.detail]);
+    await world.add(new FuelModule(buildings, blast));
     const launcher = await world.add(new LauncherModule(player, people, blast, buildings));
     // After the blast module: it throws rubble and smoke with it.
     const nuke = await world.add(new NukeModule(people, buildings, foliage, cars, blast, fires, bicycles));

@@ -103,6 +103,13 @@ later. Damage: see [Damage](#damage) below.
   way and wait), and stops for no crossing and no person; only for the car ahead. No indicators.
   Afterwards it drives by the rules again. `Traffic.remove` takes a car off the road for good (it
   lets go of its junction; nobody waits for it).
+- **Service vehicles** (police, ambulances, fire engines) that have left their garage drive with
+  `Driver.rush`: up to `traffic.service.speed` (80 km/h) on a lane, bends `service.turn` times as
+  fast as the junction limit, speeding up at `service.accel`. Unlike a fleeing driver they keep the
+  junction and crossing rules and brake as usual.
+- The roof light bar sits at `CarDesign.barAt` (from the front bumper): over the cab on the
+  ambulance and the fire engine, in the middle of the roof otherwise. The flashing box uses the same
+  place. The ambulance has a cross on both sides of its load space.
 - Tests: `mc.cars()`, `snapshot().cars`; unit tests in `tests/unit/traffic.test.ts`.
 
 ## Damage
@@ -121,8 +128,13 @@ later. Damage: see [Damage](#damage) below.
 - **Bullet holes** are dark discs on the car's own group, in the car's frame (`Impact.ownMark`:
   the gun leaves none), so they move and turn with it. At most the detail level's `maxMarks`
   (`applyDetail`), oldest first. None on glass or wheels.
-- **Glass:** a pane that is hit breaks: its triangles in the car's copy turn black (`brokenGlass`;
-  shards and a hole come later). A blast within `blast.glass` m breaks all of them.
+- **Glass** (`damage.glass`, `glass.ts`): a side or rear window that is hit shatters: shards fly
+  (the buildings' glass debris, `BuildingsModule.shatterGlass`, same budget, without the standing
+  remnants; they lie at the car's ground height), the opening turns black (`brokenGlass`) and jagged
+  pieces stay in the frame. A bullet in the windscreen splinters it instead: it stays in, frosted,
+  with a web of cracks round each hole (`webs`). A blast within `blast.glass` m takes every pane out,
+  a splintered windscreen too. Jagged pieces and cracks sit on the car's own meshes and move with it.
+  Without a buildings module there are no flying shards.
 - **Health:** `health` (100); a bullet in the body takes `bullet.pistol` or `bullet.rifle`; a blast
   within `blast.reach` m of the car's box up to `blast.power`, less the farther. Below `smokeBelow`
   grey smoke comes from the bonnet, more as it gets worse. At 0 it catches fire (flames and black

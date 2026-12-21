@@ -36,47 +36,89 @@ export const BUILDING_SETTINGS = {
       bookWidth: 0.55, bookHeight: 0.7, bookDepth: 0.18, bookGap: 0.05, skylightWidth: 2.2,
       skylightDepth: 1.5, skylightHeight: 0.4, skylightSetback: 3, skylightSpacing: 3.2, skylightColor: P.glass.glass },
     /** Church setbacks and preferred nave width (m), with room alongside for buttresses. */
-    church: { centralShare: 1, frontage: 13, front: 5, edge: 1.5, width: [10, 13] as [number, number] },
-    /** Church tower, spire and buttress dimensions (m). */
-    churchFixtures: { towerWidth: 2.8, towerDepth: 3, towerOffset: 3.3, towerHeight: [7.6, 8.8] as [number, number],
-      spireHeight: [3.1, 4.4] as [number, number], buttressWidth: 0.8, buttressDepth: 1.15,
-      buttressHeight: 3.5, buttressTaper: 0.52, buttressPositions: [0.3, 0.72] },
+    church: { centralShare: 1, frontage: 14, front: 5, edge: 1.5, width: [10, 13] as [number, number] },
+    /**
+     * Church: a side tower (stone shaft, belfry with louvres, octagonal spire, gold cross, four
+     * corner pinnacles), a rose window and a cross on the front gable, a porch with a pyramid roof and
+     * an apse behind the nave when the lot has room (m).
+     */
+    churchFixtures: {
+      tower: { width: 3.7, out: 1.4, height: [11.5, 13.5] as [number, number], taper: 0.92,
+        belfry: 2.9, belfryShrink: 0.84, louvreWidth: 1, louvreHeight: 1.8, louvreDepth: 0.12,
+        spire: [8, 10] as [number, number], spireSides: 8, pinnacle: 0.55, pinnacleHeight: 1.5, pinnacleInset: 0.3,
+        cross: 1.9, crossArm: 1, crossThickness: 0.2, crossArmAt: 0.68 },
+      rose: { radius: 1.15, ring: 0.3, depth: 0.2, rise: 1.4, sides: 12 },
+      gableCross: { height: 1.9, arm: 1, thickness: 0.22, sink: 0.3 },
+      porch: { pier: 0.55, offset: 1.6, depth: 2, height: 3.1, roofRise: 1.6, overhang: 0.5, step: 0.3, stepDepth: 0.8, stepExtra: 0.8 },
+      apse: { depth: 3.4, shrink: 0.78, wallShare: 0.8, roofRise: 2.8, sides: 4 },
+      buttressWidth: 0.8, buttressDepth: 1.15, buttressHeight: 3.5, buttressTaper: 0.52, buttressPositions: [0.3, 0.72],
+      colors: { cross: P.civic.gold, rose: P.glass.glass, belfry: P.wood.dark, pinnacle: P.stone.marl },
+    },
     /** Prayer hall frontage, forecourt and side clearance (m). */
     mosque: { centralShare: 1, frontage: 15, front: 6, edge: 1.5, width: [13, 17] as [number, number] },
     /** Dome proportions, corbelled porch and optional freestanding tower dimensions (m). */
     mosqueFixtures: {
-      domeRadius: [2.4, 3.1] as [number, number], domeHeight: [2.2, 2.8] as [number, number],
+      domeRadius: [3.2, 4] as [number, number], domeHeight: [3, 3.7] as [number, number],
       domeSides: 12, domeProfile: [[0.38, 0.92], [0.72, 0.68], [0.93, 0.37], [1, 0.14]] as [number, number][],
+      /** Gold crescent on the dome: width, height above the dome (m). */
+      finialWidth: 0.2, finialHeight: 1, finialColor: P.civic.gold,
       porchDepth: 0.95, pierOffset: 1.65, pierWidth: 0.6, pierHeight: 2.55,
       corbelWidth: 0.88, corbelRise: 0.32, corbelInset: 0.35, lintelWidth: 1.75,
-      towerChance: 0.65, towerOffset: 5.2, towerSetback: 3.5, towerWidth: 1.4,
-      towerHeight: [6.8, 8.3] as [number, number], capHeight: 1.1,
+      /** Two minarets, one on each front corner: octagonal shaft, balcony, pointed cap and crescent (m). */
+      minaret: { width: 1.5, height: [10.5, 12] as [number, number], taper: 0.74, balconyAt: 0.8, balconyWidth: 2.1,
+        balconyThickness: 0.3, capHeight: 2.9, capWidth: 1.2, crescentWidth: 0.16, crescentHeight: 0.9, crescentColor: P.civic.gold, sides: 8 },
     },
     /** Fuel station frontage and setback, keeping space for the forecourt (m). */
-    fuelStation: { centralShare: 1, frontage: 18, front: 12, edge: 1.5, width: [13, 17] as [number, number] },
-    /** Forecourt access and fixture dimensions (m). */
+    fuelStation: { centralShare: 1, frontage: 20, front: 11, edge: 1.5, width: [14, 18] as [number, number] },
+    /**
+     * Fuel station: a four-post canopy with a red band over two pump islands of two pumps each, tank
+     * vents, a tall price pylon, and a shop with a red roof band and an awning (m).
+     */
     fuelFixtures: {
-      outerShare: 0.35, accessOffset: 6.5, accessWidth: 3.2, canopySetback: 5.2, canopyWidth: 8,
-      canopyDepth: 4.2, canopyHeight: [3.8, 4.25] as [number, number], canopyThickness: 0.35,
-      postWidth: 0.45, pumpOffset: 2, pumpWidth: 0.8, pumpDepth: 0.55, pumpHeight: 1.65,
-      signOffset: 4, signSetback: 1.3, signWidth: 0.85, signDepth: 0.3, signHeight: 3.6,
+      outerShare: 0.35, accessOffset: 7.4, accessWidth: 3.2,
+      canopySetback: 5.8, canopyWidth: 11, canopyDepth: 7, canopyHeight: [4.6, 5.1] as [number, number],
+      bandHeight: 0.7, roofThickness: 0.18, roofInset: 0.15, postWidth: 0.55, postInset: 0.7,
+      lights: { width: 0.9, depth: 0.5, height: 0.12 },
+      island: { offset: 2.4, width: 1.3, depth: 5.2, height: 0.18 },
+      pump: { width: 0.85, depth: 0.55, height: 1.55, head: 0.42, headExtra: 0.06, spacing: 1.7, holder: 0.14 },
+      vent: { offset: 5.6, behind: 1.4, width: 0.2, height: 4.6 },
+      pylon: { offset: 6.2, setback: 1.6, post: 0.5, height: 7.6, panelWidth: 2.4, panelHeight: 1.9, panelDepth: 0.35, board: 0.2, boardRows: 3 },
+      shop: { bandHeight: 0.8, bandDepth: 0.25, awningWidth: 4.2, awningDepth: 1.6, awningHeight: 2.9, awningThickness: 0.22 },
+      colors: { red: P.civic.fuelRed, white: P.plaster.white, body: P.concrete.light, island: P.concrete.mid, board: P.metal.dark, display: P.glass.glass, vent: P.metal.grey, light: P.civic.padMark },
     },
-    /** Windmill clearance and preferred width (m) on an open outer lot. */
-    windmill: { centralShare: 1, frontage: 12, front: 5, edge: 2, width: [7, 9] as [number, number] },
-    /** Windmill axle and sail dimensions (m), and rotation speed (radians per simulation second). */
+    /** Windmill: a free-standing island (width along the street, depth, setbacks) on an open outer lot (m). */
+    windmill: { centralShare: 1, frontage: 17, front: 4, edge: 1.5, width: 15.5, depth: 10.5 },
+    /**
+     * Windmill from the ground up: an octagonal brick base and a whitewashed body, both tapering,
+     * a gallery between them, a boat-shaped cap, a door and windows. Sails turn on an axle through
+     * the cap towards the street. Each sail is a blade with a spar and cross bars (m); speeds are
+     * radians per simulation second.
+     */
     millFixtures: {
-      outerShare: 0.35, axleHeight: 5.9, axleReach: 0.95, axleWidth: 0.65,
-      sailRoot: 0.26, sailLength: [3.05, 3.35] as [number, number], sailWidth: 0.72, sailDepth: 0.22,
-      sailSpeed: [0.55, 0.82] as [number, number], sailColor: P.wood.white,
+      outerShare: 0.35, sides: 8,
+      base: { radius: 3.5, height: 5.6, taper: 0.9 },
+      body: { height: 6.6, taper: 0.7 },
+      gallery: { reach: 1.1, thickness: 0.2, rail: 0.9, railThickness: 0.12 },
+      cap: { height: 3.2, overhang: 0.4, profile: [[0.3, 1], [0.65, 0.82], [1, 0.12]] as [number, number][] },
+      door: { width: 1.2, height: 2.3, depth: 0.14 },
+      windows: { width: 0.7, height: 1.1, depth: 0.12, rows: [0.18, 0.62] as number[] },
+      axle: { height: 0.55, reach: 0.95, width: 0.7, hub: 1.1 },
+      sail: { length: [6.4, 7] as [number, number], root: 0.8, width: 1.35, depth: 0.2, speed: [0.45, 0.7] as [number, number],
+        spar: 0.26, sparDepth: 0.34, bars: 3, bar: 0.14, barDepth: 0.3, shots: 6 },
+      shots: 8,
+      colors: { base: [P.brick.red, P.brick.dark], body: [P.plaster.white, P.plaster.cream], cap: [P.roof.thatch, P.roof.black],
+        gallery: P.wood.dark, trim: P.wood.dark, door: P.wood.dark, window: P.glass.frame, sail: P.civic.sail, spar: P.civic.sailSpar },
     },
     /** Wide outskirts lot for the furniture hall, parking and rear loading apron (m). */
-    furnitureStore: { centralShare: 1, frontage: 22, front: 10, edge: 3, width: [18, 24] as [number, number] },
+    furnitureStore: { centralShare: 1, frontage: 24, front: 11, edge: 3, width: [22, 30] as [number, number] },
     /** Furniture hall portal, loading platform, roadside sign and parking layout (m). */
     furnitureFixtures: {
-      outerShare: 0.35, portalWidth: 4.8, portalHeight: 3.2, portalDepth: 1.6, pillar: 0.5,
-      header: 0.65, dockWidth: 4, dockDepth: 1.8, dockHeight: 0.85,
-      signOffset: 8.6, signSetback: 1.2, signHeight: 3.5, signPost: 0.35, signWidth: 2.2, signPanel: 0.95,
-      walkwayHalfWidth: 2, parkingHalfWidth: 8.75, parkingFront: 2.1, parkingBackGap: 0.75,
+      outerShare: 0.35, portalWidth: 8, portalHeight: 5.2, portalDepth: 2.4, pillar: 0.9,
+      header: 1.1, dockWidth: 9, dockDepth: 3, dockHeight: 1.1,
+      signOffset: 14.5, signSetback: 1.5, signHeight: 12, signPost: 0.9, signWidth: 5, signPanel: 3.2,
+      /** The yellow band along the top of the front wall: height and depth (m). */
+      fasciaHeight: 1.8, fasciaDepth: 0.3,
+      walkwayHalfWidth: 3, parkingHalfWidth: 14.5, parkingFront: 2.1, parkingBackGap: 0.75,
     },
     /** Compact restaurant frontage and clearance for the order counter (m). */
     fastFood: { centralShare: 0.9, frontage: 12, front: 3.8, edge: 1.2, width: [10, 14] as [number, number] },
@@ -110,19 +152,27 @@ export const BUILDING_SETTINGS = {
     /** Covered bays with a stretcher aisle and receiving doors (m). */
     emergency: { firstBay: 3.7, bayWidth: 4.1, depth: 8.5, height: 3.5, post: 0.3,
       lintel: 0.52, shutter: 0.25, stallDepth: 7, stallInset: 0.9, marking: 0.12,
-      streetClearance: 4.2, signWidth: 3.1, signHeight: 0.72, signDepth: 0.22, signBottom: 3.1,
-      aisle: 1.95, doorWidth: 1.5, doorHeight: 2.4 },
+      streetClearance: 4.2, signWidth: 2.6, signHeight: 1.2, signDepth: 0.22, signBottom: 3.1,
+      aisle: 1.95, doorWidth: 1.5, doorHeight: 2.4,
+      /** The red cross high on the front: size, arm thickness and its distance below the roof (m). Helipad on the roof: size, height and the thickness of its H (m). */
+      cross: 3, crossArm: 0.95, crossDrop: 0.8, pad: 5.4, padHeight: 0.25, padMark: 0.4,
+      crossColor: P.civic.crossRed, padColor: P.civic.pad, markColor: P.civic.padMark },
     /** Fire station frontage, forecourt and office width (m). */
     fireStation: { centralShare: 1, frontage: 27, front: 17, edge: 1.5, width: [18, 22] as [number, number] },
     /** Taller single bay with room for the truck and its approach (m). */
     fireGarage: { firstBay: 5.2, bayWidth: 5.5, depth: 10, height: 4.7, post: 0.4,
       lintel: 0.55, shutter: 0.35, stallDepth: 8.5, stallInset: 0.4, marking: 0.14,
-      streetClearance: 6, signWidth: 3.8, signHeight: 0.72, signDepth: 0.22, signBottom: 3.4 },
+      streetClearance: 6, signWidth: 4.4, signHeight: 1.15, signDepth: 0.22, signBottom: 3.5,
+      /** White band across the front above the bay, and the hose tower: width, how far it stands out, height above the roof and its cap (m). */
+      bandHeight: 0.45, towerWidth: 2.4, towerOut: 1.2, towerRise: 4.5, towerCap: 2 },
     /** Open garage, marked service stalls and station sign (m). */
     policeGarage: { firstBay: 4.1, bayWidth: 3.25, depth: 7.7, height: 3.3, post: 0.35,
       lintel: 0.52, shutter: 0.25, stallDepth: 6.8, stallInset: 0.25, marking: 0.12,
       streetClearance: 4.2,
-      signWidth: 3.1, signHeight: 0.72, signDepth: 0.22, signBottom: 3.1 },
+      signWidth: 4.6, signHeight: 1.15, signDepth: 0.22, signBottom: 3.1,
+      /** The blue band across the front and the blue lamp by the door (m); the antenna on the roof: offset, width and height. */
+      bandHeight: 0.55, bandDepth: 0.16, lamp: 0.45, lampOffset: 1.9, lampHeight: 2.35, lampDepth: 0.3,
+      antennaOffset: 6, antennaWidth: 0.16, antennaHeight: 4.5, lampColor: P.civic.lampBlue },
     /** Island size, minimum clearance from lot edges, front setback and separation between sites (m). */
     statue: { island: 5, edge: 1.5, front: 4, gap: 12, scale: [0.85, 1.15] as [number, number] },
     /** Portico and clock sizes (m). The columns leave the middle open for the door. */
@@ -132,7 +182,9 @@ export const BUILDING_SETTINGS = {
     /** Sculpture and pedestal dimensions (m), before the seeded scale is applied. */
     sculpture: { plinth: 3.2, plinthHeight: 0.8, obeliskWidth: 1, obeliskHeight: 2.8, archLeg: 0.55, archSpan: 1.8, archHeight: 2, archTop: 0.55 },
     /** Shots to dislodge masonry and sculpture pieces, and debris launch speed (m/s). */
-    damage: { masonryShots: 6, sculptureShots: 3, bulletSpeed: 2, waveSpeed: 9, spin: 3, supportTolerance: 0.24 },
+    damage: { masonryShots: 6, sculptureShots: 3, bulletSpeed: 2, waveSpeed: 9, spin: 3, supportTolerance: 0.24,
+      /** A fixture that comes off breaks into chunks about this big (m), at most about `maxPieces` of them, which scatter by up to `scatter` m/s. */
+      pieceSize: 1.7, maxPieces: 30, scatter: 3.5 },
     colors: { plinth: P.stone.blue, obelisk: [P.stone.marl, P.plaster.white], arch: [P.accent.teal, P.metal.dark] },
   },
   /** What a lot holds, by weight, per zone: a building type, or a whole-lot park or car park. */

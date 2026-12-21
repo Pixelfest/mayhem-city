@@ -16,6 +16,7 @@ import { zoneOf } from '../people/anatomy';
 import type { Side, Zone } from '../people/damage';
 import type { GoreModule } from '../people/gore';
 import type { CarsModule } from '../cars/carsModule';
+import type { FuelModule } from '../fuel/fuelModule';
 import type { PedestriansModule, WalkerSnapshot } from '../people/pedestrians/pedestriansModule';
 import type { JointSnapshot, PersonSnapshot } from '../people/people';
 import type { PlayerIntent } from '../player/player';
@@ -157,6 +158,8 @@ export interface WorldSnapshot {
   publicSites: ReturnType<Game['buildings']['publicSitesSnapshot']>;
   foliage: ReturnType<Game['foliage']['snapshot']>;
   cars: ReturnType<CarsModule['snapshot']>;
+  /** Fuel stations: phase (idle, burning, waiting, detonating, burnt) and which pumps burn. */
+  fuel: ReturnType<FuelModule['snapshot']>;
   bicycles: ReturnType<BicyclesModule['snapshot']>;
   police?: ReturnType<PoliceService['snapshot']>;
   ambulance?: ReturnType<AmbulanceService['snapshot']>;
@@ -343,6 +346,7 @@ export function createTestApi(game: Game): MayhemTestApi {
         mission: game.mission?.snapshot() ?? null,
         pedestrians: game.world.get<PedestriansModule>('pedestrians').snapshot(),
         cars: game.world.get<CarsModule>('cars').snapshot(),
+        fuel: game.world.get<FuelModule>('fuel-stations').snapshot(),
         bicycles: game.world.get<BicyclesModule>('bicycles').snapshot(),
         fire: {
           ...game.world.get<FireRegistry>('fire').snapshot(),

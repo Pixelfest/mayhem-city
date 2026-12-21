@@ -59,6 +59,8 @@ export interface CarDesign {
   ambulance?: boolean;
   fireEngine?: boolean;
   reinforced?: boolean;
+  /** Where the roof light bar sits, from the front bumper (m); default the middle of the roof. Far forward on a van or truck, over the cab. */
+  barAt?: number;
   /** Black plastic along the sills, between the wheels. */
   cladding?: boolean;
   /** Wheel arches: half octagons (`round`) or cut square with slanted corners (`square`). */
@@ -239,9 +241,9 @@ export const CAR_SETTINGS = {
       tyreRadius: 0.51, tyreWidth: 0.3, clearance: 0.27,
       noseHeight: 1.27, cowl: [0.42, 1.35], roofFront: 0.8, roofRear: 2.45, deck: [2.65, 1.42],
       tailHeight: 1.35, belt: 1.35, glassTo: 2.2, pillars: [], tumblehome: 0.06,
-      rearLights: { low: 0.67, high: 1.05, width: 0.23 }, paintedBumpers: false, arches: 'square',
+      rearLights: { low: 0.67, high: 1.05, width: 0.23 }, paintedBumpers: false, arches: 'square', barAt: 1.15,
     },
-    'van-ambulance': { ...VANS['van-high'], label: 'Ambulance', ambulance: true },
+    'van-ambulance': { ...VANS['van-high'], label: 'Ambulance', ambulance: true, barAt: 2.7 },
     'van-police': { ...VANS['van-high'], label: 'Police response van', police: true, reinforced: true },
   } as Record<CarStyle, CarDesign>,
   fireEngine: {
@@ -390,7 +392,31 @@ export const CAR_SETTINGS = {
     },
     /** A bullet hole: radius (m). */
     holeSize: 0.035,
-    colours: { hole: PALETTE.car.hole, brokenGlass: PALETTE.car.brokenGlass },
+    colours: { hole: PALETTE.car.hole, brokenGlass: PALETTE.car.brokenGlass, shard: PALETTE.car.shard, crack: PALETTE.car.crack },
+    /**
+     * Breaking windows. A window that goes throws shards (a share `shards` of a building pane's per
+     * m², each `shardSize` times as big; `blastShards` when a blast takes it, at most `panesPerStep`
+     * panes a step with shards) and keeps jagged pieces in its frame, one per `toothWidth` m,
+     * `toothLength` m long. A bullet splinters the windscreen instead: it stays in, turned `frost` of
+     * the way to the crack colour, with a web of `spokes` cracks (`spokeLength` of the way to the
+     * frame, `crack` m wide) and `rings` (radius, m) round the hole; at most `webs` per car.
+     * `lift` (m) keeps both proud of the pane.
+     */
+    glass: {
+      shards: 1.2,
+      blastShards: 0.3,
+      shardSize: 0.55,
+      panesPerStep: 8,
+      toothWidth: 0.11,
+      toothLength: [0.03, 0.15] as [number, number],
+      spokes: 11,
+      spokeLength: [0.55, 1] as [number, number],
+      rings: [0.08, 0.19],
+      crack: 0.012,
+      frost: 0.18,
+      webs: 6,
+      lift: 0.005,
+    },
   },
   /** Indicator lights: width and height at each corner (m). */
   indicator: { width: 0.1, height: 0.07 },
@@ -474,6 +500,8 @@ export const CAR_SETTINGS = {
      * `accel`; through junctions, crossings and people without stopping (still not into the car ahead).
      */
     flee: { time: 25, speed: 22.22, turn: 1.6, accel: 4 },
+    /** Ambulances, police and fire engines on a call: up to `speed` (80 km/h) on a lane, bends `turn` times as fast, speeding up at `accel`. Junction rules stay. */
+    service: { speed: 22.22, turn: 1.4, accel: 3 },
     /** A car hit by a blast stands this long in shock before it flees (s). */
     shock: 1,
     /** Indicators blink at this rate (per second) and come on this far before a turn (m). */

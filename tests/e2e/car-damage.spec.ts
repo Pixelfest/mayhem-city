@@ -32,6 +32,7 @@ test('car damage: holes stay on a moving car, glass breaks, the driver flees and
     mc.shootCar('car', 'window', 'rifle');
     mc.step(10);
     const first = car();
+    const shards = mc.snapshot().buildings.shards;
     let top = 0;
     for (let i = 0; i < 32; i++) {
       mc.wait(0.25);
@@ -42,6 +43,7 @@ test('car damage: holes stay on a moving car, glass breaks, the driver flees and
       before,
       shot,
       first,
+      shards,
       later,
       moved: Math.hypot(later.x - first.x, later.z - first.z),
       at: [local(first, first.holes[0]), local(later, later.holes[0])],
@@ -56,6 +58,7 @@ test('car damage: holes stay on a moving car, glass breaks, the driver flees and
   expect(r.shot.hits).toBe(1);
   expect(r.shot.health).toBeLessThan(100);
   expect(r.first.broken).toBe(1);
+  expect(r.shards).toBeGreaterThan(0);
   expect(r.first.holes).toHaveLength(1);
   // The hole moved with the car: same place on it, though the car went on.
   expect(r.moved).toBeGreaterThan(10);
@@ -109,5 +112,35 @@ test('car damage: a rocket blows a parked car to pieces, and the one beside it g
   // Nothing of the cars is left: no pieces in the air, none lying.
   expect(r.flyingEnd).toBe(0);
   expect(r.lyingEnd).toBe(r.lying);
+  expect(errors).toEqual([]);
+});
+
+test('car damage: a bullet splinters the windscreen, a blast takes it out', async ({ page }) => {
+  const errors = await open(page, 'car-damage');
+  const r = await page.evaluate(() => {
+    const mc = window.mc!;
+    const cars = mc.game.world.get('cars') as any;
+    const car = () => mc.cars().find((c) => c.id === 'parked')!;
+    const pane = cars.paneOf('parked', 0);
+    const shoot = () => {
+      const from = pane.centre.clone().addScaledVector(pane.normal, 1);
+      const collider = cars.cars.find((c: any) => c.id === 'parked').collider;
+      return cars.resolve(collider, from, pane.normal.clone().negate(), 'pistol');
+    };
+    const impact = shoot();
+    shoot();
+    mc.step(10);
+    const cracked = car();
+    const view = pane.centre.clone().addScaledVector(pane.normal, 2.2);
+    mc.game.world.scene.updateMatrixWorld(true);
+    cars.blast(view, 1);
+    mc.step(1);
+    return { part: impact.part, cracked, gone: car() };
+  });
+  expect(r.part).toBe('glass');
+  expect(r.cracked.broken).toBe(1);
+  expect(r.cracked.webs).toBe(2);
+  expect(r.gone.webs).toBe(0);
+  expect(r.gone.broken).toBe(r.gone.panes);
   expect(errors).toEqual([]);
 });
