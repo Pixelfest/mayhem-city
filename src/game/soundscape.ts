@@ -18,7 +18,7 @@ import { Noise, type BedMessage, type PlayMessage } from '../audio/synth';
 import type { CarsModule } from '../cars/carsModule';
 import type { FoliageModule } from '../foliage/foliageModule';
 import { canBeWounded } from '../people/damage';
-import type { PeopleModule } from '../people/people';
+import type { PeopleModule, Person } from '../people/people';
 import type { LauncherModule } from '../weapon/launcher';
 
 /** What it listens to. */
@@ -45,6 +45,8 @@ export class Soundscape {
   private fireBeds: BedMessage[] = [];
   /** Fleeing people within reach, for the screams. */
   private fleeing: { x: number; y: number; z: number; child: boolean }[] = [];
+  /** The index's answer for the people round the listener (reused every frame). */
+  private readonly heard: number[] = [];
   private maxVoices = 40;
   private readonly m = new THREE.Matrix4();
   private hidden = false;
@@ -175,7 +177,17 @@ export class Soundscape {
     const reach = Math.max(st.radius, tk.radius);
     // Further than this nobody counts for anything here: skip them before looking anything up.
     const farthest = Math.max(reach, panic);
-    for (const person of h.people.people) {
+    // Only the people the index has within `farthest` of the listener (in list order, as before).
+    const ids = h.world.spatial.get('people').queryRadius(l.x, l.z, farthest, this.heard);
+    const within = (person: Person) => {
+      const p = person.mesh.position;
+      const dx = p.x - l.x;
+      const dz = p.z - l.z;
+      return dx * dx + dz * dz <= farthest * farthest;
+    };
+    if (h.world.spatialAudit.on) h.world.checkSpatial(ids, h.people.people.length, (id) => !h.people.people[id].away && !h.people.people[id].gone && within(h.people.people[id]));
+    for (const id of ids) {
+      const person = h.people.people[id];
       if (person.away || person.gone) continue;
       const p = person.mesh.position;
       const dx = p.x - l.x;

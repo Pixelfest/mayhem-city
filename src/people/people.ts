@@ -6,6 +6,7 @@ import type { DetailSettings } from '../core/detail';
 import type { GameModule } from '../core/module';
 import { Rng } from '../core/rng';
 import type { World } from '../core/world';
+import { MovingGrid } from '../core/spatial';
 import { castModel, type ModelHit } from './anatomy';
 import { PeopleBatches } from './batches';
 import { Casualties, type Action, type BlastForce } from './casualties';
@@ -109,6 +110,12 @@ export interface JointSnapshot {
  * Each has a model (`mesh`: rig and named parts)
  * that is posed here but not drawn itself; `batches` draws everyone with a few draw calls.
  */
+/**
+ * How far one person can move in one step (m) beyond what the index has sorted: a walk or a run is
+ * well under 0.2 m a step at 60 steps a second; a metre is several times that. Teleports call `moved()`.
+ */
+const PEOPLE_SLACK = 1;
+
 export class PeopleModule implements GameModule {
   readonly id = 'people';
   readonly people: Person[] = [];
@@ -117,6 +124,10 @@ export class PeopleModule implements GameModule {
   private readonly bodies = new Set<number>();
   private children: Person[] = [];
   private missionTarget: string | null = null;
+  /** The `people` layer of the spatial index: everyone's feet, sorted on the first query of a step. */
+  private layer: MovingGrid | null = null;
+  private world: World | null = null;
+  private readonly found: number[] = [];
 
   reserveMissionTarget(id: string): void {
     if (this.missionTarget !== null || this.people.some((person) => person.id === id))
@@ -128,12 +139,39 @@ export class PeopleModule implements GameModule {
   stride = 0;
 
   init(world: World): void {
+    this.world = world;
     world.scene.add(this.batches.group);
     this.casualties.init(world);
     this.casualties.changed = (person) => this.batches.refit(person);
     this.casualties.redraw = (person) => this.batches.redraw(person);
     this.casualties.isBody = (handle) => this.bodies.has(handle);
+    // Before anyone is spawned: each spawn widens the layer's reach to a tall person's head.
+    this.layer = world.spatial.register('people', new MovingGrid(world.spatial.bounds, this.layerSource(), {
+      tick: () => world.clock.frame,
+      reach: 0,
+      slack: PEOPLE_SLACK,
+    }));
     for (const spec of world.city.people) this.spawn(world, spec);
+  }
+
+  /** Feet of everyone who is in the world (NaN: away or gone), read when the layer sorts them. */
+  private layerSource() {
+    return {
+      count: () => this.people.length,
+      positions: (xs: Float64Array, zs: Float64Array, n: number) => {
+        for (let i = 0; i < n; i++) {
+          const p = this.people[i];
+          if (p.away || p.gone) continue;
+          xs[i] = p.mesh.position.x;
+          zs[i] = p.mesh.position.z;
+        }
+      },
+    };
+  }
+
+  /** Someone was moved further than a walk or a drive in one step (teleported, put in a car): the index sorts anew. */
+  moved(): void {
+    this.layer?.invalidate();
   }
 
   spawn(world: World, spec: PersonSpec, uniform?: Pick<PersonLook, 'shirt' | 'pants' | 'cap'>): Person {
@@ -170,6 +208,7 @@ export class PeopleModule implements GameModule {
     this.bodies.add(body.handle);
     if (!canBeWounded(kind)) this.children.push(person);
     this.people.push(person);
+    this.layer?.widen(look.height);
     this.batches.add(person);
     return person;
   }
@@ -201,14 +240,27 @@ export class PeopleModule implements GameModule {
     const ray = new THREE.Ray(from, direction);
     const centre = new THREE.Vector3();
     const along = new THREE.Vector3();
-    let best: PersonHit | null = null;
-    for (const person of this.people) {
-      if (person === shooter || person.away || person.gone || !canBeWounded(person.kind)) continue;
+    // Roomy enough for outstretched arms, and for lying down.
+    const roomy = (person: Person) => person.look.height * 0.85;
+    const inLine = (person: Person) => {
       const { position } = person.mesh;
-      // Roomy enough for outstretched arms, and for lying down.
-      const radius = person.look.height * 0.85;
       centre.set(position.x, position.y + person.look.height * 0.4, position.z);
-      if (ray.distanceSqToPoint(centre) > radius * radius) continue;
+      return ray.distanceSqToPoint(centre) <= roomy(person) ** 2;
+    };
+    // The people whose feet are within reach of the line (the index), in list order.
+    const end = from.clone().addScaledVector(direction, length);
+    const ids = this.layer!.querySegment(from.x, from.z, end.x, end.z, 0, this.found);
+    if (this.world?.spatialAudit.on)
+      this.world.checkSpatial(ids, this.people.length, (id) => {
+        const person = this.people[id];
+        return person !== shooter && !person.away && !person.gone && canBeWounded(person.kind) && inLine(person);
+      });
+    let best: PersonHit | null = null;
+    for (const id of ids) {
+      const person = this.people[id];
+      if (person === shooter || person.away || person.gone || !canBeWounded(person.kind)) continue;
+      const radius = roomy(person);
+      if (!inLine(person)) continue;
       if (ray.closestPointToPoint(centre, along).distanceTo(from) > (best?.distance ?? length) + radius) continue;
       const hit = castModel(this.posed(person), from, direction, best?.distance ?? length);
       if (hit) best = { ...hit, person };

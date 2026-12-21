@@ -360,6 +360,8 @@ class Ambulance {
       this.settings.width / 2, this.settings.thickness / 2, this.settings.length / 2));
     this.bedCollider.setTranslation(this.bed.position);
     this.bedCollider.setRotation(this.bed.quaternion);
+    // The crew are set down at the bay, and the patient on the bed (teleports: the people index sorts anew).
+    this.people.moved();
     for (const [i, medic] of this.crew.entries()) {
       const offset = (i ? 1 : -1) * this.settings.handle;
       const pos = medic.mesh.position.set(x + Math.sin(yaw) * offset, 0, z - Math.cos(yaw) * offset);
@@ -381,6 +383,7 @@ class Ambulance {
       blend(person.mesh, capture(person.mesh), { tip: 0, y: 0, z: 0 }, 1);
       person.mesh.rotation.order = 'YXZ';
     }
+    this.people.moved();
     if (!person.mesh.parent) this.world.scene.add(person.mesh);
     person.mesh.rotation.set(-Math.PI / 2, this.bed.rotation.y, 0);
     person.mesh.position.set(0, this.settings.thickness + this.settings.height, person.look.height / 2)
@@ -391,6 +394,7 @@ class Ambulance {
 
   private release(person: Person, point: Point): void {
     if (person.gone || this.people.describe(person).condition === 'dead') return;
+    this.people.moved();
     person.mesh.removeFromParent();
     person.mesh.rotation.set(0, 0, 0);
     person.away = person.inCare = false;

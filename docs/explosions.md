@@ -84,6 +84,17 @@ scales its reach). The burning fuel station uses 1.7 for a pump and 5.5 for the 
   for fire, three quarters for smoke, a tenth for fireball balls. The flash is one light that is always in the scene (adding one later
   would rebuild every shader).
 
+## Finding what is near
+
+A blast does not look at the whole town. Each layer of the spatial index (`core/spatial.ts`, one
+per world in `world.spatial`) answers "what is within r of this point", in list order: `people` (feet,
+sorted into cells once a step), `cars` and `drivers` (moving), `bicycles` (moving), `buildings` (each
+building's box, static) and `plants` (static). A blast asks for people, panes, plants, cars, drivers
+and frames; a car running people over and the sound round the listener ask the same way. Each caller
+keeps its own exact test, so the answer is the one a scan gives. With `?spatialCheck=1` every answer
+is also compared with a scan, and `mc.snapshot().spatial.mismatches` counts what it missed (0 when it
+works). The nuke keeps its scans: its reach is the whole town.
+
 ## Speed
 
 Measured on a laptop's integrated AMD Radeon in headless Chromium, `town-crowd`, medium, waiting

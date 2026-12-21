@@ -32,7 +32,8 @@ The plant library (`src/foliage/`) is for the whole city, on lots and off them.
 ## Explosions
 
 What a blast does to plants is decided by distance (`settings.blast.plants`); how they come apart
-and burn is the foliage's (`settings.foliage.burn`, `fell`).
+and burn is the foliage's (`settings.foliage.burn`, `fell`). `blast` takes the plants within the
+widest reach from the `plants` layer of the spatial index, then runs each of its four passes as before.
 
 - **Felled** (trees within 3 m): `foliage/fell.ts` breaks the tree up. Its wood (trunk and
   branches) is cut by a Voronoi pattern in 3D round seeds up the trunk and in the crown; its crown

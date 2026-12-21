@@ -15,16 +15,24 @@ const RUNS = [{ id: 'sandbox-200-seed1', query: 'scenario=sandbox&seed=1&lots=20
 for (const run of RUNS) {
   test(`golden: ${run.id} after ${run.steps} steps`, async ({ page }) => {
     test.setTimeout(120_000); // software WebGL
-    await page.goto(`/?${run.query}&paused=1&detail=medium`);
+    // With the spatial index's audit on: every index answer is also compared with a scan (see below).
+    await page.goto(`/?${run.query}&paused=1&detail=medium&spatialCheck=1`);
     await page.waitForFunction(() => window.mc?.ready || window.mcFatal, null, { timeout: 90_000 });
     expect(await page.evaluate(() => window.mcFatal)).toBeUndefined();
-    const state = await page.evaluate((steps) => {
+    const { state, spatial } = await page.evaluate((steps) => {
       const mc = window.mc!;
       mc.step(steps);
-      // The world's own state; not the camera, the picture or the detail level.
-      const { camera: _c, graphics: _g, detail: _d, ...world } = mc.snapshot() as unknown as Record<string, unknown>;
-      return JSON.stringify({ world, cars: mc.cars(), walkers: mc.walkers() });
+      // The world's own state; not the camera, the picture, the detail level or the spatial index's
+      // counters (those depend on the frame rate: the soundscape asks every frame).
+      const { camera: _c, graphics: _g, detail: _d, spatial: _s, ...world } = mc.snapshot() as unknown as Record<string, unknown> & { spatial: { checks: number; mismatches: number; on: boolean } };
+      return {
+        state: JSON.stringify({ world, cars: mc.cars(), walkers: mc.walkers() }),
+        spatial: { on: _s.on, checks: _s.checks, mismatches: _s.mismatches },
+      };
     }, run.steps);
+    // Every index answer during the run agreed with a scan of everything (spatial.spec.ts checks blasts too).
+    expect(spatial.on).toBe(true);
+    expect(spatial.mismatches, 'the spatial index missed something a scan finds').toBe(0);
     const hash = createHash('sha256').update(state).digest('hex').slice(0, 16);
     const golden = JSON.parse(readFileSync(FILE, 'utf8')) as Record<string, string>;
     if (process.env.UPDATE_GOLDEN) {

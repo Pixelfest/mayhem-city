@@ -37,7 +37,9 @@ game/soundscape.ts ── places each cue around the camera (audio/space.ts)
 
 ## Placing a sound (`audio/space.ts`)
 
-The listener is the camera: its position, its right and its forward.
+The listener is the camera: its position, its right and its forward. The look round the listener
+asks the `people` layer of the spatial index for the people within the farthest distance it counts,
+instead of going through everyone (see [Finding what is near](explosions.md#finding-what-is-near)).
 
 - **Loudness** is full within `reference` m. Beyond that it falls as (reference ÷ distance) ^
   `falloff`. With a falloff of 1.6 it drops faster than in open air, since the streets, the walls and

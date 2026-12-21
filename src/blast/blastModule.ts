@@ -91,6 +91,8 @@ export class BlastModule implements GameModule {
   /** Where parts of buildings went this step (cells of GONE_CELL m): what lay on them comes down. */
   private gone = new Set<string>();
   private obliterated = 0;
+  /** Reused lists of what the index found near a blast (`core/spatial.ts`). */
+  private readonly near: number[] = [];
 
   constructor(
     private readonly people: PeopleModule,
@@ -216,8 +218,13 @@ export class BlastModule implements GameModule {
     this.damageSurroundings(point, normal, collider, scale);
 
     const reach = Math.max(...Object.values(s.people.radii)) * scale;
-    const people = this.people.people
-      .filter((p) => !p.away && !p.gone && Math.hypot(p.mesh.position.x - point.x, p.mesh.position.z - point.z) < reach + SPARE + p.look.height)
+    // Only the people whose feet the index puts near the blast; the exact test is the same as ever.
+    const ids = this.world.spatial.get('people').queryRadius(point.x, point.z, reach + SPARE, this.near);
+    const inReach = (p: Person) => !p.away && !p.gone && Math.hypot(p.mesh.position.x - point.x, p.mesh.position.z - point.z) < reach + SPARE + p.look.height;
+    if (this.world.spatialAudit.on) this.world.checkSpatial(ids, this.people.people.length, (id) => inReach(this.people.people[id]));
+    const people = ids
+      .map((id) => this.people.people[id])
+      .filter(inReach)
       .map((person) => ({ person, distance: this.distanceTo(person, point) / scale }))
       .filter((x) => x.distance <= reach / scale)
       .sort((a, b) => a.distance - b.distance);
@@ -406,9 +413,17 @@ export class BlastModule implements GameModule {
       z1 = Math.max(z1, l.at.z);
     }
     const margin = cell * 2;
-    for (const person of this.people.people) {
+    const inBox = (position: THREE.Vector3) => position.x >= x0 - margin && position.x <= x1 + margin && position.z >= z0 - margin && position.z <= z1 + margin;
+    // Only the people the index has inside the box (in list order, as before).
+    const ids = this.world.spatial.get('people').queryBounds(x0 - margin, z0 - margin, x1 + margin, z1 + margin, this.near);
+    if (this.world.spatialAudit.on) this.world.checkSpatial(ids, this.people.people.length, (id) => {
+      const q = this.people.people[id];
+      return !q.away && !q.gone && inBox(q.mesh.position);
+    });
+    for (const id of ids) {
+      const person = this.people.people[id];
       const { position } = person.mesh;
-      if (position.x < x0 - margin || position.x > x1 + margin || position.z < z0 - margin || position.z > z1 + margin) continue;
+      if (!inBox(position)) continue;
       if (person.away || person.gone) continue;
       const cx = Math.floor(position.x / cell);
       const cz = Math.floor(position.z / cell);

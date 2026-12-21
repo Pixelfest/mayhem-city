@@ -214,7 +214,8 @@ describe('traffic', () => {
     const d = t.add('car', SIZE, g.lanes[0], 2, new Rng(1));
     run(t, 5);
     expect(d.v).toBeGreaterThan(5);
-    t.blast(d.x, d.z);
+    // Every driver is a candidate (the cars module passes the index's answer).
+    t.blast(d.x, d.z, t.drivers.map((x) => x.index));
     run(t, 3);
     expect(d.v).toBe(0);
     expect(d.state).toBe('stunned');

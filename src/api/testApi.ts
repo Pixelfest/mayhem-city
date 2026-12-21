@@ -168,6 +168,12 @@ export interface WorldSnapshot {
   sound: ReturnType<Game['world']['sound']['snapshot']>;
   /** Counts of the town's walkers, or null without any. */
   pedestrians: ReturnType<PedestriansModule['snapshot']>;
+  /**
+   * The spatial index (`core/spatial.ts`). `mismatches` counts what index answers missed against a
+   * scan, with `?spatialCheck=1` (0 otherwise); the layer counts depend on the frame rate (the
+   * soundscape asks every frame), so the golden test leaves this out of its hash.
+   */
+  spatial: { on: boolean; checks: number; mismatches: number; layers: Record<string, { queries: number; bins: number }> };
 }
 
 declare global {
@@ -345,6 +351,12 @@ export function createTestApi(game: Game): MayhemTestApi {
         nuke: game.nuke.snapshot(),
         mission: game.mission?.snapshot() ?? null,
         pedestrians: game.world.get<PedestriansModule>('pedestrians').snapshot(),
+        spatial: {
+          on: game.world.spatialAudit.on,
+          checks: game.world.spatialAudit.checks,
+          mismatches: game.world.spatialAudit.mismatches,
+          layers: Object.fromEntries(game.world.spatial.names().map((name) => [name, { ...game.world.spatial.get(name).stats }])),
+        },
         cars: game.world.get<CarsModule>('cars').snapshot(),
         fuel: game.world.get<FuelModule>('fuel-stations').snapshot(),
         bicycles: game.world.get<BicyclesModule>('bicycles').snapshot(),

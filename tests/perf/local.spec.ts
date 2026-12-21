@@ -13,8 +13,8 @@ import { test } from '@playwright/test';
  * `prefetchNear` ask the worker for real work; they go last so its answers fall in no other row.
  *
  * Once the spatial index is in (phase 2, step 3): a moving layer is binned by the first query of a
- * step, so every timed call has to start with the layer's `invalidate()`, or all but the first look
- * free; and binning the `people` layer gets a row of its own.
+ * step, so every timed call starts with the moving layers' `invalidate()`, or all but the first look
+ * free (the sort is counted in each call); and binning the `people` layer gets a row of its own.
  */
 const LOTS = (process.env.LOCAL_LOTS ?? '400,1200').split(',').map(Number);
 const REPEAT = Number(process.env.LOCAL_REPEAT ?? 25);
@@ -40,11 +40,16 @@ test('local events per city size', async ({ page }) => {
       // page's clock rounds to 0.1 ms, too coarse for one call).
       const ROUNDS = 4;
       const timed = (f: (p: any, i: number) => void) => {
-        for (let i = 0; i < points.length; i++) f(points[i], i);
+        const call = (p: any, i: number) => { invalidate(); f(p, i); };
+        for (let i = 0; i < points.length; i++) call(points[i], i);
         const t = performance.now();
-        for (let r = 0; r < ROUNDS; r++) for (let i = 0; i < points.length; i++) f(points[i], i);
+        for (let r = 0; r < ROUNDS; r++) for (let i = 0; i < points.length; i++) call(points[i], i);
         return Math.round(((performance.now() - t) / (ROUNDS * points.length)) * 1000) / 1000;
       };
+      // Every timed call starts as a game's first query of a step does: the moving layers sort anew
+      // (the sort is part of the cost), instead of the rest of the calls sharing one sort for free.
+      const moving = ['people', 'cars', 'drivers', 'bicycles'].map((name) => game.world.spatial.find(name) as any).filter(Boolean);
+      const invalidate = () => { for (const layer of moving) layer.invalidate(); };
       const high = (p: any) => new V(p.x, 120, p.z);
       const up = new V(0, 1, 0);
       const out: Record<string, number> = {
@@ -52,6 +57,8 @@ test('local events per city size', async ({ page }) => {
         buildings: game.buildings.snapshot().buildings,
         cars: cars.cars.length,
       };
+      // Sorting the people into cells alone: what the first query of a step pays for them.
+      out['people layer: sort'] = timed(() => (game.world.spatial.get('people') as any).bin());
       out['panesWithin'] = timed((p) => game.buildings.panesWithin(new V(p.x, 2, p.z), blastS.glass.radius));
       out['buildings.damage (air)'] = timed((p) => game.buildings.damage({ point: high(p), normal: up, radius: blastS.hole.radius, power: blastS.hole.power }));
       out['foliage.blast (air)'] = timed((p) => game.foliage.blast(high(p), blastS.plants));

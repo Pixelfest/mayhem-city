@@ -6,6 +6,7 @@ import { SimClock } from './clock';
 import type { GameModule } from './module';
 import { Rng } from './rng';
 import { SoundCues } from './sound';
+import { SpatialLayers, missingFromIndex } from './spatial';
 
 export const GRAVITY = -9.81;
 
@@ -39,13 +40,32 @@ export class World {
   private combatOrder = 0;
   /** Times each part of a step while set (the timing overlay); it never changes what happens. */
   probe: StepProbe | null = null;
+  /** The spatial index's layers (`core/spatial.ts`), by name; each module registers its own in `init`. */
+  readonly spatial: SpatialLayers;
+  /**
+   * `?spatialCheck=1`: every index answer is also compared with a scan of everything (`checkSpatial`).
+   * Counts only: nothing the world does depends on it.
+   */
+  readonly spatialAudit = { on: false, checks: 0, mismatches: 0 };
 
   private constructor(
     readonly city: CityData,
     readonly seed: number,
     readonly rng: Rng,
     readonly physics: PhysicsWorld,
-  ) {}
+  ) {
+    const half = city.ground.size / 2;
+    this.spatial = new SpatialLayers({ x0: -half, z0: -half, x1: half, z1: half });
+  }
+
+  /**
+   * With the audit on: what an index answer missed, against a scan of all `count` items (`wanted` is
+   * the asker's own pure test). See `missingFromIndex`.
+   */
+  checkSpatial(found: readonly number[], count: number, wanted: (id: number) => boolean): void {
+    this.spatialAudit.checks++;
+    this.spatialAudit.mismatches += missingFromIndex(found, count, wanted);
+  }
 
   static async create(city: CityData, seed = city.seed): Promise<World> {
     await initPhysics();

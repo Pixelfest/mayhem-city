@@ -9,6 +9,7 @@ import type { GameModule } from '../core/module';
 import type { Rng } from '../core/rng';
 import { mergeSettings } from '../core/settings';
 import { GRAVITY, type World } from '../core/world';
+import { StaticGrid } from '../core/spatial';
 import type { PlayerModule } from '../player/player';
 import { chunkOf, Debris, pieceFromTriangles, pieceOf, type Block, type Floor, type Piece } from './debris';
 import { near, WALL, type Part } from './fracture';
@@ -50,6 +51,15 @@ interface PaneRef extends Pane {
  * one take a few megabytes; this bounds what is kept).
  */
 const PREFETCH_MOST = 6;
+/** How far (m) a pane may stand off its building's box: a sill, a recessed frame. */
+const PANE_MARGIN = 1;
+
+/** How far a pane is from a point (the test `panesWithin` uses). */
+function paneDistance(pane: PaneRef, at: THREE.Vector3, d: THREE.Vector3): number {
+  d.subVectors(at, pane.centre);
+  const side = Math.max(0, Math.abs(d.dot(pane.along)) - pane.width / 2);
+  return Math.hypot(side, Math.max(0, Math.abs(d.y) - pane.height / 2), d.dot(pane.normal));
+}
 
 interface Built {
   plan: BuildingPlan;
@@ -137,6 +147,10 @@ export class BuildingsModule implements GameModule {
   private rng!: Rng;
   private ground = 0;
   private world!: World;
+  /** The `buildings` layer of the spatial index: each building's box, by its index in `buildings`. */
+  private index: StaticGrid | null = null;
+  /** Reused lists of what the index found (`core/spatial.ts`). */
+  private readonly nearby: number[] = [];
   private fracturer: Fracturer | null = null;
   private debris: Debris | null = null;
   private player?: PlayerModule;
@@ -201,6 +215,8 @@ export class BuildingsModule implements GameModule {
   init(world: World): void {
     this.settings = mergeSettings(BUILDING_SETTINGS, world.city.settings?.buildings, 'settings.buildings');
     this.rng = world.rng.fork('buildings');
+    // Before any building: each one is put in by its index in `buildings`.
+    this.index = world.spatial.register('buildings', new StaticGrid(world.spatial.bounds));
     const town = world.modules.find((m): m is RoadsModule => m.id === 'roads')?.town ?? null;
     if (!town || world.city.town?.buildings === false) {
       if (world.city.buildings?.length) throw new Error('Invalid city file:\n- buildings: there are no lots (no streets, or town.buildings is false)');
@@ -291,6 +307,7 @@ export class BuildingsModule implements GameModule {
       }
       g.built.push(built);
       this.buildings.push(built);
+      this.index!.insert(this.buildings.length - 1, box.min.x, box.min.z, box.max.x, box.max.z);
       // Colliders: each convex part from the ground to the top of the walls (and parapet). No
       // body: on one shared fixed body, adding or taking away any collider made Rapier move all
       // of them in its broad phase that step (tens of ms with a nuke's broken buildings).
@@ -415,14 +432,20 @@ export class BuildingsModule implements GameModule {
     this.glass?.shatter(pane, hit, direction, options);
   }
 
-  /** The whole panes within `radius` of a point, with how far each is. */
+  /**
+   * The whole panes within `radius` of a point, with how far each is, buildings in list order. The
+   * index gives the buildings near the point; a pane is up to a few centimetres off its box (a sill,
+   * a recessed frame), so the index is asked for 1 m more.
+   */
   panesWithin(at: THREE.Vector3, radius: number): { pane: PaneRef; distance: number }[] {
     const found: { pane: PaneRef; distance: number }[] = [];
     const d = new THREE.Vector3();
+    const near = this.index!.queryRadius(at.x, at.z, radius + PANE_MARGIN, this.nearby);
     // A building's panes all lie in one chunk: a chunk out of reach skips them all at once.
     let chunk: Chunk | null = null;
     let inReach = false;
-    for (const { panes } of this.buildings) {
+    for (const id of near) {
+      const { panes } = this.buildings[id];
       if (!panes.length) continue;
       if (panes[0].chunk !== chunk) {
         chunk = panes[0].chunk;
@@ -437,6 +460,8 @@ export class BuildingsModule implements GameModule {
         if (distance <= radius) found.push({ pane, distance });
       }
     }
+    if (this.world?.spatialAudit.on)
+      this.world.checkSpatial(near, this.buildings.length, (id) => this.buildings[id].panes.some((pane) => !pane.broken && paneDistance(pane, at, new THREE.Vector3()) <= radius));
     return found;
   }
 
@@ -472,7 +497,9 @@ export class BuildingsModule implements GameModule {
   expectNear(point: THREE.Vector3, radius: number, spread = 0): void {
     if (!this.fracturer) return;
     const reach = radius * 1.25 + spread;
-    const near = this.buildings
+    const ids = this.index!.queryRadius(point.x, point.z, reach, this.nearby);
+    const near = ids
+      .map((id) => this.buildings[id])
       .filter((b) => !b.wreck && !b.gone)
       .map((b) => ({ b, d: b.box.distanceToPoint(point) }))
       .filter(({ d }) => d <= reach)
@@ -487,13 +514,9 @@ export class BuildingsModule implements GameModule {
    */
   prefetchNear(x: number, z: number): void {
     if (!this.fracturer) return;
-    const at = new THREE.Vector3(x, 0, z);
-    const near = this.buildings
-      .filter((b) => !b.wreck && !b.gone)
-      .map((b) => ({ b, d: b.box.distanceToPoint(at.setY(b.box.min.y)) }))
-      .sort((p, q) => p.d - q.d)
-      .slice(0, PREFETCH_MOST);
-    this.fracturer.prefetch(near.map(({ b }) => b.plan));
+    // The nearest standing ones, nearest first (the index's ties go by list order, as the sort did).
+    const ids = this.index!.nearest(x, z, PREFETCH_MOST, this.nearby, (id) => !this.buildings[id].wreck && !this.buildings[id].gone);
+    this.fracturer.prefetch(ids.map((id) => this.buildings[id].plan));
   }
 
   /**
@@ -506,7 +529,11 @@ export class BuildingsModule implements GameModule {
     const reach = d.radius * s.crack;
     const removed: Blown['removed'] = [];
     this.publicSites?.blast(d, removed);
-    for (const built of this.buildings) {
+    // The buildings whose box the index has within reach (their own box test below is the same as ever).
+    const near = this.index!.queryRadius(d.point.x, d.point.z, reach, this.nearby);
+    if (this.world?.spatialAudit.on) this.world.checkSpatial(near, this.buildings.length, (id) => !this.buildings[id].gone && this.buildings[id].box.distanceToPoint(d.point) <= reach);
+    for (const id of near) {
+      const built = this.buildings[id];
       if (built.gone) continue;
       const off = built.box.distanceToPoint(d.point);
       if (off > reach) continue;
@@ -699,6 +726,8 @@ export class BuildingsModule implements GameModule {
     if (!built || built.gone) return false;
     this.takeAway(built);
     for (const p of built.panes) if (!p.gone) this.hidePane(p);
+    // Every pane is broken now, so nothing this building holds can be asked for: it leaves the index.
+    this.index!.remove(this.buildings.indexOf(built));
     built.gone = true;
     this.vaporised++;
     return true;

@@ -71,6 +71,8 @@ export interface GameOptions {
   parts?: number;
   /** Show the timing overlay from the start (`?perf=1`; the I key toggles it). */
   perf?: boolean;
+  /** `?spatialCheck=1`: every spatial index answer is also checked against a scan (see `World.checkSpatial`). */
+  spatialCheck?: boolean;
   /** Builds every building of this style's type in this style (`withStyle`). */
   buildingStyle?: string;
   /** Start with the sound off (`?sound=0`; the M key toggles it). */
@@ -299,6 +301,7 @@ export class Game {
     document.addEventListener('visibilitychange', () => created.sound.setHidden(document.hidden));
     world.clock.paused = !!o.paused;
     if (o.perf) game.setPerf(true);
+    world.spatialAudit.on = !!o.spatialCheck;
     rig.mode = o.view ?? scenario.view ?? 'top';
     rig.projection = o.projection ?? scenario.projection ?? 'perspective';
     rig.lookAt(player.position.x, player.position.z - 3);

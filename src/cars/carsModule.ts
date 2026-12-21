@@ -25,6 +25,7 @@ import { crackGeometry, paneShape, teethGeometry, type PaneShape } from './glass
 import { buildCar, carGeometries, partAt, type CarModel, type LightBox, type PartRange } from './model';
 import { CAR_SETTINGS, type CarSettings } from './settings';
 import { Traffic, type Driver, type TrafficObstacle } from './traffic';
+import { MovingGrid } from '../core/spatial';
 
 export interface Car {
   id: string;
@@ -105,8 +106,6 @@ export interface CarEffects {
 
 const UP = new THREE.Vector3(0, 1, 0);
 /** Cells (m) of the index of people `runOver` builds; a cell's key. */
-const RUN_CELL = 4;
-const runKey = (cx: number, cz: number) => (cx + 5000) * 10000 + cz + 5000;
 /** How far (m) someone may have moved since the index was made, within one step. */
 const RUN_SLACK = 2;
 
@@ -171,6 +170,13 @@ export class CarsModule implements GameModule {
   readonly id = 'cars';
   readonly group = new THREE.Group();
   readonly cars: Car[] = [];
+  /** The `cars` and `drivers` layers of the spatial index (positions read when they sort). */
+  private carLayer: MovingGrid | null = null;
+  private driverLayer: MovingGrid | null = null;
+  /** Reused lists of what the index found (`core/spatial.ts`). */
+  private readonly nearCars: number[] = [];
+  private readonly nearDrivers: number[] = [];
+  private readonly nearPeople: number[] = [];
   private readonly departures = new Map<Car, GarageDeparture>();
   private readonly parkedDrivers = new WeakMap<Car, Driver>();
   private readonly serviceCars: Car[] = [];
@@ -227,6 +233,32 @@ export class CarsModule implements GameModule {
   init(world: World): void {
     this.world = world;
     this.settings = mergeSettings(CAR_SETTINGS, world.city.settings?.cars, 'settings.cars');
+    // Two moving layers: the cars (their centres; widened by half a car's diagonal as each is added) and
+    // the traffic's drivers (blasts stop them). A car or driver moves at most a service car's top speed
+    // in one step, and a step is at most 1/60 s.
+    const top = Math.max(this.settings.traffic.flee.speed, this.settings.traffic.service.speed) * world.clock.baseStep;
+    const tick = () => world.clock.frame;
+    this.carLayer = world.spatial.register('cars', new MovingGrid(world.spatial.bounds, {
+      count: () => this.cars.length,
+      positions: (xs, zs, n) => {
+        for (let i = 0; i < n; i++) {
+          const car = this.cars[i];
+          if (car.nuked === 'gone') continue;
+          xs[i] = car.x;
+          zs[i] = car.z;
+        }
+      },
+    }, { tick, slack: top }));
+    this.driverLayer = world.spatial.register('drivers', new MovingGrid(world.spatial.bounds, {
+      count: () => this.traffic?.drivers.length ?? 0,
+      positions: (xs, zs, n) => {
+        const drivers = this.traffic?.drivers ?? [];
+        for (let i = 0; i < n; i++) {
+          xs[i] = drivers[i].x;
+          zs[i] = drivers[i].z;
+        }
+      },
+    }, { tick, slack: top }));
     this.damageRng = world.rng.fork('car-damage');
     this.buildings = world.modules.find((m): m is BuildingsModule => m.id === 'buildings') ?? null;
     const dmg = this.settings.damage;
@@ -427,8 +459,15 @@ export class CarsModule implements GameModule {
     const collider = this.world.physics.createCollider(RAPIER.ColliderDesc.cuboid(m.width / 2, h, m.length / 2).setTranslation(x, y + d.clearance + h, z).setRotation(q), body);
     const car: Car = { id, style, paint, colour, x, y, z, facing, driver: null, collider: collider.handle, body: null, damage: this.freshDamage() };
     this.cars.push(car);
+    this.noteCar(car);
     this.byCollider.set(collider.handle, car);
     return car;
+  }
+
+  /** A car is in the list: the layer's reach must cover its half-diagonal (its box, from its centre). */
+  private noteCar(car: Car): void {
+    const m = this.model(car.style);
+    this.carLayer?.widen(Math.hypot(m.length / 2, m.width / 2));
   }
 
   private addDriver(id: string, style: CarStyle, paint: CarPaint | 'steel', colour: number, driver: Driver): void {
@@ -439,6 +478,7 @@ export class CarsModule implements GameModule {
     const collider = this.world.physics.createCollider(RAPIER.ColliderDesc.cuboid(m.width / 2, h, m.length / 2), body);
     const car: Car = { id, style, paint, colour, x: driver.x, y: 0, z: driver.z, facing: 0, driver, collider: collider.handle, body, damage: this.freshDamage() };
     this.cars.push(car);
+    this.noteCar(car);
     this.byCollider.set(collider.handle, car);
     this.follow(car, true);
   }
@@ -662,10 +702,21 @@ export class CarsModule implements GameModule {
    * the harder), lose their windows, and their drivers flee after a moment. The closest catch fire.
    */
   blast(at: THREE.Vector3, scale = 1): void {
-    this.traffic?.blast(at.x, at.z);
     const base = this.settings.damage.blast;
     const b = { ...base, reach: base.reach * scale, glass: base.glass * scale, wreck: base.wreck * scale };
-    for (const car of this.cars) {
+    if (this.traffic) {
+      const t = this.settings.traffic;
+      const drivers = this.traffic.drivers;
+      const near = this.driverLayer!.queryRadius(at.x, at.z, t.blastReach, this.nearDrivers);
+      if (this.world.spatialAudit.on) this.world.checkSpatial(near, drivers.length, (id) => drivers[id].stun !== Infinity && Math.hypot(drivers[id].x - at.x, drivers[id].z - at.z) < t.blastReach);
+      this.traffic.blast(at.x, at.z, near);
+    }
+    // The cars whose centre the index has within reach (a car's box is at most its half-diagonal off).
+    const near = this.carLayer!.queryRadius(at.x, at.z, b.reach, this.nearCars);
+    const reached = (car: Car) => !car.damage.wrecked && !car.nuked && this.distanceToCar(car, at) <= b.reach;
+    if (this.world.spatialAudit.on) this.world.checkSpatial(near, this.cars.length, (id) => reached(this.cars[id]));
+    for (const id of near) {
+      const car = this.cars[id];
       const dm = car.damage;
       if (dm.wrecked || car.nuked) continue;
       const d = this.distanceToCar(car, at);
@@ -1319,16 +1370,7 @@ export class CarsModule implements GameModule {
     };
     // Usually no car flees: then nothing to look at.
     if (!this.cars.some(fast)) return;
-    // Who stands where, once: each car looks only at the cells round it (in the order of the crowd).
-    const cells = new Map<number, number[]>();
-    crowd.people.forEach((person, i) => {
-      if (person.away || person.gone) return;
-      const { x, z } = person.mesh.position;
-      const k = runKey(Math.floor(x / RUN_CELL), Math.floor(z / RUN_CELL));
-      const list = cells.get(k);
-      if (list) list.push(i);
-      else cells.set(k, [i]);
-    });
+    const layer = this.world.spatial.get('people');
     for (const car of this.cars) {
       if (!fast(car)) continue;
       const d = car.driver!;
@@ -1337,18 +1379,22 @@ export class CarsModule implements GameModule {
       const halfW = m.width / 2 + s.margin;
       const [hx, hz] = d.heading;
       const r = Math.hypot(halfL, halfW) + RUN_SLACK;
-      const near: number[] = [];
-      for (let cx = Math.floor((d.x - r) / RUN_CELL); cx <= Math.floor((d.x + r) / RUN_CELL); cx++)
-        for (let cz = Math.floor((d.z - r) / RUN_CELL); cz <= Math.floor((d.z + r) / RUN_CELL); cz++)
-          for (const i of cells.get(runKey(cx, cz)) ?? []) near.push(i);
-      near.sort((a, b) => a - b);
+      // The people the index has within the car's reach, in the crowd's order.
+      const near = layer.queryRadius(d.x, d.z, r, this.nearPeople);
+      const inRoad = (person: Person) => {
+        const { position } = person.mesh;
+        const rx = position.x - d.x;
+        const rz = position.z - d.z;
+        return Math.abs(rx * hx + rz * hz) <= halfL && Math.abs(rx * -hz + rz * hx) <= halfW;
+      };
+      if (this.world.spatialAudit.on) this.world.checkSpatial(near, crowd.people.length, (i) => !crowd.people[i].away && !crowd.people[i].gone && inRoad(crowd.people[i]));
       for (const i of near) {
         const person = crowd.people[i];
         if (person.away || person.gone) continue;
         const { position } = person.mesh;
         const rx = position.x - d.x;
         const rz = position.z - d.z;
-        if (Math.abs(rx * hx + rz * hz) > halfL || Math.abs(rx * -hz + rz * hx) > halfW) continue;
+        if (!inRoad(person)) continue;
         const casualty = crowd.casualties.all.get(person);
         const action = casualty?.action;
         if (action === 'dead' || action === 'die' || action === 'fall' || action === 'crawl') continue;

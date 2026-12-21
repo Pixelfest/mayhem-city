@@ -207,7 +207,7 @@ in het profiel van de inslag.
 |---|---|---|
 | ☑ | Ontwerp: cellen (grootte meten), statisch versus bewegend, API `queryRadius`/`queryBounds`, wat de bestaande grids van verkeer en voetgangers houden (zie "Ontwerp fase 2") | Opus 5.5 (xhigh) |
 | ☑ | `src/core/spatial.ts` met unittests (pure code, geen three.js); celgrootte gemeten (zie "Stand van stap 2") | Opus 5.5 |
-| ☐ | Explosies, schade, kogelinslagen en geluid via de index | Opus 5.5 |
+| ☑ | Explosies, schade, kogelinslagen en geluid via de index (`?spatialCheck=1`, zie "Stand van stap 3") | Opus 5.5 |
 | ☐ | Register van actieve incidenten (branden, explosies, hulpdiensten) | Opus 5.5 |
 | ☐ | Debugweergave van actieve cellen en aantallen (`&grid=1` uitbreiden) | Sonnet 5.5 |
 
@@ -355,6 +355,72 @@ Het indelen bepaalt de prijs, niet de vragen: een stap die mensen opzoekt kost ~
 0,5–0,6 ms voor de `Map` van `runOver` nu. Voor stap 3: deel één indeling per stap tussen alle
 vragers (`runOver`, `crush`, explosies, de soundscape), en lees de posities zo direct mogelijk.
 
+**Stand van stap 3.** De wereld heeft een register van lagen (`world.spatial`), elke module meldt
+zijn eigen laag in `init`: `buildings` (statisch, de box van elk gebouw; een gebouw gaat eruit als
+een nuke al zijn ruiten weghaalt), `plants` (statisch), `people` (bewegend, de voeten; `reach` = de
+grootste lengte van een persoon, groeit bij elke spawn; `slack` 1 m), `cars` (bewegend, het midden;
+`reach` = de halve diagonaal van de grootste auto, anders mist een auto op de hoek; `slack` = de
+snelste dienstauto in één stap), `drivers` (de bestuurders van het verkeer, voor `traffic.blast`) en
+`bicycles` (de frames). Een moment in de stap: de eerste vraag deelt de bewegende lagen in (de stap
+telt als sleutel); een spawn zet de laag opnieuw in via de telling; een teleport roept `moved()` /
+`invalidate()` aan (ambulance: bed, bay en afzetten; fietser: afstappen).
+
+Naar de index verhuisd (elk houdt zijn eigen precieze toets op de actuele posities, in dezelfde
+volgorde als voorheen): `BlastModule.explode` (mensen, en via `bicycles.blastTargets` de fietsen),
+`crush`, `people.cast` (`querySegment`), `CarsModule.runOver` (de `Map` is weg), de soundscape
+(`lookAround`, alleen lezen), `panesWithin`, `damage`, `expectNear`, `prefetchNear` (`nearest` met
+`accept`), `foliage.blast` (één kandidatenlijst voor de vier doorlopen), `CarsModule.blast` en
+`Traffic.blast`. De nuke houdt zijn volledige scans.
+
+Afwijkingen van de opdracht, met reden:
+- Een gebouw verlaat de index alleen bij een nuke-strip (alle ruiten weg). Bij een ruïne blijven
+  ramen staan die `panesWithin` nog moet vinden; die weghalen zou het gedrag veranderen.
+- De reach van auto's is de halve diagonaal, niet de halve lengte: de vraag is op de box, en een box
+  is in de hoek tot de halve diagonaal van het midden af.
+- Er is een extra laag `drivers`: `Traffic.blast` loopt over de bestuurders, niet over `cars.cars`.
+- `golden` leest `spatial` niet mee in de hash (de tellers van de soundscape hangen aan de frames);
+  de test draait met `?spatialCheck=1` en eist 0 gemiste antwoorden. **De hash is niet hernieuwd.**
+
+Controle: de golden-hash is ongewijzigd (`0` fouten met `spatialCheck`). Golden bevat geen blast,
+schot of aanrijding, dus is er tijdelijk een run gemaakt met 3 rondes blasts (grond en lucht),
+schoten (`people.cast`) en een vluchtende auto, op deze branch en op `HEAD`: dezelfde hash van de
+hele staat (`0ba771c6…`, 451.769 tekens). Een nieuwe e2e-test (`tests/e2e/spatial.spec.ts`, groep
+`buildings`) doet hetzelfde met `spatialCheck=1` en eist 0 gemiste antwoorden.
+
+**Meting (dezelfde sessie, sequentieel; headless, AMD Ryzen 7 5800H).** Stap, 800 lots
+(`perf:baseline`): voor 11,62 ms gem. / 16,4 p95; na 7,14 / 9,9. De voor-meting zat zelf 12% boven de
+referentie (10,42) en de na-meting 31% eronder: de machine was niet even rustig, en de stap bevat meer
+dan deze stap. Dit getal is dus geen bewijs voor deze stap alleen.
+
+`npm run perf -- local`, ms per aanroep (gemiddelde over 25 punten; "voor" met het oude
+testbestand, zonder `invalidate()`, dus zonder indelen per aanroep; "na" met indelen):
+
+| | 400 voor | 1200 voor | 400 na | 1200 na |
+|---|---:|---:|---:|---:|
+| indelen `people` (alleen de sortering) | – | – | 0,048 | 0,177 |
+| `explode` (lucht, alles samen) | 2,51 | 6,21 | 0,55 | 0,64 |
+| `foliage.blast` | 0,60 | 1,81 | 0,006 | 0,004 |
+| `cars.blast` | 0,15 | 0,50 | 0,016 | 0,065 |
+| `buildings.damage`, lucht | 0,24 | 0,40 | 0,24 | 0,30 |
+| `panesWithin` | 0,13 | 0,62 | 0,027 | 0,040 |
+| `people.cast` (100 m) | 0,21 | 0,90 | 0,13 | 0,26 |
+| `cars.runOver` (één auto vlucht) | 0,14 | 0,72 | 0,044 | 0,16 |
+| `soundscape.lookAround` | 0,23 | 0,30 | 0,29 | 0,21 |
+| `expectNear` | 0,04 | 0,12 | 0,004 | 0,003 |
+| `prefetchNear` | 0,12 | 0,38 | 0,014 | 0,012 |
+
+`npm run perf -- spatial`, 1200 lots, drie runs, indelen van `people` op 32 m: 164, 138, 130 µs
+(mediaan 138 µs; eis ≤ 0,25 ms: ruim binnen).
+
+**Klaar als, eerlijk.** De `people`-sortering is binnen de eis, en `explode`, `foliage`, `panesWithin`,
+`expectNear`, `prefetchNear` en de soundscape liggen bij 1200 lots binnen de ruis van 400. Niet
+binnen de ruis: `people.cast` en `runOver` (×2 en ×3,7 in ms) en `cars.blast` (×4, maar in
+honderdsten van een ms). Dat komt bijna geheel door de sortering die in elke aanroep na `invalidate()`
+meeloopt (0,13 ms meer bij 1200 lots dan bij 400); de vraag zelf kost dezelfde tijd. Om dat weg te
+krijgen moet de laag niet elke stap opnieuw sorteren (een sortering die alleen de cellen bijwerkt
+van wie is verplaatst, of posities in vlakke arrays, zie CONTEXT "Plans for scale"). Dat hoort bij
+fase 4 (simulation LOD), niet in deze stap.
+
 
 ### Fase 3: rendering en LOD (GPU)
 
@@ -435,6 +501,7 @@ Fase 0 ──┬── 1a traffic.ts ──── 1b carsModule.ts (sync) ──
 | 21-12-2026 | 1c: voetgangers | 9,16 | 11,9 | – | vóór (zelfde machine, direct ervoor) 9,72 / 12,6; `pedestrians.update` 2,24 → 1,54 ms (−31%), `cars` 5,21/5,23 en Rapier 2,02/2,00 gelijk; golden ongewijzigd |
 | 21-12-2026 | 1a–1c + 1f samen (main) | 6,6 | 9,5 | – | `cars` 2,92, `pedestrians` 1,35, Rapier 1,96 ms; raket voorbereid 90 ms (mediaan), stappen erna 17,7 ms |
 | 21-12-2026 | + 1d, 1e, 1g | 7,4 | 10,6 | – | ruis t.o.v. de vorige regel (modules samen 6,7 ms); raket voorbereid 48–101 ms (mediaan 93), koud 138–293 ms, stappen erna 17,9 ms; zie "Stand van 1d" |
+| 21-12-2026 | Fase 2, stap 3: explosies, schade, kogels en geluid via de index (`voor` en `na` op dezelfde sessie) | 11,6 (voor) → 7,1 (na) | 16,4 → 9,9 | – | zie "Stand van stap 3": `people`-sortering 0,14 ms (1200 lots); `foliage.blast` ~×400 en `panesWithin` ~×15 sneller bij 1200 lots; de stap zelf is in deze meting niet te scheiden van machineruis |
 
 ### Spreiding tussen seeds (800 lots)
 

@@ -3,6 +3,7 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import { TOWN_SHADOW_LAYER } from '../core/layers';
 import { hash32, Rng } from '../core/rng';
+import { StaticGrid } from '../core/spatial';
 import type { GameModule } from '../core/module';
 import { mergeSettings } from '../core/settings';
 import type { World } from '../core/world';
@@ -121,6 +122,10 @@ export class FoliageModule implements GameModule {
   private burnt = 0;
   private readonly material = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.92 });
   private world!: World;
+  /** The `plants` layer of the spatial index: each plant's ground point, by its index in `plants`. */
+  private index: StaticGrid | null = null;
+  /** Reused list of what the index found (`core/spatial.ts`). */
+  private readonly nearby: number[] = [];
   private body: RAPIER.RigidBody | null = null;
   /** Collider handles of tree trunks, for the pistol. */
   readonly trunks = new Set<number>();
@@ -144,6 +149,8 @@ export class FoliageModule implements GameModule {
 
   init(world: World): void {
     this.world = world;
+    // Before any plant: each one is put in by its index in `plants`.
+    this.index = world.spatial.register('plants', new StaticGrid(world.spatial.bounds));
     this.settings = mergeSettings(FOLIAGE_SETTINGS, world.city.settings?.foliage, 'settings.foliage');
     const rng = world.rng.fork('foliage');
     for (const s of SPECIES) this.shapes[s] = buildShapes(s, this.settings[s].variants, rng.fork(s), this.settings);
@@ -191,6 +198,7 @@ export class FoliageModule implements GameModule {
       radius: Math.max(shape.radius, shape.height / 2) * scale,
     };
     this.plants.push(plant);
+    this.index!.insert(this.plants.length - 1, spot.x, spot.z, spot.x, spot.z);
     if (spot.pit !== undefined) {
       const h = this.settings.street.pit / 2;
       const c = Math.cos(spot.pit) * h;
@@ -469,18 +477,24 @@ export class FoliageModule implements GameModule {
    * fire; trees within `leaves` lose some leaves.
    */
   blast(at: THREE.Vector3, r: { bushes: number; fell: number; burn: number; leaves: number }): { blown: Plant[]; felled: Plant[]; lit: Plant[]; shaken: Plant[] } {
+    const widest = Math.max(r.bushes, r.fell, r.burn, r.leaves);
     const near = (p: Plant, reach: number) => !p.gone && Math.hypot(p.x - at.x, p.z - at.z) <= reach && at.y - p.y < p.radius * 2 + reach;
-    const blown = this.plants.filter((p) => p.species === 'bush' && near(p, r.bushes));
+    // The plants the index has within the widest reach, in list order: each pass below takes its own
+    // (`near`, the same test as ever) from these. Nothing is ever un-gone, so none is missed.
+    const ids = this.index!.queryRadius(at.x, at.z, widest, this.nearby);
+    if (this.world.spatialAudit.on) this.world.checkSpatial(ids, this.plants.length, (id) => !this.plants[id].gone && Math.hypot(this.plants[id].x - at.x, this.plants[id].z - at.z) <= widest);
+    const plants = ids.map((id) => this.plants[id]);
+    const blown = plants.filter((p) => p.species === 'bush' && near(p, r.bushes));
     for (const p of blown) {
       p.gone = true;
       this.stopBurning(p);
     }
-    const felled = this.plants.filter((p) => p.species === 'tree' && near(p, r.fell));
+    const felled = plants.filter((p) => p.species === 'tree' && near(p, r.fell));
     for (const p of felled) {
       p.gone = true;
       this.stopBurning(p);
     }
-    const lit = this.plants.filter((p) => near(p, r.burn) && p.burning === undefined && !p.burnt);
+    const lit = plants.filter((p) => near(p, r.burn) && p.burning === undefined && !p.burnt);
     for (const p of lit) {
       p.burning = 0;
       this.burning.push(p);
@@ -490,7 +504,7 @@ export class FoliageModule implements GameModule {
       });
       this.world.sound.emit('ignite', p.x, p.y + p.radius, p.z);
     }
-    const shaken = this.plants.filter((p) => p.species === 'tree' && near(p, r.leaves) && !lit.includes(p));
+    const shaken = plants.filter((p) => p.species === 'tree' && near(p, r.leaves) && !lit.includes(p));
     // Draw anew, though the camera has not moved.
     for (const p of [...blown, ...felled, ...lit]) this.changed(p);
     if (blown.length || felled.length) this.townShadowDirty = true;

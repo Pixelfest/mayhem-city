@@ -28,7 +28,7 @@
       "src": ["src/cars/", "src/bicycles/", "src/services/", "src/fire/"]
     },
     "buildings": {
-      "specs": ["buildings", "publicBuildings", "rocket", "nuke", "groundFires"],
+      "specs": ["buildings", "publicBuildings", "rocket", "nuke", "groundFires", "spatial"],
       "src": ["src/buildings/", "src/blast/", "src/nuke/", "src/fuel/", "src/foliage/", "src/world/", "src/weapon/launcher.ts", "src/weapon/launcherModel.ts", "src/weapon/cast.ts", "src/game/nukePanel.ts", "src/game/shockRipple.ts"]
     },
     "people": {

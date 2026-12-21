@@ -227,10 +227,14 @@ export class Traffic {
     return true;
   }
 
-  /** A blast at (x, z): cars close by stop hard and stand still for a while. */
-  blast(x: number, z: number): void {
+  /**
+   * A blast at (x, z): cars close by stop hard and stand still for a while. `near` lists the drivers
+   * (by index) the spatial index has close to (x, z), in index order; the test is the same as ever.
+   */
+  blast(x: number, z: number, near: readonly number[]): void {
     const t = this.s.traffic;
-    for (const d of this.drivers) {
+    for (const i of near) {
+      const d = this.drivers[i];
       if (d.stun !== Infinity && Math.hypot(d.x - x, d.z - z) < t.blastReach) d.stun = t.blastStop;
     }
   }

@@ -166,8 +166,10 @@ later. Damage: see [Damage](#damage) below.
   people module's blast knockdown); at `runOver.kill` m/s and over they die, slower `slowDie` of
   them; those who live lose a hand, a foot or a limb, as when a blast knocks someone down.
   Children only run.
-  When any car flees, the people are put in 4 m cells once that step and each fleeing car looks
-  only at the cells round it, in the crowd's order (as before, without a look at everyone per car).
+  When any car flees, each fleeing car asks the `people` layer of the spatial index for the people
+  within its reach, in the crowd's order (see [Finding what is near](explosions.md#finding-what-is-near)).
+- **Blasts** (`cars.blast`, the traffic's `blast`): the `cars` and `drivers` layers give the cars and
+  drivers close to the blast; each keeps its own distance test.
 - Tests: `mc.shootCar(id, 'door' | 'window', gun)` aims at the side of a car facing you;
   `mc.cars()` gives each car's `health`, `hits`, `broken` of `panes`, its holes in the world
   (`holes`) and `state` (`flee`, `burning`, `wrecked`); `snapshot().cars` counts `fleeing`, `damaged`,

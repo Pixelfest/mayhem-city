@@ -422,7 +422,7 @@ export interface MovingOptions {
 export class MovingGrid extends Grid {
   private readonly source: MovingSource;
   private readonly tick: () => number;
-  private readonly reach: number;
+  private reach: number;
   private readonly slack: number;
   private xs = new Float64Array(0);
   private zs = new Float64Array(0);
@@ -453,6 +453,11 @@ export class MovingGrid extends Grid {
   /** Someone was moved further than a step's walk or drive (teleported, put in a car): sort anew. */
   invalidate(): void {
     this.binnedAt = NaN;
+  }
+
+  /** A bigger reach for an item (a taller person): only ever widens what a query looks at. */
+  widen(reach: number): void {
+    if (reach > this.reach) this.reach = reach;
   }
 
   /** Each item's position as last sorted (NaN: left out). For tests and the debug view. */
@@ -490,7 +495,8 @@ export class MovingGrid extends Grid {
   }
 
   protected prepare(): void {
-    this.fresh = this.binnedAt !== this.tick();
+    // Anyone added since the last sort (a service spawns someone mid-step) is in no cell yet.
+    this.fresh = this.binnedAt !== this.tick() || this.source.count() !== this.items;
     if (this.fresh) this.bin();
   }
 
@@ -541,6 +547,23 @@ export class MovingGrid extends Grid {
     this.boxed = true;
     return b;
   }
+}
+
+/**
+ * What an index answer missed (`?spatialCheck=1` compares it with a full scan): how many of the ids
+ * in 0 … count − 1 that `wanted` takes are not in `found`, plus one for each place `found` is not
+ * strictly ascending. `wanted` must be the consumer's own test, pure: no rng, no state, no meshes.
+ */
+export function missingFromIndex(found: readonly number[], count: number, wanted: (id: number) => boolean): number {
+  let missing = 0;
+  for (let k = 1; k < found.length; k++) if (found[k] <= found[k - 1]) missing++;
+  let k = 0;
+  for (let id = 0; id < count; id++) {
+    if (!wanted(id)) continue;
+    while (k < found.length && found[k] < id) k++;
+    if (found[k] !== id) missing++;
+  }
+  return missing;
 }
 
 /**

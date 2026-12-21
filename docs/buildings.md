@@ -244,6 +244,10 @@ town: it is only built when asked for (city file `style`, URL `&style=`, `withSt
 
 ## Damage to buildings
 
+Which buildings `damage`, `expectNear` and `prefetchNear` look at, and which panes `panesWithin`
+looks at, come from the `buildings` layer of the spatial index (a building's box; a building leaves
+the index when the nuke strips it of all its panes). See [Finding what is near](explosions.md#finding-what-is-near).
+
 A building stays one merged shell until something damages it. All damage goes through one call,
 `BuildingsModule.damage({ point, normal, radius, power })`, so any weapon can use it at its own
 scale: a rocket is radius 1.1 m and power 7 m/s (`BLAST_SETTINGS.hole`), a bigger blast just

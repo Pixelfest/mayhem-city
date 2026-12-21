@@ -7,6 +7,7 @@ import type { GameModule } from '../core/module';
 import type { Rng } from '../core/rng';
 import { mergeSettings } from '../core/settings';
 import type { World } from '../core/world';
+import { MovingGrid } from '../core/spatial';
 import { personCapsule, type Person, type PeopleModule } from '../people/people';
 import type { Gun } from '../people/damage';
 import { rigOf } from '../people/personModel';
@@ -31,6 +32,9 @@ interface Bicycle {
 export class BicyclesModule implements GameModule {
   readonly id = 'bicycles';
   private readonly bikes: Bicycle[] = [];
+  /** The `bicycles` layer of the spatial index (frames' ground points), set in init. */
+  private frameLayer: MovingGrid | null = null;
+  private readonly near: number[] = [];
   private readonly byCollider = new Map<number, Bicycle>();
   private readonly group = new THREE.Group();
   private settings = BICYCLE_SETTINGS;
@@ -43,6 +47,19 @@ export class BicyclesModule implements GameModule {
     this.world = world;
     const specs = world.city.bicycles ?? [];
     this.settings = mergeSettings(BICYCLE_SETTINGS, world.city.settings?.bicycles, 'settings.bicycles');
+    // The frames' ground points, for blasts; a frame moves about as fast as its driver (at most the speed cap).
+    const top = Math.max(this.settings.speed, this.settings.damage.escapeSpeed) * world.clock.baseStep;
+    this.frameLayer = world.spatial.register('bicycles', new MovingGrid(world.spatial.bounds, {
+      count: () => this.bikes.length,
+      positions: (xs, zs, n) => {
+        for (let i = 0; i < n; i++) {
+          const bike = this.bikes[i];
+          if (bike.removed) continue;
+          xs[i] = bike.model.root.position.x;
+          zs[i] = bike.model.root.position.z;
+        }
+      },
+    }, { tick: () => world.clock.frame, slack: top }));
     if (!specs.length) return;
     const traffic = this.cars.traffic;
     if (!traffic) throw new Error('Bicycles need a lane network');
@@ -122,10 +139,18 @@ export class BicyclesModule implements GameModule {
   /** Capture frame targets when the wave starts, just as the blast does for people. */
   blastTargets(at: THREE.Vector3, gibRadius: number, shielded: (point: THREE.Vector3) => boolean,
     riderDistance: (rider: Person) => number | undefined) {
-    return this.bikes.flatMap(bike => {
-      if (bike.removed) return [];
+    const pointOf = (bike: Bicycle) => {
       const point = bike.model.root.position.clone();
       point.y += bike.driver.gone ? 0 : this.settings.wheelRadius;
+      return point;
+    };
+    // The frames the index has within reach of the blast (in list order), then the same tests as ever.
+    const ids = this.frameLayer!.queryRadius(at.x, at.z, this.settings.damage.blastReach, this.near);
+    if (this.world.spatialAudit.on) this.world.checkSpatial(ids, this.bikes.length, (id) => !this.bikes[id].removed && at.distanceTo(pointOf(this.bikes[id])) <= this.settings.damage.blastReach);
+    return ids.flatMap(id => {
+      const bike = this.bikes[id];
+      if (bike.removed) return [];
+      const point = pointOf(bike);
       const distance = at.distanceTo(point);
       if (distance > this.settings.damage.blastReach || shielded(point)) return [];
       // The rider's injury is resolved before this blast can move them off the frame.
@@ -205,6 +230,8 @@ export class BicyclesModule implements GameModule {
       }
     }
     rider.mesh.position.copy(chosen);
+    // Set down a few metres off: not a walk, so the people index sorts them anew.
+    this.people.moved();
     centre.copy(chosen).y += cap.centerY;
     rider.body.setTranslation(centre, false);
     rider.body.setNextKinematicTranslation(centre);

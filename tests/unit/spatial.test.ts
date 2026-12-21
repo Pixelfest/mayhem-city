@@ -3,6 +3,7 @@ import { Rng } from '../../src/core/rng';
 import {
   MovingGrid,
   SpatialLayers,
+  missingFromIndex,
   StaticGrid,
   boxDistance,
   segmentBoxDistance,
@@ -287,5 +288,37 @@ describe('SpatialLayers', () => {
     expect(() => layers.get('bicycles')).toThrow(/Known: buildings/);
     expect(() => layers.register('buildings', new StaticGrid(BOUNDS))).toThrow();
     expect(layers.names()).toEqual(['buildings']);
+  });
+});
+
+describe('audit and growth', () => {
+  it('missingFromIndex counts wanted ids that are not listed, and unsorted lists', () => {
+    const wanted = (id: number) => id % 3 === 0;
+    expect(missingFromIndex([0, 3, 6, 9], 10, wanted)).toBe(0);
+    // 6 is wanted and missing; a superset is fine.
+    expect(missingFromIndex([0, 3, 9, 1], 10, wanted)).toBe(2);
+    expect(missingFromIndex([3, 0, 6, 9], 10, wanted)).toBeGreaterThan(0);
+    expect(missingFromIndex([], 0, wanted)).toBe(0);
+  });
+
+  it('rebins when someone is added after the sort in the same step', () => {
+    const p = { x: [10, 500], z: [0, 0] };
+    const grid = moving(p, { tick: () => 1, reach: 0, slack: 0, cell: 32 });
+    expect(grid.queryRadius(10, 0, 5, [])).toEqual([0]);
+    // Added mid-step (no new tick, no invalidate): found at once.
+    p.x.push(12);
+    p.z.push(0);
+    expect(grid.queryRadius(10, 0, 5, [])).toEqual([0, 2]);
+  });
+
+  it('widen only ever grows the reach', () => {
+    const p = { x: [0], z: [0] };
+    const grid = moving(p, { tick: () => 1, reach: 2, slack: 0 });
+    grid.widen(1);
+    grid.widen(5);
+    grid.widen(3);
+    // Reach 5 m: a point 5 m away is still listed, one 7 m away is not.
+    expect(grid.queryRadius(5, 0, 0, [])).toEqual([0]);
+    expect(grid.queryRadius(7, 0, 0, [])).toEqual([]);
   });
 });
