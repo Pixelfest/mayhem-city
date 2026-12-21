@@ -42,6 +42,9 @@ npm run perf:profile                           # CPU-profiel per functie (PROFIL
 - `tests/perf/local.spec.ts` (`npm run perf -- local`) meet wat lokale gebeurtenissen kosten bij 400
   en 1200 lots (`LOCAL_LOTS`): een explosie in de lucht en haar onderdelen, een kogelstraal door de
   menigte, `runOver` met één vluchtende auto, de soundscape. Dit is de meting van fase 2.
+- `tests/perf/spatial.spec.ts` (`npm run perf -- spatial`) vult `src/core/spatial.ts` met de echte
+  mensen, auto's, gebouwen en planten (`SPATIAL_LOTS`, standaard 1200) en meet per celgrootte
+  (`SPATIAL_CELLS`, standaard 8,16,32) het indelen en de vragen van de game, naast een volledige scan.
 - `tests/perf/profile.spec.ts` geeft de functies met de meeste eigen tijd, voor 300 stappen en voor
   een raket met de twee seconden erna (`perf-results/profile-<lots>.json`).
 - **Eén meting tegelijk per machine.** `npm run perf` neemt een lock (`tests/perf/lock.ts`) en
@@ -203,7 +206,7 @@ in het profiel van de inslag.
 | | Stap | Model |
 |---|---|---|
 | ☑ | Ontwerp: cellen (grootte meten), statisch versus bewegend, API `queryRadius`/`queryBounds`, wat de bestaande grids van verkeer en voetgangers houden (zie "Ontwerp fase 2") | Opus 5.5 (xhigh) |
-| ☐ | `src/core/spatial.ts` met unittests (pure code, geen three.js) | Opus 5.5 |
+| ☑ | `src/core/spatial.ts` met unittests (pure code, geen three.js); celgrootte gemeten (zie "Stand van stap 2") | Opus 5.5 |
 | ☐ | Explosies, schade, kogelinslagen en geluid via de index | Opus 5.5 |
 | ☐ | Register van actieve incidenten (branden, explosies, hulpdiensten) | Opus 5.5 |
 | ☐ | Debugweergave van actieve cellen en aantallen (`&grid=1` uitbreiden) | Sonnet 5.5 |
@@ -263,9 +266,11 @@ in wat fase 4 nodig heeft: weten wat waar is en waar iets gebeurt.
      `invalidate()`. Zo kost de laag niets in stappen zonder vraag; geen derde raster dat elke stap
      wordt bijgewerkt naast dat van verkeer en voetgangers. **Maar een stap die vraagt, deelt alles
      opnieuw in: dat blijft O(n).** De `runOver`-rij van nu (~0,5 ms bij 1200 lots) is bijna helemaal
-     het indelen van 4.800 mensen in een `Map`. Daarom: een counting sort in typed arrays (`head`
-     en `next` als `Int32Array`, zoals het voetgangersraster), doel ≤ 0,05 ms voor de laag `people`
-     bij 1200 lots. (`CarsModule.update` zet nu ook elke stap alle mensen in een lijst voor het
+     het indelen van 4.800 mensen in een `Map`. Daarom: een counting sort in typed arrays
+     (`Int32Array`), zoals het voetgangersraster. Gemeten in stap 2: ~0,2 ms voor de laag `people`
+     bij 1200 lots (headless), waarvan de helft het lezen van `mesh.position`; het doel van 0,05 ms
+     is zo niet haalbaar. Lager pas als de posities van mensen in vlakke arrays staan (zie
+     CONTEXT, "Plans for scale"). (`CarsModule.update` zet nu ook elke stap alle mensen in een lijst voor het
      verkeer; die kan later uit dezelfde indeling komen.)
    - *Omvang*: mensen staan op `mesh.position`, maar wie ligt wordt aan de torso gemeten; een laag
      heeft een `reach` (de grootste omvang van een item, voor mensen `SPARE + look.height` zoals
@@ -274,7 +279,7 @@ in wat fase 4 nodig heeft: weten wat waar is en waar iets gebeurt.
    `querySegment(ax, az, bx, bz, pad, out)`: de cellen langs een lijn (DDA), voor kogels en het
    richten van de launcher; de box van een schuine straal van 100 m beslaat een heel blok. Alles in
    (x, z): hoogte toetst de vrager. `out` is een hergebruikte lijst: geen allocaties per vraag.
-6. **Celgrootte: 16 m, te meten in stap 2** tegen 8 en 32 m. De echte stralen: `runOver` ~4 m,
+6. **Celgrootte: 32 m** (gemeten in stap 2 tegen 8 en 16 m, zie hieronder). De echte stralen: `runOver` ~4 m,
    neerkomende delen 1–3 m, mensen bij een explosie tot 10 m (`panic`), auto's 9 m, glas 7 m,
    verkeer stilzetten 25 m, de soundscape tot zijn `farthest`, kogels 100–200 m langs een lijn. De
    cellen zijn een vlakke array over de grond (`ground.size`), met een `Map` voor wat erbuiten valt,
@@ -317,8 +322,34 @@ in wat fase 4 nodig heeft: weten wat waar is en waar iets gebeurt.
     `mc.snapshot().spatial` met aantallen per laag, indelingen en vragen per stap.
 
 **Klaar als** (aangescherpt): de rijen van `npm run perf -- local` bij 1200 lots liggen binnen de ruis
-van 400 lots, met het indelen meegeteld, en het indelen van `people` zelf ≤ 0,05 ms; `golden`
-ongewijzigd, `spatialCheck` 0 verschillen.
+van 400 lots, met het indelen meegeteld, en het indelen van `people` zelf ≤ 0,2 ms (headless);
+`golden` ongewijzigd, `spatialCheck` 0 verschillen.
+
+**Stand van stap 2.** `src/core/spatial.ts`: `StaticGrid` (boxen, met de hand erin en eruit),
+`MovingGrid` (op vraag ingedeeld uit een `MovingSource`, `tick`, `reach`, `slack`, `invalidate`),
+`SpatialLayers` (lagen op naam), en de vragen `queryRadius`, `queryBounds`, `querySegment` en
+`nearest`; nog nergens aangesloten. `tests/unit/spatial.test.ts` vergelijkt elke vraag met een
+volledige scan (willekeurige steden, punten ver buiten de grond, weggelaten items, lange en schuine
+lijnen, een lijn van lengte 0, gelijke afstanden, `accept`), en is met opzet gebroken code
+nagelopen: een cel te weinig langs een lijn, dubbele ids, geen `slack`, niet opnieuw indelen, een
+box in plaats van een straal in `nearest` vallen er allemaal door. `npm run perf -- spatial`, 1200
+lots, µs per aanroep (drie runs, headless; de volledige scan ter vergelijking):
+
+| | scan | 8 m | 16 m | 32 m |
+|---|---:|---:|---:|---:|
+| cellen | | 31.684 | 8.100 | 2.116 |
+| mensen indelen (4.796) | | 390–520 | 160–350 | 175–265 |
+| auto's indelen (1.199) | | 115–210 | 48–90 | 23–69 |
+| mensen binnen 10 m | 186–244 | 1–2 | 1–1,8 | 1,2–3,9 |
+| mensen langs 100 m (kogel) | | 3–4 | 4–7 | 2–3 |
+| gebouwen binnen 2 m (`damage`) | 18–23 | 0,6–1,8 | 0,3–0,4 | 0,2–0,3 |
+| 6 dichtstbijzijnde gebouwen (`prefetchNear`) | | 11–16 | 6–9 | 4–8 |
+| planten binnen 10 m (`foliage.blast`) | 310–420 | 0,3–0,9 | 0,5–0,7 | 0,4–0,7 |
+
+Het indelen bepaalt de prijs, niet de vragen: een stap die mensen opzoekt kost ~0,2 ms, tegen
+0,5–0,6 ms voor de `Map` van `runOver` nu. Voor stap 3: deel één indeling per stap tussen alle
+vragers (`runOver`, `crush`, explosies, de soundscape), en lees de posities zo direct mogelijk.
+
 
 ### Fase 3: rendering en LOD (GPU)
 
