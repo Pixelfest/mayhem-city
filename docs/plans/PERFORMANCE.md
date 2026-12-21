@@ -639,6 +639,20 @@ keuze over hoe ver je volle beweging ziet, niet iets voor deze stap.
   brand ver weg en iedereen daar beslist elke stap; `lod-flee`: het incident gaat mee, de auto beslist
   elke stap en zijn cel is vol).
 
+**Gemeten (batch A, 4.3 + 4.4 samen)**: `BASELINE_LOTS=800,1200`, seed 1, LOD aan, één run direct
+vooraf en één na `test:all`, machine rustig (geen andere sessie of test; de ruis is ~5–10%, zie
+4.2). Vóór → na:
+
+| | 800 lots | 1200 lots |
+|---|---:|---:|
+| Stap gemiddeld (ms) | 7,07 → 5,12 | 10,31 → 7,60 |
+| Stap p95 (ms) | 10,0 → 9,6 | 13,9 → 11,6 |
+| `cars.update` (ms) | 3,49 → 1,82 | 4,97 → 2,79 (verwacht ~2,7) |
+| Rapier (ms) | 2,13 → 1,38 | 2,95 → 2,08 (verwacht −0,9: −0,87) |
+
+Beide verwachtingen gehaald. De doelen van fase 4 (≤ 6 en ≤ 8 ms) worden in deze ene run gehaald;
+het "klaar als" (mediaan van drie, de drukke meting) hoort bij 4.8.
+
 **Stand van stap 4.4.** Gebouwd volgens punt 2 (Rapier, a) van het ontwerp:
 
 - *Bodies uit*: een rijdende auto en een fietsframe op niveau 2 krijgen `setEnabled(false)` (de body
@@ -1068,6 +1082,7 @@ Fase 0 ──┬── 1a traffic.ts ──── 1b carsModule.ts (sync) ──
 | 21-12-2026 | Fase 2, stap 5: debugweergave (uit; voor → na, drie paren) | 10,05 → 10,59 · 8,71 → 9,07 · 7,48 → 7,20 | 13,9 → 14,6 · 12,2 → 11,5 · 10,6 → 10,4 | – | binnen de ruis van de machine; zie "Stand van stap 5" |
 | 21-12-2026 | Fase 2, alle stappen af: nieuwe referentie (`reference.json`, `BASELINE_LOTS=all`) | 7,22 | 10,2 | 11,05 | seed 1; 200 lots 1,91, 400 lots 3,55 ms. De "klaar als" van `people.cast`, `runOver` en `cars.blast` staat nog open (fase 4, zie "Stand van stap 3") |
 | 21-12-2026 | Fase 4, stap 4.2: niveaus en ritme, wandelaars 1/2/8 (vóór → na, mediaan van drie) | 7,08 → 6,97 | 9,9 → 9,9 | 10,75 → 10,09 | `pedestrians.update` 1,45 → 1,20 (800) en 2,20 → 1,76 ms (1200); aan tegen uit in één run 1,10/2,16 en 1,71/3,56 ms. Verwacht ~1,4 bij 1200: niveau 0 reikt verder dan de oude 80 m, zie "Stand van stap 4.2" |
+| 21-12-2026 | Fase 4, batch A (4.3 + 4.4): ver verkeer beslist 1/2/4, verre auto's zonder actieve body (vóór → na, één run elk) | 7,07 → 5,12 | 10,0 → 9,6 | 10,31 → 7,60 | `cars.update` 3,49 → 1,82 (800) en 4,97 → 2,79 ms (1200); Rapier 2,13 → 1,38 en 2,95 → 2,08 ms. Zie "Stand van stap 4.3" en "Stand van stap 4.4" |
 
 ### Spreiding tussen seeds (800 lots)
 
