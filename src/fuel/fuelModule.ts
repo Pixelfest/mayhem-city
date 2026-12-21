@@ -83,6 +83,10 @@ export class FuelModule implements GameModule {
       if (station.phase === 'idle') {
         station.phase = 'burning';
         station.age = 0;
+        // The tanks and their after-blasts will go: buildings in their reach are broken up ahead.
+        const s = this.settings;
+        this.blast.expect(station.centre.clone().setY(this.ground + s.main.height), s.main.scale);
+        this.blast.expect(station.centre, s.secondary.scale, s.secondary.spread);
       }
     }
   }

@@ -228,6 +228,7 @@ export class Game {
       smoke: (at, velocity, size, life, color) => blast.smoke(at, velocity, size, life, color),
       flame: (at, velocity, size, life, color) => blast.flame(at, velocity, size, life, color),
       explode: (point) => blast.explode({ point, normal: up, collider: null }),
+      expect: (point) => blast.expect(point),
     };
     cars.applyDetail(DETAIL[o.detail]);
     blast.applyDetail(DETAIL[o.detail]);

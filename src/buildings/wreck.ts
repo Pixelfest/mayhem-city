@@ -45,6 +45,8 @@ export class Wreck {
   private readonly grid = new Map<number, number[]>();
   private readonly storeyArea: number[];
   private readonly storeys: number;
+  /** The parts of each storey, in order. */
+  private readonly byStorey: number[][];
 
   constructor(
     readonly plan: BuildingPlan,
@@ -61,8 +63,10 @@ export class Wreck {
     this.failed = new Array(this.storeys).fill(false);
     this.sideFailed = f.sideArea.map((sides) => sides.map(() => false));
     this.storeyArea = new Array(this.storeys).fill(0);
+    this.byStorey = Array.from({ length: Math.max(this.storeys, 1) }, () => []);
     f.parts.forEach((p, i) => {
       this.storeyArea[p.storey] += p.area;
+      (this.byStorey[p.storey] ??= []).push(i);
       const b = p.box;
       this.area[0] = Math.min(this.area[0], b[0]);
       this.area[1] = Math.min(this.area[1], b[2]);
@@ -84,7 +88,7 @@ export class Wreck {
       group.add(mesh);
       this.dirty.add(k);
     }
-    this.redraw();
+    // Drawn with the next frame (`redraw`).
   }
 
   get standingCount(): number {
@@ -104,30 +108,50 @@ export class Wreck {
     this.next = Math.min(this.next, this.s.wave);
   }
 
-  /** Redraw the storeys that changed. */
+  /**
+   * Redraw the storeys that changed. Only drawing: the module calls it once per drawn frame, and
+   * nothing in the simulation reads the meshes.
+   */
   redraw(): void {
+    const box = new THREE.Box3();
     for (const k of this.dirty) {
+      const parts = this.byStorey[k] ?? [];
       let n = 0;
-      this.f.parts.forEach((p, i) => {
-        if (this.standing[i] && p.storey === k) n += p.position.length;
-      });
+      box.makeEmpty();
+      for (const i of parts) {
+        if (!this.standing[i]) continue;
+        const p = this.f.parts[i];
+        n += p.position.length;
+        const b = p.box;
+        box.expandByPoint(new THREE.Vector3(b[0], b[1], b[2])).expandByPoint(new THREE.Vector3(b[3], b[4], b[5]));
+      }
       const position = new Float32Array(n);
       const color = new Float32Array(n);
       let at = 0;
-      this.f.parts.forEach((p, i) => {
-        if (!this.standing[i] || p.storey !== k) return;
+      for (const i of parts) {
+        if (!this.standing[i]) continue;
+        const p = this.f.parts[i];
         position.set(p.position, at);
         color.set(p.color, at);
         at += p.position.length;
-      });
+      }
       const geo = new THREE.BufferGeometry();
       geo.setAttribute('position', new THREE.BufferAttribute(position, 3));
       geo.setAttribute('color', new THREE.BufferAttribute(color, 3));
-      geo.computeBoundingSphere();
+      // Round the parts' boxes: much cheaper than over every corner, a little larger at most.
+      geo.boundingSphere = n ? box.getBoundingSphere(new THREE.Sphere()) : new THREE.Sphere();
       this.meshes[k].geometry.dispose();
       this.meshes[k].geometry = geo;
     }
     this.dirty.clear();
+  }
+
+  /** Every part whose footprint cell (1 m) lies in x0…x1, z0…z1, standing or not, in order. */
+  partsIn(x0: number, z0: number, x1: number, z1: number): number[] {
+    const found = new Set<number>();
+    for (let x = Math.floor(x0); x <= Math.floor(x1); x++)
+      for (let z = Math.floor(z0); z <= Math.floor(z1); z++) for (const i of this.grid.get(gridKey(x, z)) ?? []) found.add(i);
+    return [...found].sort((a, b) => a - b);
   }
 
   /** The top of the highest standing part under (x, z) that is no higher than y. */

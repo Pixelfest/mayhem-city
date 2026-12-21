@@ -278,7 +278,9 @@ passes a bigger radius. Numbers in `BUILDING_SETTINGS.damage` (`settings.buildin
   most four) break buildings up, one each at a time: first what a nuke is coming for
   (`prepareParts`), then what a rocket or your aim is on (when you fire, and every 0.25 s while you aim the
   launcher), then, while you hold the launcher, the six whole buildings nearest you
-  (`prefetchNear`), nearest first. Only those parts are kept. When the rocket arrives the parts are
+  (`prefetchNear`), nearest first. A car that catches fire (it will blow up) and a fuel station
+  whose pumps start burning (its tanks will go) do the same for the buildings their blasts would
+  break up (`BlastModule.expect`, `expectNear`). Only those parts are kept. When the rocket arrives the parts are
   usually ready; if not, the same function runs on the spot (a big building: 60 to 300 ms in one
   step). The result is the same either way, so the game stays repeatable; only the wait differs.
   Four rockets into the 400-lot town (live, this laptop): every building ready, worst frame 70 ms
@@ -340,6 +342,10 @@ passes a bigger radius. Numbers in `BUILDING_SETTINGS.damage` (`settings.buildin
 - **Small rubble and chunks of people** (`blast/scatter.ts`) that lay on a part that went fall to
   what is under it now (`Scatter.unsettle`, once per step for every place a part went).
 - **Glass:** a pane is tied to every wall part under it, and goes as soon as any of them goes.
+  Which parts those are, the wreck's 1 m grid tells (`Wreck.partsIn`), not a look at every part.
+- **Drawing a wreck:** its storeys that changed are redrawn once per drawn frame (`sync`), not
+  every step; the simulation never reads those meshes. Each storey keeps its list of parts, and a
+  mesh's bounding sphere comes from the parts' boxes.
 - **Dust and crushing** (`blast/blastModule.ts`, `settings.blast.collapse`): parts that land hard
   raise dust (the biggest few per step); anyone under a part landing at 5 m/s or more, or under a
   big section, is killed. Children only run, the player is never hurt.

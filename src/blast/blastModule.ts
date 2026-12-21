@@ -193,6 +193,14 @@ export class BlastModule implements GameModule {
     this.glow.emit({ at, velocity, drag: 1, life, size, grow: 0.3, color });
   }
 
+  /**
+   * An explosion of `scale` will come at `point` (give or take `spread` m): buildings it would break
+   * up are broken up ahead, in the background, so the blast itself does not wait for that.
+   */
+  expect(point: THREE.Vector3, scale = 1, spread = 0): void {
+    this.buildings.expectNear(point, this.settings.hole.radius * scale, spread);
+  }
+
   explode({ point, normal, collider, scale = 1 }: Explosion): void {
     const s = this.settings;
     const id = String(++this.explosions);

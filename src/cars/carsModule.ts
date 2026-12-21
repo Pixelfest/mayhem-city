@@ -99,6 +99,8 @@ export interface CarEffects {
   smoke(at: THREE.Vector3, velocity: THREE.Vector3, size: number, life: number, color: number): void;
   flame(at: THREE.Vector3, velocity: THREE.Vector3, size: number, life: number, color: number): void;
   explode(at: THREE.Vector3): void;
+  /** It will blow up here: buildings close by are broken up ahead (in the background). */
+  expect?(at: THREE.Vector3): void;
 }
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -1151,6 +1153,7 @@ export class CarsModule implements GameModule {
     dm.extinguished = false;
     this.burningCars.add(car);
     const position = this.firePosition(car);
+    if (!this.persistentFire) this.effects?.expect?.(new THREE.Vector3(position.x, position.y, position.z));
     this.fires?.ignite({ kind: 'car', id: car.id }, position, () => {
       this.clearFire(car);
       dm.extinguished = true;

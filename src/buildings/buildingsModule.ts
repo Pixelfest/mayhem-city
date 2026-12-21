@@ -370,6 +370,8 @@ export class BuildingsModule implements GameModule {
   sync(eye: THREE.Vector3, distance: number): void {
     if (this.world) this.glassUniforms.uTime.value = this.world.clock.time; // (no world: a town without buildings)
     this.debris?.sync();
+    // Wrecks are redrawn once per drawn frame, however many steps changed them.
+    for (const w of this.wrecks) w.redraw();
     for (const c of this.chunks) c.detail.visible = c.centre.distanceTo(eye) - c.radius < distance;
   }
 
@@ -417,7 +419,16 @@ export class BuildingsModule implements GameModule {
   panesWithin(at: THREE.Vector3, radius: number): { pane: PaneRef; distance: number }[] {
     const found: { pane: PaneRef; distance: number }[] = [];
     const d = new THREE.Vector3();
-    for (const { panes } of this.buildings)
+    // A building's panes all lie in one chunk: a chunk out of reach skips them all at once.
+    let chunk: Chunk | null = null;
+    let inReach = false;
+    for (const { panes } of this.buildings) {
+      if (!panes.length) continue;
+      if (panes[0].chunk !== chunk) {
+        chunk = panes[0].chunk;
+        inReach = chunk.centre.distanceTo(at) <= chunk.radius + radius;
+      }
+      if (!inReach) continue;
       for (const pane of panes) {
         if (pane.broken || pane.chunk.centre.distanceTo(at) > pane.chunk.radius + radius) continue;
         d.subVectors(at, pane.centre);
@@ -425,6 +436,7 @@ export class BuildingsModule implements GameModule {
         const distance = Math.hypot(side, Math.max(0, Math.abs(d.y) - pane.height / 2), d.dot(pane.normal));
         if (distance <= radius) found.push({ pane, distance });
       }
+    }
     return found;
   }
 
@@ -450,6 +462,23 @@ export class BuildingsModule implements GameModule {
   expect(collider: number): void {
     const built = this.byCollider.get(collider);
     if (built && !built.wreck) this.fracturer?.expect(built.plan);
+  }
+
+  /**
+   * An explosion of `radius` (as `damage` takes it) is coming at `point`, give or take `spread` m
+   * (a burning car, a fuel station): the whole buildings it would break up are broken up in the
+   * background now, nearest first. Changes nothing here: the parts are the same either way.
+   */
+  expectNear(point: THREE.Vector3, radius: number, spread = 0): void {
+    if (!this.fracturer) return;
+    const reach = radius * 1.25 + spread;
+    const near = this.buildings
+      .filter((b) => !b.wreck && !b.gone)
+      .map((b) => ({ b, d: b.box.distanceToPoint(point) }))
+      .filter(({ d }) => d <= reach)
+      .sort((p, q) => q.d - p.d);
+    // The last one asked for goes first.
+    for (const { b } of near) this.fracturer.expect(b.plan);
   }
 
   /**
@@ -817,6 +846,7 @@ export class BuildingsModule implements GameModule {
     const world = this.world;
     const f = this.fracturer!.take(built.plan);
     this.outOfChunk(built);
+    const wreck = new Wreck(built.plan, f, this.group, this.material, this.settings.damage);
     // Each pane stays glass, on the wall parts it sits on (its middle, corners and the halfway
     // points between), and goes as soon as any of them goes: none is left hanging over a hole.
     for (const p of built.panes) {
@@ -827,10 +857,12 @@ export class BuildingsModule implements GameModule {
       const reach = Math.max(p.width, p.height) / 2 + 0.2;
       const c = p.centre;
       const close: number[] = [];
-      f.parts.forEach((part, i) => {
+      // The wreck's grid gives the parts round the pane (in order); their boxes are checked as before.
+      for (const i of wreck.partsIn(c.x - reach, c.z - reach, c.x + reach, c.z + reach)) {
+        const part = f.parts[i];
         const bx = part.box;
         if (part.side >= 0 && bx[0] <= c.x + reach && bx[3] >= c.x - reach && bx[1] <= c.y + reach && bx[4] >= c.y - reach && bx[2] <= c.z + reach && bx[5] >= c.z - reach) close.push(i);
-      });
+      }
       const on = new Set<number>();
       for (const a of [-1, -0.5, 0, 0.5, 1])
         for (const b of [-1, -0.5, 0, 0.5, 1]) {
@@ -845,7 +877,6 @@ export class BuildingsModule implements GameModule {
       this.byCollider.delete(handle);
     }
     built.colliders = [];
-    const wreck = new Wreck(built.plan, f, this.group, this.material, this.settings.damage);
     f.parts.forEach((part, i) => {
       if (!stays(part)) return;
       const desc = RAPIER.ColliderDesc.convexMesh(part.hull, prismFaces(part.hull)) ?? RAPIER.ColliderDesc.convexHull(part.hull);
@@ -1125,7 +1156,6 @@ export class BuildingsModule implements GameModule {
     this.publicSites?.updateWallSupport((id, [x, y, z]) => this.wallStands(this.byId.get(id), x, y, z));
     this.debris?.update(dt);
     this.updatePlayerFalls(dt);
-    for (const w of this.wrecks) w.redraw();
   }
 
   /** One line per building, for tests (`mc.buildings()`). */
