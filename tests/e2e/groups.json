@@ -29,7 +29,7 @@
     },
     "buildings": {
       "specs": ["buildings", "publicBuildings", "rocket", "nuke", "groundFires", "spatial", "spatialView"],
-      "src": ["src/buildings/", "src/blast/", "src/nuke/", "src/fuel/", "src/foliage/", "src/world/", "src/weapon/launcher.ts", "src/weapon/launcherModel.ts", "src/weapon/cast.ts", "src/game/nukePanel.ts", "src/game/shockRipple.ts"]
+      "src": ["src/buildings/", "src/blast/", "src/nuke/", "src/fuel/", "src/foliage/", "src/world/", "src/weapon/launcher.ts", "src/weapon/launcherModel.ts", "src/weapon/cast.ts", "src/game/nukePanel.ts", "src/game/spatialView.ts", "src/game/shockRipple.ts"]
     },
     "people": {
       "specs": ["pedestrians", "health", "wounds", "deaths", "shooting", "rifle", "mission01", "pickups"],

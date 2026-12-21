@@ -576,7 +576,7 @@ Fase 0 ──┬── 1a traffic.ts ──── 1b carsModule.ts (sync) ──
 | 21-12-2026 | Fase 2, stap 3: explosies, schade, kogels en geluid via de index (`voor` en `na` op dezelfde sessie) | 11,6 (voor) → 7,1 (na) | 16,4 → 9,9 | – | zie "Stand van stap 3": `people`-sortering 0,14 ms (1200 lots); `foliage.blast` ~×400 en `panesWithin` ~×15 sneller bij 1200 lots; de stap zelf is in deze meting niet te scheiden van machineruis |
 | 21-12-2026 | Fase 2, stap 4: incidentenregister (voor → na, zelfde sessie) | 7,18 → 6,93 | 9,5 → 10,4 | – | binnen de ruis; zie "Stand van stap 4" |
 | 21-12-2026 | Fase 2, stap 5: debugweergave (uit; voor → na, drie paren) | 10,05 → 10,59 · 8,71 → 9,07 · 7,48 → 7,20 | 13,9 → 14,6 · 12,2 → 11,5 · 10,6 → 10,4 | – | binnen de ruis van de machine; zie "Stand van stap 5" |
-| 21-12-2026 | Fase 2 klaar: nieuwe referentie (`reference.json`, `BASELINE_LOTS=all`) | 7,22 | 10,2 | 11,05 | seed 1; 200 lots 1,91, 400 lots 3,55 ms |
+| 21-12-2026 | Fase 2, alle stappen af: nieuwe referentie (`reference.json`, `BASELINE_LOTS=all`) | 7,22 | 10,2 | 11,05 | seed 1; 200 lots 1,91, 400 lots 3,55 ms. De "klaar als" van `people.cast`, `runOver` en `cars.blast` staat nog open (fase 4, zie "Stand van stap 3") |
 
 ### Spreiding tussen seeds (800 lots)
 
