@@ -37,6 +37,8 @@ npm run perf:profile                           # CPU-profiel per functie (PROFIL
 - `tests/perf/baseline.spec.ts` drukt per stadsgrootte een samenvatting en de staptijd per module
   af, en schrijft `perf-results/baseline-seed<seed>.json` (git-ignored). `perf:compare` zet die naast
   de referentie en markeert tijden die meer dan 5% (de ruis) verschoven.
+- `tests/perf/foliage.spec.ts` (`npm run perf -- foliage`) meet `foliage.sync` met een bewegende camera;
+  de basismeting tekent met een stilstaande camera en ziet die kosten niet.
 - `tests/perf/profile.spec.ts` geeft de functies met de meeste eigen tijd, voor 300 stappen en voor
   een raket met de twee seconden erna (`perf-results/profile-<lots>.json`).
 - **Eén meting tegelijk per machine.** `npm run perf` neemt een lock (`tests/perf/lock.ts`) en
@@ -177,7 +179,7 @@ die met de vorige vergeleken wordt (zelfde machine, zelfde seed).
 | ☐ | 1c. Voetgangers: `fillHash` bijwerken in plaats van opnieuw vullen, `lead`/`walk` minder werk per stap | `src/people/pedestrians/` | Opus 5.5 | `pedestrians.update` −20–40% |
 | ☐ | 1d. Explosiepiek: gebouwen naast brandende auto's en bij tankstations vooraf laten breken (`expect`/`prefetch`), en profileren waar de tijd van een voorbereide raket zit (chunk ombouwen, colliders) en waarom de stappen erna 2× zo duur zijn (puin) | `src/buildings/buildingsModule.ts`, `fracturer.ts`, `debris.ts` | Opus 5.5 | raket < 50 ms, stappen erna < 1,3× normaal |
 | ☐ | 1e. `panesWithin()` eerst op chunk filteren | `src/buildings/buildingsModule.ts` | Sonnet 5.5 | ~4 ms per explosie eraf |
-| ☐ | 1f. Vegetatie per chunk: eerst zichtbare chunks, statische instancebuffers behouden | `src/foliage/foliageModule.ts` | Sonnet 5.5 | `foliage.sync` 2 ms → < 0,5 ms |
+| ☑ | 1f. Vegetatie per chunk: eerst zichtbare chunks, statische instancebuffers behouden | `src/foliage/foliageModule.ts` | Sonnet 5.5 | `foliage.sync` 2 ms → < 0,5 ms |
 | ☐ | 1g. Volledige scans in geluid (`soundscape`) en `runOver` naar nabije objecten | `src/game/soundscape.ts`, `carsModule.ts` | Sonnet 5.5 | klein, wel nodig voor schaal |
 
 **Na fase 1 opnieuw meten** en de volgorde van fase 2–5 herzien. Verwachting: 800 lots rond 6–7 ms.
@@ -269,6 +271,7 @@ Fase 0 ──┬── 1a traffic.ts ──── 1b carsModule.ts (sync) ──
 | 21-12-2026 | Basis | 10,2 | 13,4 | 15,5 | seed 1; frame 800 lots 20–23 ms (software) |
 | 21-12-2026 | Referentie (`reference.json`) | 10,4 | 14,5 | 14,8 | `BASELINE_LOTS=all`; raket koud 460–630 ms, voorbereid 56–149 ms |
 | 21-12-2026 | Fase 0: vaste raketdoelen | 10,1 | 13,5 | 15,1 | alleen de meting veranderd; raket koud 200–370 ms, voorbereid 33–120 ms (mediaan) |
+| 21-12-2026 | 1f: vegetatie per chunk | 9,8 | 12,6 | – | stap onveranderd (oude code zelfde run: 9,6). `foliage.sync` met bewegende camera, gem./p95: boven 0,85/1,5 → 0,12/0,2 ms, first person 0,80/1,4 → 0,11/0,2 ms (`npm run perf -- foliage`) |
 
 ### Spreiding tussen seeds (800 lots)
 
