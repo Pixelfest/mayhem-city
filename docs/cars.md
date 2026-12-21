@@ -58,7 +58,10 @@ later. Damage: see [Damage](#damage) below.
   culled on its own. `carGeometries` (`model.ts`) gives each body a `paintMask` attribute, and the
   material's shader takes the car's colour only where it is 1. Wheels roll, the front ones steer.
   One InstancedMesh holds the lights that are on (brake lights, blinking indicators). Car numbers
-  are a setting and never depend on the detail level. Parked cars have a fixed box collider,
+  are a setting and never depend on the detail level. The batch and the lights are brought up to
+  date once per drawn frame (`syncDrawing`, from `Game.render`), however many steps ran; a damaged
+  car on its own meshes (its bullet holes are read by the game) and a fire engine's monitor every
+  step. Parked cars have a fixed box collider,
   driving ones a kinematic box that follows the car: you bump into them, shots stop at them.
   (Far-away cars are not drawn simpler yet: at 200 cars the batch is cheap.)
 - **City file:** `cars: [{ id, style, x, z, facing, paint?, drive?, seed? }]`; with `drive: true`
@@ -86,6 +89,12 @@ later. Damage: see [Damage](#damage) below.
   speeding up at 2 m/s², braking at 3 (6 in an emergency), keeping a 2 s gap to the car ahead, no
   overtaking. It brakes for the slowest of: the car ahead, a stop line, a crossing that is taken,
   a person in the lane, a bend.
+- **How a driver looks ahead** (speed matters: this runs for every car every step): `Traffic.index`
+  puts the people and three points per car into cells of 4 m once per step. The cells over the
+  lanes are a flat array, the lists and entries are reused from step to step. A driver samples its
+  route every 1.5 m (`sampleAt`, which does not allocate; the corner headings of each segment are
+  worked out once) and looks only in the cells that can hold something within reach of a sample.
+  Any change here must give the same result: `tests/e2e/golden.spec.ts` checks it.
 - **Rules at a junction:** a car decides at the stop line. It waits while a conflicting link is
   in use, gives way to cars arriving from its right, and turning left gives way to oncoming cars.
   If everyone waits on everyone (four at once), the one who waited longest goes. Indicators blink

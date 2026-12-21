@@ -466,6 +466,8 @@ export class Game {
     meter?.drawMark('foliage');
     this.buildings.sync(camera.position, detail.buildingDetailDistance);
     meter?.drawMark('buildings');
+    this.world.get<CarsModule>('cars')?.syncDrawing();
+    meter?.drawMark('cars');
     const firstPerson = this.rig.mode === 'fps';
     const weapon = firstPerson && this.player.health.alive ? this.weapon : null;
     if (weapon) this.viewModel.update(weapon, this.pistol, this.rifle, this.launcher, this.rig.perspective, this.renderer.sunDirection);

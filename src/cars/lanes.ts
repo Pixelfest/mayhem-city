@@ -90,25 +90,68 @@ function polyline(pts: Point[]): { pts: Point[]; cum: number[]; length: number }
 
 /** Point and unit direction `s` metres along a segment. */
 export function pointAt(seg: Pick<Segment, 'pts' | 'cum' | 'length'>, s: number): { p: Point; d: Point } {
+  sampleAt(seg, s, scratch);
+  return { p: [scratch[0], scratch[1]], d: [scratch[2], scratch[3]] };
+}
+
+const scratch = new Float64Array(4);
+
+/** Per piece i (from point i - 1 to i): the heading at its start and at its end, as x0 z0 x1 z1 at 4 i. */
+interface Corners { pts: readonly Point[]; n: number; h: Float64Array }
+const cornerCache = new WeakMap<object, Corners>();
+
+/** The corner headings of a segment's pieces (see `sampleAt`), worked out once per segment. */
+export function corners(seg: Pick<Segment, 'pts'>): Float64Array {
+  const pts = seg.pts;
+  const n = pts.length;
+  const known = cornerCache.get(seg);
+  if (known && known.pts === pts && known.n === n) return known.h;
+  const h = new Float64Array(Math.max(2, n) * 4);
+  for (let i = 1; i < n; i++) {
+    const a = pts[i - 1];
+    const b = pts[i];
+    // The heading turns smoothly: at a corner it is halfway between the pieces either side, and
+    // in between it eases from one corner's heading to the next (a car turns, it does not jump).
+    const d = unit(sub(b, a));
+    let d0 = i > 1 ? unit(add(d, unit(sub(a, pts[i - 2])))) : null;
+    let d1 = i < n - 1 ? unit(add(d, unit(sub(pts[i + 1], b)))) : null;
+    // At the ends of a curve the heading runs on as far past the piece's own as it turns at the
+    // other corner: the tangent, not the chord.
+    d0 ??= d1 ? unit(add(add(d, d), d1, -1)) : d;
+    d1 ??= unit(add(add(d, d), d0, -1));
+    h[i * 4] = d0[0];
+    h[i * 4 + 1] = d0[1];
+    h[i * 4 + 2] = d1[0];
+    h[i * 4 + 3] = d1[1];
+  }
+  cornerCache.set(seg, { pts, n, h });
+  return h;
+}
+
+/**
+ * `pointAt` without allocating: writes x, z, heading x, heading z into `out` and returns the piece
+ * it fell on. `from` is a piece to start looking at (the one returned for a smaller `s` on the same
+ * segment); the result is the same as without it. `h` is `corners(seg)`, for callers that keep it.
+ */
+export function sampleAt(seg: Pick<Segment, 'pts' | 'cum' | 'length'>, s: number, out: Float64Array | number[], from = 1,
+  h = corners(seg)): number {
   const { pts, cum } = seg;
   const t = Math.max(0, Math.min(seg.length, s));
-  let i = 1;
+  let i = from > 1 && from < cum.length && cum[from - 1] < t ? from : 1;
   while (i < cum.length - 1 && cum[i] < t) i++;
   const a = pts[i - 1];
   const b = pts[i];
   const l = cum[i] - cum[i - 1] || 1;
   const k = (t - cum[i - 1]) / l;
-  // The heading turns smoothly: at a corner it is halfway between the pieces either side, and
-  // in between it eases from one corner's heading to the next (a car turns, it does not jump).
-  const d = unit(sub(b, a));
-  let d0 = i > 1 ? unit(add(d, unit(sub(a, pts[i - 2])))) : null;
-  let d1 = i < pts.length - 1 ? unit(add(d, unit(sub(pts[i + 1], b)))) : null;
-  // At the ends of a curve the heading runs on as far past the piece's own as it turns at the
-  // other corner: the tangent, not the chord.
-  d0 ??= d1 ? unit(add(add(d, d), d1, -1)) : d;
-  d1 ??= unit(add(add(d, d), d0, -1));
-  const h = unit([d0[0] + (d1[0] - d0[0]) * k, d0[1] + (d1[1] - d0[1]) * k]);
-  return { p: [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k], d: h };
+  const d0x = h[i * 4], d0z = h[i * 4 + 1], d1x = h[i * 4 + 2], d1z = h[i * 4 + 3];
+  const hx = d0x + (d1x - d0x) * k;
+  const hz = d0z + (d1z - d0z) * k;
+  const hl = Math.hypot(hx, hz) || 1;
+  out[0] = a[0] + (b[0] - a[0]) * k;
+  out[1] = a[1] + (b[1] - a[1]) * k;
+  out[2] = hx / hl;
+  out[3] = hz / hl;
+  return i;
 }
 
 /** The heading at each end of a segment. */

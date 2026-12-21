@@ -12,7 +12,7 @@
 import type { Point } from '../core/geometry2d';
 import type { Rng } from '../core/rng';
 import { KERB_OFFSET } from '../world/roads/derive';
-import { pointAt, rightOf, type LaneGraph, type Segment } from './lanes';
+import { corners, pointAt, rightOf, sampleAt, type LaneGraph, type Segment } from './lanes';
 import type { CarSettings } from './settings';
 
 export type DriverState = 'drive' | 'yield' | 'stopped' | 'pass' | 'stunned' | 'flee';
@@ -86,9 +86,18 @@ interface Entry {
   car: TrafficObstacle | null;
 }
 
+interface Approach {
+  front: number;
+  back: number;
+  v: number;
+}
+
 const CELL = 4;
 const key = (x: number, z: number) => (Math.floor(x / CELL) + 5000) * 10000 + Math.floor(z / CELL) + 5000;
 const dot = (a: Point, b: Point) => a[0] * b[0] + a[1] * b[1];
+/** Lane-ahead samples see what is within this distance along the lane of a sample point. */
+const SAMPLE_ALONG = 0.76;
+const NONE: readonly never[] = [];
 
 export class Traffic {
   readonly drivers: Driver[] = [];
@@ -100,15 +109,72 @@ export class Traffic {
   /** Until when a walker keeps each crossing. */
   private readonly claims = new Map<number, number>();
   /** Cars coming up to each crossing in the last step: distance from the car's front to the crossing, from its back past it, speed. */
-  private approaching = new Map<number, { front: number; back: number; v: number }[]>();
-  private readonly grid = new Map<number, Entry[]>();
-  private bySeg = new Map<number, Driver[]>();
-  private occupied = new Map<number, boolean>();
+  private readonly approaching = new Map<number, Approach[]>();
+  private readonly approachLists: Approach[][] = [];
+  private readonly approachPool: Approach[] = [];
+  private approachUsed = 0;
+  /**
+   * Who stands where, in cells of CELL metres: refilled every step, but the cell lists and the
+   * entries are kept and reused (cleared lists stay, empty). Cells over the lanes (and a margin)
+   * are a flat array, cell (cx, cz) at (cx - x0) * rows + cz - z0; any further out are in `far`.
+   */
+  private readonly cells: (Entry[] | undefined)[];
+  private readonly x0: number;
+  private readonly z0: number;
+  private readonly cols: number;
+  private readonly rows: number;
+  private readonly far = new Map<number, Entry[]>();
+  /** Per segment id: `corners(segment)`. */
+  private readonly bends: Float64Array[];
+  private readonly filled: Entry[][] = [];
+  private readonly entries: Entry[] = [];
+  private entriesUsed = 0;
+  /** The widest car or obstacle in the grid this step (half width). */
+  private widest = 0;
+  /** Drivers per segment id (this step), and which lists hold any. */
+  private readonly bySeg: Driver[][] = [];
+  private readonly segsFilled: number[] = [];
+  private readonly occupied = new Map<number, boolean>();
+  /** Scratch for a step: who drives, their accelerations, a route with its first segment, a lane sample. */
+  private readonly on: Driver[] = [];
+  private readonly accs: number[] = [];
+  private readonly path: number[] = [];
+  private readonly at = new Float64Array(4);
 
   constructor(
     readonly g: LaneGraph,
     readonly s: CarSettings,
-  ) {}
+  ) {
+    let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity;
+    for (const seg of g.segments)
+      for (const [x, z] of seg.pts) {
+        minX = Math.min(minX, x);
+        minZ = Math.min(minZ, z);
+        maxX = Math.max(maxX, x);
+        maxZ = Math.max(maxZ, z);
+      }
+    if (minX > maxX) minX = minZ = maxX = maxZ = 0;
+    // A margin of a few cells: what stands just off the road is still in the array.
+    this.x0 = Math.floor(minX / CELL) - 8;
+    this.z0 = Math.floor(minZ / CELL) - 8;
+    this.cols = Math.floor(maxX / CELL) + 9 - this.x0;
+    this.rows = Math.floor(maxZ / CELL) + 9 - this.z0;
+    // Filled, not `new Array(n)`: a big array with holes would be a slow dictionary.
+    this.cells = Array.from({ length: this.cols * this.rows }, () => undefined);
+    this.bends = g.segments.map((seg) => corners(seg));
+  }
+
+  /** The entries in cell (cx, cz), if any. */
+  private cell(cx: number, cz: number): Entry[] | undefined {
+    const i = cx - this.x0, j = cz - this.z0;
+    if (i >= 0 && i < this.cols && j >= 0 && j < this.rows) return this.cells[i * this.rows + j];
+    return this.far.get((cx + 5000) * 10000 + cz + 5000);
+  }
+
+  /** The entries in the cell around (x, z), if any. */
+  private at2(x: number, z: number): Entry[] | undefined {
+    return this.cell(Math.floor(x / CELL), Math.floor(z / CELL));
+  }
 
   /** A car on `lane`, `s` metres along it. */
   add(id: string, size: { length: number; width: number; wheelbase: number; bicycleSpeed?: number }, lane: number, s: number, rng: Rng,
@@ -200,7 +266,7 @@ export class Traffic {
    */
   mayCross(crossing: number): boolean {
     const brake = this.s.traffic.brake;
-    for (const c of this.approaching.get(crossing) ?? []) {
+    for (const c of this.approaching.get(crossing) ?? NONE) {
       if (c.front < 0 && c.back > 0) return false;
       if (c.front >= 0 && c.front < (c.v * c.v) / (2 * brake) + 1) return false;
     }
@@ -212,35 +278,82 @@ export class Traffic {
   step(dt: number, people: readonly { x: number; z: number }[], obstacles: readonly TrafficObstacle[] = []): void {
     this.time += dt;
     this.index(people, obstacles);
-    const on = this.drivers.filter((d) => !d.gone);
-    const acc = on.map((d) => this.decide(d, dt));
-    on.forEach((d, i) => this.move(d, acc[i], dt));
+    const on = this.on;
+    const acc = this.accs;
+    on.length = 0;
+    for (const d of this.drivers) if (!d.gone) on.push(d);
+    acc.length = on.length;
+    for (let i = 0; i < on.length; i++) acc[i] = this.decide(on[i], dt);
+    for (let i = 0; i < on.length; i++) this.move(on[i], acc[i], dt);
+  }
+
+  private put(x: number, z: number, car: TrafficObstacle | null): void {
+    let e = this.entries[this.entriesUsed];
+    if (!e) this.entries.push((e = { x, z, car }));
+    else {
+      e.x = x;
+      e.z = z;
+      e.car = car;
+    }
+    this.entriesUsed++;
+    const cx = Math.floor(x / CELL), cz = Math.floor(z / CELL);
+    const i = cx - this.x0, j = cz - this.z0;
+    let list: Entry[] | undefined;
+    if (i >= 0 && i < this.cols && j >= 0 && j < this.rows) {
+      list = this.cells[i * this.rows + j];
+      if (!list) this.cells[i * this.rows + j] = list = [];
+    } else {
+      const k = key(x, z);
+      list = this.far.get(k);
+      if (!list) this.far.set(k, (list = []));
+    }
+    if (!list.length) this.filled.push(list);
+    list.push(e);
+  }
+
+  private putCar(d: TrafficObstacle): void {
+    for (let k = -1; k <= 1; k++)
+      this.put(d.x + d.heading[0] * d.halfLength * k * 0.9, d.z + d.heading[1] * d.halfLength * k * 0.9, d);
+    if (d.halfWidth > this.widest) this.widest = d.halfWidth;
   }
 
   private index(people: readonly { x: number; z: number }[], obstacles: readonly TrafficObstacle[]): void {
-    this.grid.clear();
-    const put = (e: Entry) => {
-      const k = key(e.x, e.z);
-      const list = this.grid.get(k);
-      if (list) list.push(e);
-      else this.grid.set(k, [e]);
-    };
-    for (const p of people) put({ x: p.x, z: p.z, car: null });
-    const addCar = (d: TrafficObstacle) => {
-      for (const k of [-1, 0, 1])
-        put({ x: d.x + d.heading[0] * d.halfLength * k * 0.9, z: d.z + d.heading[1] * d.halfLength * k * 0.9, car: d });
-    };
-    for (const d of this.drivers) if (!d.gone) addCar(d);
-    for (const obstacle of obstacles) addCar(obstacle);
-    this.bySeg = new Map();
+    for (const list of this.filled) list.length = 0;
+    this.filled.length = 0;
+    this.entriesUsed = 0;
+    this.widest = 0;
+    for (const p of people) this.put(p.x, p.z, null);
+    for (const d of this.drivers) if (!d.gone) this.putCar(d);
+    for (const obstacle of obstacles) this.putCar(obstacle);
+    for (const id of this.segsFilled) this.bySeg[id].length = 0;
+    this.segsFilled.length = 0;
     for (const d of this.drivers) {
       if (d.gone) continue;
-      const list = this.bySeg.get(d.seg);
-      if (list) list.push(d);
-      else this.bySeg.set(d.seg, [d]);
+      let list = this.bySeg[d.seg];
+      if (!list) this.bySeg[d.seg] = list = [];
+      if (!list.length) this.segsFilled.push(d.seg);
+      list.push(d);
     }
     this.occupied.clear();
-    this.approaching = new Map();
+    for (const list of this.approachLists) list.length = 0;
+    this.approachLists.length = 0;
+    this.approachUsed = 0;
+  }
+
+  /** Remember that a car comes up to `crossing` (read by `mayCross`). */
+  private approach(crossing: number, front: number, back: number, v: number): void {
+    let rec = this.approachPool[this.approachUsed];
+    if (!rec) this.approachPool.push((rec = { front, back, v }));
+    else {
+      rec.front = front;
+      rec.back = back;
+      rec.v = v;
+    }
+    this.approachUsed++;
+    let list = this.approaching.get(crossing);
+    if (!list) this.approaching.set(crossing, (list = []));
+    if (!list.length) this.approachLists.push(list);
+    list.push(rec);
   }
 
   /** Whether people stand on a crossing (or a walker keeps it). */
@@ -248,16 +361,17 @@ export class Traffic {
     const known = this.occupied.get(id);
     if (known !== undefined) return known;
     const c = this.g.crossings[id];
-    const across = rightOf(c.along);
+    const ax = c.along[0], az = c.along[1];
     const reach = this.s.traffic.zebraReach;
     let yes = (this.claims.get(id) ?? -1) > this.time;
     const r = c.halfAcross + reach + CELL;
     for (let gx = c.centre[0] - r; gx <= c.centre[0] + r && !yes; gx += CELL)
       for (let gz = c.centre[1] - r; gz <= c.centre[1] + r && !yes; gz += CELL)
-        for (const e of this.grid.get(key(gx, gz)) ?? []) {
+        for (const e of this.at2(gx, gz) ?? NONE) {
           if (e.car) continue;
-          const rel: Point = [e.x - c.centre[0], e.z - c.centre[1]];
-          if (Math.abs(dot(rel, c.along)) <= c.halfAlong + 0.3 && Math.abs(dot(rel, across)) <= c.halfAcross + reach) {
+          const rx = e.x - c.centre[0], rz = e.z - c.centre[1];
+          // Along the street, and across it (rightOf(along) is [-az, ax]).
+          if (Math.abs(rx * ax + rz * az) <= c.halfAlong + 0.3 && Math.abs(rx * -az + rz * ax) <= c.halfAcross + reach) {
             yes = true;
             break;
           }
@@ -315,7 +429,10 @@ export class Traffic {
     };
     const look = t.lookAhead + (v * v) / (2 * t.brake) + d.halfLength;
     if (!d.destination) this.extend(d, look + 20);
-    const path = [d.seg, ...d.route];
+    const path = this.path;
+    path.length = 0;
+    path.push(d.seg);
+    for (const id of d.route) path.push(id);
     let best = 0;
     let cause = 'free';
     let personAhead = Infinity;
@@ -387,10 +504,7 @@ export class Traffic {
         const end = off + h.s1;
         const front = start - d.halfLength;
         if (front > look) continue;
-        const list = this.approaching.get(h.crossing);
-        const rec = { front, back: end + d.halfLength, v };
-        if (list) list.push(rec);
-        else this.approaching.set(h.crossing, [rec]);
+        this.approach(h.crossing, front, end + d.halfLength, v);
         if (!fleeing && front > -0.3 && this.isOccupied(h.crossing)) take(idm(front - 1, 0, 0.05, 0.6), 'crossing');
       }
       off += seg.length;
@@ -403,27 +517,45 @@ export class Traffic {
     const end = Math.min(look, reach);
     let k = 0;
     let base = -d.s;
+    let piece = 1;
+    const at = this.at;
+    // Nothing further than this from a sample point can count (along or to the side), so cells
+    // beyond it are skipped; the cells that are looked at, and their order, stay the same.
+    const side0 = d.halfWidth + Math.max(0.5, this.widest - 0.15);
+    const near = Math.sqrt(SAMPLE_ALONG * SAMPLE_ALONG + side0 * side0) + 1e-6;
     for (let dd = d.halfLength * 0.5; dd <= end; dd += 1.5) {
-      while (k < path.length - 1 && dd > base + segs[path[k]].length) base += segs[path[k++]].length;
-      const at = pointAt(segs[path[k]], dd - base);
-      const h = at.d;
-      const r = rightOf(h);
+      while (k < path.length - 1 && dd > base + segs[path[k]].length) {
+        base += segs[path[k++]].length;
+        piece = 1;
+      }
+      piece = sampleAt(segs[path[k]], dd - base, at, piece, this.bends[path[k]]);
+      const hx = at[2], hz = at[3];
+      // rightOf(heading) is [-hz, hx].
       const lat = k === 0 ? d.lateral : 0;
-      const px = at.p[0] + r[0] * lat;
-      const pz = at.p[1] + r[1] * lat;
-      for (let gx = -1; gx <= 1; gx++)
-        for (let gz = -1; gz <= 1; gz++)
-          for (const e of this.grid.get(key(px + gx * CELL, pz + gz * CELL)) ?? []) {
+      const px = at[0] + -hz * lat;
+      const pz = at[1] + hx * lat;
+      const lowX = Math.floor((px - near) / CELL), highX = Math.floor((px + near) / CELL);
+      const lowZ = Math.floor((pz - near) / CELL), highZ = Math.floor((pz + near) / CELL);
+      for (let gx = -1; gx <= 1; gx++) {
+        const cx = Math.floor((px + gx * CELL) / CELL);
+        if (cx < lowX || cx > highX) continue;
+        for (let gz = -1; gz <= 1; gz++) {
+          const cz = Math.floor((pz + gz * CELL) / CELL);
+          if (cz < lowZ || cz > highZ) continue;
+          const list = this.cell(cx, cz);
+          if (!list) continue;
+          for (let n = 0; n < list.length; n++) {
+            const e = list[n];
             if (e.car === d) continue;
-            const rel: Point = [e.x - px, e.z - pz];
-            const along = dot(rel, h);
-            if (Math.abs(along) > 0.76) continue;
-            const side = Math.abs(dot(rel, r));
+            const rx = e.x - px, rz = e.z - pz;
+            const along = rx * hx + rz * hz;
+            if (Math.abs(along) > SAMPLE_ALONG) continue;
+            const side = Math.abs(rx * -hz + rz * hx);
             if (e.car) {
               if (side > d.halfWidth + e.car.halfWidth - 0.15) continue;
               const gap = dd + along - d.halfLength;
               if (gap < -d.halfLength) continue;
-              take(idm(gap, Math.max(0, e.car.v * dot(e.car.heading, h)), t.gapStop, t.gapTime), 'car');
+              take(idm(gap, Math.max(0, e.car.v * (e.car.heading[0] * hx + e.car.heading[1] * hz)), t.gapStop, t.gapTime), 'car');
             } else {
               if (fleeing || side > d.halfWidth + 0.5) continue;
               const gap = dd + along - d.halfLength - 0.3;
@@ -432,6 +564,8 @@ export class Traffic {
               take(idm(gap, 0, t.personRoom, 0.6), 'person');
             }
           }
+        }
+      }
     }
 
     // What it brakes for: the most pressing obstacle when that holds it back, else a bend ahead, else nothing.
@@ -469,7 +603,7 @@ export class Traffic {
       if (held !== null && (this.conflict(link.id, held) || (link.bicycleMerge && link.id === held))) return false;
     }
     // Room on the other side, so it does not end up standing in the junction.
-    for (const x of this.bySeg.get(link.next[0]) ?? []) {
+    for (const x of this.bySeg[link.next[0]] ?? NONE) {
       if (x.s - x.halfLength < d.halfLength * 2 + t.gapStop + (link.bicycleMerge ? d.v * t.gapTime : 0)
         && (link.bicycleMerge || x.v < 2)) return false;
     }
@@ -480,8 +614,8 @@ export class Traffic {
       const other = segs[id];
       if (other.from === link.from || !this.conflict(link.id, id)) continue;
       // The first car on that lane, if it is close and means to take this link.
-      const queue = this.bySeg.get(other.from);
-      if (!queue) continue;
+      const queue = this.bySeg[other.from];
+      if (!queue?.length) continue;
       const x = queue.reduce((a, b) => (b.s > a.s ? b : a));
       if (x === d || x.route[0] !== id || x.committed === id) continue;
       const otherLane = segs[other.from];
@@ -523,7 +657,7 @@ export class Traffic {
     const at = d.s + d.halfLength + personGap + 0.3;
     if (at + d.halfLength + 12 > seg.length) return;
     const other = this.g.segments[seg.reverse];
-    for (const x of this.bySeg.get(seg.reverse) ?? []) {
+    for (const x of this.bySeg[seg.reverse] ?? NONE) {
       const mine = other.length - x.s;
       if (mine > d.s - 5 && mine < at + t.passClear) return;
     }
@@ -546,7 +680,7 @@ export class Traffic {
     const reach = Math.max(Math.abs(left), Math.abs(right)) + CELL;
     for (let x = Math.min(x0, x1) - reach; x <= Math.max(x0, x1) + reach; x += CELL) {
       for (let z = Math.min(z0, z1) - reach; z <= Math.max(z0, z1) + reach; z += CELL) {
-        for (const e of this.grid.get(key(x, z)) ?? []) {
+        for (const e of this.at2(x, z) ?? NONE) {
           const car = e.car;
           if (car === d || (except && car === except)) continue;
           const rel: Point = [(car?.x ?? e.x) - p[0], (car?.z ?? e.z) - p[1]];
@@ -572,7 +706,7 @@ export class Traffic {
     const speed = Math.min(lane.limit, rules.speed);
     if (!pass && (d.pass || d.stun > 0 || this.fleeing(d) || lane.kind !== 'lane' ||
       lane.bicycleLane !== undefined || this.passing.has(lane.street))) return;
-    const bicycle = pass?.bicycle ?? this.bySeg.get(d.seg)?.reduce<Driver | undefined>((first, driver) =>
+    const bicycle = pass?.bicycle ?? this.bySeg[d.seg]?.reduce<Driver | undefined>((first, driver) =>
       driver.s > d.s && (!first || driver.s < first.s) ? driver : first, undefined);
     if (!bicycle || bicycle.bicycleSpeed === undefined) return;
     const gap = bicycle.s - d.s;
@@ -605,7 +739,7 @@ export class Traffic {
     const sight = lane.limit * (shiftTime + d.v / t.emergency);
     const room = d.s - d.halfLength > rules.junctionRoom && d.s + finish < end && d.s + finish + sight < lane.length &&
       !lane.crossings.some(c => c.s1 >= d.s - d.halfLength && c.s0 <= d.s + finish);
-    const oncoming = (this.bySeg.get(lane.reverse) ?? []).some(other => {
+    const oncoming = (this.bySeg[lane.reverse] ?? NONE).some(other => {
       const front = (d.x - other.x) * -d.heading[0] + (d.z - other.z) * -d.heading[1] - other.halfLength;
       const top = Math.max(other.v, this.fleeing(other) ? t.flee.speed : lane.limit);
       const advance = other.v > 0 ? Math.min(top * duration, other.v * duration + t.accel * duration ** 2 / 2) : 0;
@@ -691,8 +825,8 @@ export class Traffic {
     else if (shift > 0) d.signal = 1;
     else {
       let off = -d.s;
-      for (const id of [d.seg, ...d.route]) {
-        const seg = segs[id];
+      for (let j = -1; j < d.route.length; j++) {
+        const seg = segs[j < 0 ? d.seg : d.route[j]];
         if (off > t.signalAhead) break;
         if (seg.kind === 'link' && seg.turn !== 'straight' && off + seg.length > 0) {
           d.signal = seg.turn === 'left' ? -1 : 1;
@@ -712,10 +846,11 @@ export class Traffic {
   }
 
   private place(d: Driver): void {
-    const at = pointAt(this.g.segments[d.seg], d.s);
-    const r = rightOf(at.d);
-    d.x = at.p[0] + r[0] * d.lateral;
-    d.z = at.p[1] + r[1] * d.lateral;
-    d.heading = at.d;
+    const at = this.at;
+    sampleAt(this.g.segments[d.seg], d.s, at, 1, this.bends[d.seg]);
+    // rightOf(heading) is [-hz, hx]. The heading is a new array: callers keep the old one.
+    d.x = at[0] + -at[3] * d.lateral;
+    d.z = at[1] + at[2] * d.lateral;
+    d.heading = [at[2], at[3]];
   }
 }

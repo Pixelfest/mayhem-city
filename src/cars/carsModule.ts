@@ -890,7 +890,7 @@ export class CarsModule implements GameModule {
     if (!this.traffic) return;
     if (this.physicsReady) this.advanceDepartures(dt);
     if (!this.traffic.drivers.length) {
-      if (this.departures.size || this.serviceCars.length) this.sync();
+      if (this.departures.size || this.serviceCars.length) this.syncStep();
       return;
     }
     this.people.length = 0;
@@ -910,7 +910,7 @@ export class CarsModule implements GameModule {
     this.honk(dt);
     for (const car of this.cars) if (car.driver && !car.damage.wrecked) this.follow(car);
     this.runOver();
-    this.sync();
+    this.syncStep();
   }
 
   // ---- Damage ----
@@ -1392,6 +1392,29 @@ export class CarsModule implements GameModule {
   private readonly v = new THREE.Vector3();
   private readonly one = new THREE.Vector3(1, 1, 1);
   private readonly colour = new THREE.Color();
+
+  /** Whether cars moved since they were last drawn (`syncDrawing`). */
+  private drawDue = false;
+
+  /**
+   * After a step: what the simulation itself reads is brought up to date now (damaged cars on
+   * their own meshes, with the bullet holes on them, and a fire engine's monitor); the batch and
+   * the lights wait for the next drawn frame, however many steps run before it.
+   */
+  private syncStep(): void {
+    this.drawDue = true;
+    for (const drawn of this.drawn) {
+      const c = drawn.car;
+      if ((c.driver || c.emergency) && (c.damage.own || c.monitor)) this.syncOne(drawn, false, null);
+    }
+  }
+
+  /** Once per drawn frame, before drawing: puts the batch and the lights where the cars are now. */
+  syncDrawing(): void {
+    if (!this.drawDue) return;
+    this.drawDue = false;
+    this.sync();
+  }
 
   /** Puts every car, its wheels and the lights that are on where they are now. */
   private sync(all = false): void {

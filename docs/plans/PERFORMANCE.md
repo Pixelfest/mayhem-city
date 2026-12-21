@@ -169,8 +169,8 @@ die met de vorige vergeleken wordt (zelfde machine, zelfde seed).
 
 | | Stap | Bestanden | Model | Verwacht (schatting) |
 |---|---|---|---|---|
-| ☐ | 1a. `Traffic.decide` en `lanes.pointAt` versnellen: geen `filter`/`map` per stap, de cellen van `Traffic.index` (`key`, `put`) bijwerken in plaats van opnieuw vullen, alleen nabije voetgangers en obstakels bekijken | `src/cars/traffic.ts`, `src/cars/lanes.ts` | Opus 5.5 | grootste winst: `cars.update` −30–50% |
-| ☐ | 1b. Visuele autosync (`sync`/`syncOne`) eenmaal per getekend frame in plaats van per stap; alleen gewijzigde matrices | `src/cars/carsModule.ts` | Sonnet 5.5 | alleen winst als er meer stappen per frame zijn (fast forward, inhalen): tot ~1 ms per extra stap bij 800 lots |
+| ☑ | 1a. `Traffic.decide` en `lanes.pointAt` versnellen: geen `filter`/`map` per stap, de cellen van `Traffic.index` (`key`, `put`) bijwerken in plaats van opnieuw vullen, alleen nabije voetgangers en obstakels bekijken | `src/cars/traffic.ts`, `src/cars/lanes.ts` | Opus 5.5 | grootste winst: `cars.update` −30–50% |
+| ☑ | 1b. Visuele autosync (`sync`/`syncOne`) eenmaal per getekend frame in plaats van per stap; alleen gewijzigde matrices | `src/cars/carsModule.ts` | Sonnet 5.5 | alleen winst als er meer stappen per frame zijn (fast forward, inhalen): tot ~1 ms per extra stap bij 800 lots |
 | ☐ | 1c. Voetgangers: `fillHash` bijwerken in plaats van opnieuw vullen, `lead`/`walk` minder werk per stap | `src/people/pedestrians/` | Opus 5.5 | `pedestrians.update` −20–40% |
 | ☐ | 1d. Explosiepiek: gebouwen naast brandende auto's en bij tankstations vooraf laten breken (`expect`/`prefetch`), en profileren waarom ook een voorbereide raket met de stad meegroeit (chunk ombouwen, colliders) en de stappen erna 2× zo duur zijn (puin) | `src/buildings/buildingsModule.ts`, `fracturer.ts`, `debris.ts` | Opus 5.5 | raket < 50 ms, stappen erna < 1,3× normaal |
 | ☐ | 1e. `panesWithin()` eerst op chunk filteren | `src/buildings/buildingsModule.ts` | Sonnet 5.5 | ~4 ms per explosie eraf |
@@ -265,6 +265,7 @@ Fase 0 ──┬── 1a traffic.ts ──── 1b carsModule.ts (sync) ──
 |---|---|---:|---:|---:|---|
 | 21-12-2026 | Basis | 10,2 | 13,4 | 15,5 | seed 1; frame 800 lots 20–23 ms (software) |
 | 21-12-2026 | Referentie (`reference.json`) | 10,4 | 14,5 | 14,8 | `BASELINE_LOTS=all`; raket koud 460–630 ms, voorbereid 56–149 ms |
+| 21-12-2026 | 1a + 1b | 7,9 | 10,8 | – | seed 1, alleen 800 lots; `cars.update` 5,69 → 3,23 ms (−43%), `Traffic.step` in Node 2× sneller met dezelfde uitkomst (golden ongewijzigd). Winst: verkeersraster als vlakke array met hergebruikte lijsten (een `new Array(n)` met gaten bleek een trage dictionary), `sampleAt` zonder allocaties met vooraf berekende bochtrichtingen, alleen cellen binnen bereik. 1b: autosync één keer per getekend frame |
 
 ### Spreiding tussen seeds (800 lots)
 
@@ -286,7 +287,7 @@ ook een Radeon-iGPU; de browser gebruikte bij controle de RTX 3070.
 
 | Datum | GPU | Lots | Weergave | fps | GPU-tijd (ms) | Wereldsnelheid |
 |---|---|---:|---|---:|---:|---:|
-| | RTX 3070 Laptop (ANGLE D3D11, GPU-timer beschikbaar) | 800 | first person, lopen | | | |
-| | | 800 | bovenaanzicht | | | |
-| | | 1200 | first person, lopen | | | |
-| | | 1200 | bovenaanzicht | | | |
+| | RTX 3070 Laptop (ANGLE D3D11, GPU-timer beschikbaar) | 800 | first person, lopen |65 |4-5 (denk ik, niet duidelijk at ik moest aflezen Graphics card (ms)) | 70-80%|
+| | | 800 | bovenaanzicht | 50 | 6-7 | 100 |
+| | | 1200 | first person, lopen | 43 | 4-5 | 70 |
+| | | 1200 | bovenaanzicht | 40| 6-8| 70 |
