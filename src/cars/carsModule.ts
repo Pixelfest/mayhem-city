@@ -104,6 +104,11 @@ export interface CarEffects {
 }
 
 const UP = new THREE.Vector3(0, 1, 0);
+/** Cells (m) of the index of people `runOver` builds; a cell's key. */
+const RUN_CELL = 4;
+const runKey = (cx: number, cz: number) => (cx + 5000) * 10000 + cz + 5000;
+/** How far (m) someone may have moved since the index was made, within one step. */
+const RUN_SLACK = 2;
 
 /** Where a car is in the batch: its body and its four wheels (fl, fr, rl, rr). */
 interface Drawn {
@@ -1308,14 +1313,37 @@ export class CarsModule implements GameModule {
     const crowd = this.crowd;
     if (!crowd || !this.traffic) return;
     const s = this.settings.damage.runOver;
-    for (const car of this.cars) {
+    const fast = (car: Car) => {
       const d = car.driver;
-      if (!d || d.gone || !this.traffic.fleeing(d) || d.v < s.from) continue;
+      return !!d && !d.gone && this.traffic!.fleeing(d) && d.v >= s.from;
+    };
+    // Usually no car flees: then nothing to look at.
+    if (!this.cars.some(fast)) return;
+    // Who stands where, once: each car looks only at the cells round it (in the order of the crowd).
+    const cells = new Map<number, number[]>();
+    crowd.people.forEach((person, i) => {
+      if (person.away || person.gone) return;
+      const { x, z } = person.mesh.position;
+      const k = runKey(Math.floor(x / RUN_CELL), Math.floor(z / RUN_CELL));
+      const list = cells.get(k);
+      if (list) list.push(i);
+      else cells.set(k, [i]);
+    });
+    for (const car of this.cars) {
+      if (!fast(car)) continue;
+      const d = car.driver!;
       const m = this.model(car.style);
       const halfL = m.length / 2 + s.margin;
       const halfW = m.width / 2 + s.margin;
       const [hx, hz] = d.heading;
-      for (const person of crowd.people) {
+      const r = Math.hypot(halfL, halfW) + RUN_SLACK;
+      const near: number[] = [];
+      for (let cx = Math.floor((d.x - r) / RUN_CELL); cx <= Math.floor((d.x + r) / RUN_CELL); cx++)
+        for (let cz = Math.floor((d.z - r) / RUN_CELL); cz <= Math.floor((d.z + r) / RUN_CELL); cz++)
+          for (const i of cells.get(runKey(cx, cz)) ?? []) near.push(i);
+      near.sort((a, b) => a - b);
+      for (const i of near) {
+        const person = crowd.people[i];
         if (person.away || person.gone) continue;
         const { position } = person.mesh;
         const rx = position.x - d.x;

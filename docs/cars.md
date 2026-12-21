@@ -166,6 +166,8 @@ later. Damage: see [Damage](#damage) below.
   people module's blast knockdown); at `runOver.kill` m/s and over they die, slower `slowDie` of
   them; those who live lose a hand, a foot or a limb, as when a blast knocks someone down.
   Children only run.
+  When any car flees, the people are put in 4 m cells once that step and each fleeing car looks
+  only at the cells round it, in the crowd's order (as before, without a look at everyone per car).
 - Tests: `mc.shootCar(id, 'door' | 'window', gun)` aims at the side of a car facing you;
   `mc.cars()` gives each car's `health`, `hits`, `broken` of `panes`, its holes in the world
   (`holes`) and `state` (`flee`, `burning`, `wrecked`); `snapshot().cars` counts `fleeing`, `damaged`,

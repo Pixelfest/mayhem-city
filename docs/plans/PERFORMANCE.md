@@ -177,10 +177,21 @@ die met de vorige vergeleken wordt (zelfde machine, zelfde seed).
 | ☑ | 1a. `Traffic.decide` en `lanes.pointAt` versnellen: geen `filter`/`map` per stap, de cellen van `Traffic.index` (`key`, `put`) bijwerken in plaats van opnieuw vullen, alleen nabije voetgangers en obstakels bekijken | `src/cars/traffic.ts`, `src/cars/lanes.ts` | Opus 5.5 | grootste winst: `cars.update` −30–50% |
 | ☑ | 1b. Visuele autosync (`sync`/`syncOne`) eenmaal per getekend frame in plaats van per stap; alleen gewijzigde matrices | `src/cars/carsModule.ts` | Sonnet 5.5 | alleen winst als er meer stappen per frame zijn (fast forward, inhalen): tot ~1 ms per extra stap bij 800 lots |
 | ☑ | 1c. Voetgangers: `fillHash` bijwerken in plaats van opnieuw vullen, `lead`/`walk` minder werk per stap | `src/people/pedestrians/` | Opus 5.5 | `pedestrians.update` −20–40% (gehaald: 2,24 → 1,54 ms, −31%) |
-| ☐ | 1d. Explosiepiek: gebouwen naast brandende auto's en bij tankstations vooraf laten breken (`expect`/`prefetch`), en profileren waar de tijd van een voorbereide raket zit (chunk ombouwen, colliders) en waarom de stappen erna 2× zo duur zijn (puin) | `src/buildings/buildingsModule.ts`, `fracturer.ts`, `debris.ts` | Opus 5.5 | raket < 50 ms, stappen erna < 1,3× normaal |
-| ☐ | 1e. `panesWithin()` eerst op chunk filteren | `src/buildings/buildingsModule.ts` | Sonnet 5.5 | ~4 ms per explosie eraf |
+| ◐ | 1d. Explosiepiek: gebouwen naast brandende auto's en bij tankstations vooraf laten breken (`expect`/`prefetch`), en profileren waar de tijd van een voorbereide raket zit (chunk ombouwen, colliders) en waarom de stappen erna 2× zo duur zijn (puin) | `src/buildings/buildingsModule.ts`, `fracturer.ts`, `debris.ts` | Opus 5.5 | raket < 50 ms, stappen erna < 1,3× normaal (stand: zie hieronder) |
+| ☑ | 1e. `panesWithin()` eerst op chunk filteren | `src/buildings/buildingsModule.ts` | Sonnet 5.5 | ~4 ms per explosie eraf |
 | ☑ | 1f. Vegetatie per chunk: eerst zichtbare chunks, statische instancebuffers behouden | `src/foliage/foliageModule.ts` | Sonnet 5.5 | `foliage.sync` 2 ms → < 0,5 ms |
-| ☐ | 1g. Volledige scans in geluid (`soundscape`) en `runOver` naar nabije objecten | `src/game/soundscape.ts`, `carsModule.ts` | Sonnet 5.5 | klein, wel nodig voor schaal |
+| ☑ | 1g. Volledige scans in geluid (`soundscape`) en `runOver` naar nabije objecten | `src/game/soundscape.ts`, `carsModule.ts` | Sonnet 5.5 | klein, wel nodig voor schaal |
+
+**Stand van 1d.** Gedaan: gebouwen naast een brandende auto of een tankstation worden vooraf
+gebroken (`BlastModule.expect`); een wrak wordt één keer per getekend frame hertekend, met een lijst
+delen per verdieping en een omhullende bol uit de boxen (in het profiel van de inslag 166 → 25 ms);
+ruiten vinden hun wanddelen via het raster van het wrak. Over: een voorbereide raket kost headless
+nog 48–101 ms (mediaan 93), in een echte browser (RTX 3070) 23–48 ms. Het grootste deel is
+`createCollider`: één convexe Rapier-collider per deel (~1.200–1.900 per gebouw). Dat kleiner maken
+verandert gedrag (samengestelde vormen per verdieping, of colliders pas maken bij de inslag en
+verder in de stappen erna) en hoort bij het ontwerp van fase 2/4. Na een raket blijft Rapier
+~0,3–0,5 ms per wrak duurder (de extra colliders). Ook `FoliageModule.blast` (alle planten) valt op
+in het profiel van de inslag.
 
 **Na fase 1 opnieuw meten** en de volgorde van fase 2–5 herzien. Verwachting: 800 lots rond 6–7 ms.
 
@@ -274,6 +285,8 @@ Fase 0 ──┬── 1a traffic.ts ──── 1b carsModule.ts (sync) ──
 | 21-12-2026 | 1a + 1b | 7,9 | 10,8 | – | seed 1, alleen 800 lots; `cars.update` 5,69 → 3,23 ms (−43%), `Traffic.step` in Node 2× sneller met dezelfde uitkomst (golden ongewijzigd). Winst: verkeersraster als vlakke array met hergebruikte lijsten (een `new Array(n)` met gaten bleek een trage dictionary), `sampleAt` zonder allocaties met vooraf berekende bochtrichtingen, alleen cellen binnen bereik. 1b: autosync één keer per getekend frame |
 | 21-12-2026 | 1f: vegetatie per chunk | 9,8 | 12,6 | – | stap onveranderd (oude code zelfde run: 9,6). `foliage.sync` met bewegende camera, gem./p95: boven 0,85/1,5 → 0,12/0,2 ms, first person 0,80/1,4 → 0,11/0,2 ms (`npm run perf -- foliage`) |
 | 21-12-2026 | 1c: voetgangers | 9,16 | 11,9 | – | vóór (zelfde machine, direct ervoor) 9,72 / 12,6; `pedestrians.update` 2,24 → 1,54 ms (−31%), `cars` 5,21/5,23 en Rapier 2,02/2,00 gelijk; golden ongewijzigd |
+| 21-12-2026 | 1a–1c + 1f samen (main) | 6,6 | 9,5 | – | `cars` 2,92, `pedestrians` 1,35, Rapier 1,96 ms; raket voorbereid 90 ms (mediaan), stappen erna 17,7 ms |
+| 21-12-2026 | + 1d, 1e, 1g | 7,4 | 10,6 | – | ruis t.o.v. de vorige regel (modules samen 6,7 ms); raket voorbereid 48–101 ms (mediaan 93), koud 138–293 ms, stappen erna 17,9 ms; zie "Stand van 1d" |
 
 ### Spreiding tussen seeds (800 lots)
 

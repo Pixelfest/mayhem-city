@@ -173,12 +173,15 @@ export class Soundscape {
     const casualties = h.people.casualties.all;
     const panic = s.panic.radius;
     const reach = Math.max(st.radius, tk.radius);
+    // Further than this nobody counts for anything here: skip them before looking anything up.
+    const farthest = Math.max(reach, panic);
     for (const person of h.people.people) {
       if (person.away || person.gone) continue;
       const p = person.mesh.position;
       const dx = p.x - l.x;
       const dz = p.z - l.z;
       const flat = dx * dx + dz * dz;
+      if (flat > farthest * farthest) continue;
       const hurt = casualties.get(person);
       if (hurt) {
         if (hurt.action === 'flee' && flat < panic * panic) this.fleeing.push({ x: p.x, y: p.y + person.look.height * 0.9, z: p.z, child: !canBeWounded(person.kind) });
