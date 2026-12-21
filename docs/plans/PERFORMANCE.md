@@ -39,6 +39,9 @@ npm run perf:profile                           # CPU-profiel per functie (PROFIL
   de referentie en markeert tijden die meer dan 5% (de ruis) verschoven.
 - `tests/perf/foliage.spec.ts` (`npm run perf -- foliage`) meet `foliage.sync` met een bewegende camera;
   de basismeting tekent met een stilstaande camera en ziet die kosten niet.
+- `tests/perf/local.spec.ts` (`npm run perf -- local`) meet wat lokale gebeurtenissen kosten bij 400
+  en 1200 lots (`LOCAL_LOTS`): een explosie in de lucht en haar onderdelen, een kogelstraal door de
+  menigte, `runOver` met één vluchtende auto, de soundscape. Dit is de meting van fase 2.
 - `tests/perf/profile.spec.ts` geeft de functies met de meeste eigen tijd, voor 300 stappen en voor
   een raket met de twee seconden erna (`perf-results/profile-<lots>.json`).
 - **Eén meting tegelijk per machine.** `npm run perf` neemt een lock (`tests/perf/lock.ts`) en
@@ -199,7 +202,7 @@ in het profiel van de inslag.
 
 | | Stap | Model |
 |---|---|---|
-| ☐ | Ontwerp: cellen (grootte meten), statisch versus bewegend, API `queryRadius`/`queryBounds`, wat de bestaande grids van verkeer en voetgangers houden | Opus 5.5 (xhigh) |
+| ☑ | Ontwerp: cellen (grootte meten), statisch versus bewegend, API `queryRadius`/`queryBounds`, wat de bestaande grids van verkeer en voetgangers houden (zie "Ontwerp fase 2") | Opus 5.5 (xhigh) |
 | ☐ | `src/core/spatial.ts` met unittests (pure code, geen three.js) | Opus 5.5 |
 | ☐ | Explosies, schade, kogelinslagen en geluid via de index | Opus 5.5 |
 | ☐ | Register van actieve incidenten (branden, explosies, hulpdiensten) | Opus 5.5 |
@@ -207,6 +210,102 @@ in het profiel van de inslag.
 
 Klaar als: kosten van een explosie en een aanrijding niet meer met de stadsgrootte groeien
 (baseline 400 versus 1200 lots).
+
+#### Ontwerp fase 2 (21-12-2026)
+
+**Wat het nu kost.** `npm run perf -- local`, twee runs, ms per aanroep (gemiddelde over 25 vaste
+punten in de stad; explosies hoog in de lucht, zodat alleen het zoeken telt):
+
+| | 400 lots | 1200 lots | hoe vaak |
+|---|---:|---:|---|
+| `explode` (lucht, alles samen) | 1,7–1,8 | 3,4–3,8 | per explosie |
+| waarvan `foliage.blast` (vier keer alle planten) | 0,6–1,0 | 1,1–1,2 | per explosie |
+| waarvan `cars.blast` (alle auto's, `traffic.blast`) | 0,15–0,17 | 0,34–0,53 | per explosie |
+| waarvan `buildings.damage`, `panesWithin` | 0,2–0,4 | 0,2–0,4 | per explosie (al per chunk) |
+| `people.cast` (kogel, 100 m) | 0,14–0,38 | 0,34–0,45 | per kogel |
+| `cars.runOver` (één auto vlucht) | 0,10–0,13 | 0,52–0,62 | **elke stap** zolang er één vlucht |
+| `soundscape.lookAround` | 0,11 | 0,35 | **elk frame** |
+| `prefetchNear` | 0,13–0,26 | 0,34–0,82 | elke `aimCheck` met de launcher |
+
+Wat dat betekent: het deel dat met de stad groeit is klein. Een explosie kost bij 1200 lots ~2 ms
+meer dan bij 400, tegen 50–100 ms voor de inslag zelf (vooral `createCollider`, zie "Stand van
+1d"). `runOver` (~0,5 ms per stap na elke explosie, zolang auto's vluchten) en de soundscape (per
+frame) zijn de posten die echt tellen. Fase 2 haalt dus zijn "klaar als", maar verlaagt de gewone
+staptijd nauwelijks (die zit in verkeer, voetgangers en Rapier, elke stap). De waarde van fase 2 zit
+in wat fase 4 nodig heeft: weten wat waar is en waar iets gebeurt.
+
+**Beslissingen.**
+
+1. **Eén klasse, een laag per soort.** `src/core/spatial.ts`: `SpatialGrid`, puur (getallen, geen
+   three.js). Een item is een geheel getal: zijn index in de lijst van de eigenaar (`people.people`,
+   `cars.cars`, de gebouwen, de planten). De module die de dingen heeft, heeft ook hun laag;
+   `world.spatial` is een register van lagen op naam (`people`, `cars`, `bicycles`, `buildings`,
+   `plants`), zodat vragers (explosie, soundscape, debugweergave) niet in andere modules hoeven te
+   kijken.
+2. **Arrayvolgorde, elk item één keer.** Elke vraag geeft de ids oplopend terug, zonder dubbelen (een
+   stempel per item voor wie in meer cellen staat). Een filter over de index geeft dan dezelfde lijst
+   in dezelfde volgorde als een filter over de hele array, en de code die daarop sorteert (`explode`
+   op afstand, stabiel; `runOver` op index) doet hetzelfde. **De golden-hash verandert in fase 2
+   niet**: verandert hij toch, dan is het een fout, niet opnieuw schrijven.
+3. **De index geeft kandidaten, de vrager beslist.** Een vraag geeft een overmaat; de vrager houdt
+   zijn eigen precieze toets op de actuele posities (hoogte, torso van wie ligt, `blocks`). De index
+   bepaalt nooit wie geraakt wordt.
+4. **Statisch en bewegend.**
+   - *Statisch* (gebouwen met hun box, planten, publieke plekken): eenmaal gevuld bij `init`; een
+     item met omvang staat in elke cel die zijn box raakt; `remove(id)` als het weg is.
+   - *Bewegend* (alle mensen, ook gewonden, liggenden, bemanning en medici; alle auto's, ook
+     geparkeerde en hulpdiensten; fietsen): **op vraag ingedeeld**. De eerste vraag in een stap deelt
+     de laag in (stempel: de stapteller van de wereld); volgende vragen in dezelfde stap verruimen de
+     straal met `slack` (wat een item van de laag in één stap het verst kan bewegen). Een eigenaar die
+     iemand verplaatst buiten het gewone lopen of rijden om (instappen, op de brancard, herstart) roept
+     `invalidate()`. Zo kost de laag niets in stappen zonder vraag; geen derde raster dat elke stap
+     wordt bijgewerkt naast dat van verkeer en voetgangers.
+   - *Omvang*: mensen staan op `mesh.position`, maar wie ligt wordt aan de torso gemeten; een laag
+     heeft een `reach` (de grootste omvang van een item, voor mensen `SPARE + look.height` zoals
+     `explode` nu) die elke vraag erbij telt.
+5. **Vragen.** `queryRadius(x, z, r, out)`, `queryBounds(x0, z0, x1, z1, out)` en
+   `querySegment(ax, az, bx, bz, pad, out)`: de cellen langs een lijn (DDA), voor kogels en het
+   richten van de launcher; de box van een schuine straal van 100 m beslaat een heel blok. Alles in
+   (x, z): hoogte toetst de vrager. `out` is een hergebruikte lijst: geen allocaties per vraag.
+6. **Celgrootte: 16 m, te meten in stap 2** tegen 8 en 32 m. De echte stralen: `runOver` ~4 m,
+   neerkomende delen 1–3 m, mensen bij een explosie tot 10 m (`panic`), auto's 9 m, glas 7 m,
+   verkeer stilzetten 25 m, de soundscape tot zijn `farthest`, kogels 100–200 m langs een lijn. De
+   cellen zijn een vlakke array over de grond (`ground.size`), met een `Map` voor wat erbuiten valt,
+   zoals het verkeersraster. De grootte verandert geen gedrag (punt 2), dus een constante in
+   `spatial.ts` met de meting erbij, geen setting.
+7. **Wat de bestaande grids houden.**
+   - *Verkeer* (4 m, vlakke array, elke stap gevuld met bestuurders, voetgangers en obstakels):
+     blijft. Het is het snelste pad van de stap (1a) en kent rijstroken.
+   - *Voetgangers* (2 m, lijsten in groepsvolgorde, alleen wie bewoog): blijft. Elke stap voor
+     iedereen, en de volgorde bepaalt de som van het uitwijken.
+   - `runOver` (4 m `Map`, elke stap opnieuw) en `crush` (4 m `Map`): gaan naar de laag `people`.
+   - `gone` in `BlastModule` (2 m-cellen waar delen verdwenen), het 1 m-raster van een wrak, de cellen
+     van de puinhoop en die van `fracture`: blijven; dat zijn gebeurtenissen of het binnenste van één
+     gebouw, geen index van de stad.
+   - De chunks van vegetatie en gebouwen (voor het tekenen): blijven. `foliage.blast` gaat via de
+     laag `plants`, `panesWithin` via `buildings` (een gebouw kent zijn ruiten).
+8. **Wie in stap 3 overgaat**: `explode` (mensen, ruiten, fietsen, `cars.blast` met `traffic.blast`,
+   `foliage.blast`, `damage`, `expectNear`), `crush`, `people.cast` (lijn), `runOver`,
+   `prefetchNear` (de dichtstbijzijnde: groeiende straal), `soundscape.lookAround` (paginakant, alleen
+   lezen). De nuke houdt zijn volledige scans: zijn straal beslaat de stad.
+9. **Controle.** Unittests vergelijken elke vraag met een volledige scan, met willekeurige
+   bewegingen, teleports en verwijderingen. In de browser laat `?spatialCheck=1` elke vraag ook
+   volledig scannen en telt de verschillen in `mc.snapshot().spatial.mismatches`; de golden-test
+   draait ermee aan en eist 0.
+10. **Incidentenregister (stap 4): `FireRegistry` uitbreiden, geen tweede register.** Het houdt al
+    branden van auto's, planten, puin en ruïnes bij met eigenaar, positie en gereserveerde eenheid.
+    Het wordt een register van incidenten (`world.get('incidents')`) met soorten `fire`,
+    `explosion` (zolang golf en puin duren), `shots` (een paar seconden rond schutter en inslag),
+    `crash` en `service` (een lopende melding). Elk: een id uit een teller, soort, (x, z), straal,
+    begin en einde in simulatietijd. Producenten melden in stapvolgorde; aan het eind van de stap
+    worden de actieve cellen bepaald (rond de speler en elk incident), die fase 4 in de volgende stap
+    leest. Dit volgt de gedeelde regels van de [bouwplannen](README.md#gedeelde-spelregels).
+11. **Debugweergave (stap 5).** `&grid=1` toont nu alleen het raster van 1 m op de grond. Erbij: de
+    cellen van de index met het aantal per laag, de actieve cellen gemarkeerd, en
+    `mc.snapshot().spatial` met aantallen per laag, indelingen en vragen per stap.
+
+**Klaar als** (aangescherpt): de rijen van `npm run perf -- local` bij 1200 lots liggen binnen de ruis
+van 400 lots, `golden` ongewijzigd, `spatialCheck` 0 verschillen.
 
 ### Fase 3: rendering en LOD (GPU)
 
