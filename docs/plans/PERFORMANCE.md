@@ -508,8 +508,8 @@ dezelfde snapshot (golden aan en uit groen, `simLodCheck` 0 overtredingen, de ov
 
 #### Ontwerp fase 4 (21-12-2026)
 
-**Wat het nu kost.** `perf:baseline`, seed 1, op een rustige machine (de eerste run viel samen met
-metingen en tests van een andere sessie en telt niet):
+**Wat het nu kost.** `perf:baseline`, seed 1, één run op een rustige machine (de eerste run viel
+samen met metingen en tests van een andere sessie en telt niet):
 
 | | 800 lots | 1200 lots |
 |---|---:|---:|
@@ -581,8 +581,10 @@ Wat dat zegt:
      eigen cel. *Niveau 1 (rand)*: elke cel binnen `ring` (1) cel van een cel op niveau 0, ook
      diagonaal. *Niveau 2 (ver)*: de rest.
    - Nooit de camera, het detailniveau of echte tijd. In bovenaanzicht blijft de speler waar hij
-     stond. De rest van de stad is dan ver en moet er nog steeds goed uitzien, dus zichtbare beweging
-     wordt nooit grover (punt 2).
+     stond. De rest van de stad is dan ver en moet er nog steeds goed uitzien. Daarom wordt de
+     beweging van het verkeer nooit grover: auto's rijden elke stap (punt 2). Wandelaars wel: vanaf
+     ~130 m verspringen ze 0,17 m, 7,5 keer per seconde (nu elke 2e stap op 80–200 m en elke 4e
+     verder). Of dat te zien is, beoordeelt de gebruiker na 4.2.
    - `settle()` werkt de niveaus aan het eind van de stap uit, na de actieve cellen: een `Uint8Array`
      per cel, door de actieve cellen met de ring uit te breiden (0,02 ms). `level(x, z)` geeft in
      stap N wat er aan het eind van stap N−1 gold, net als `active(x, z)` nu.
@@ -614,9 +616,11 @@ Wat dat zegt:
      het tekenen. Er hapert dus niets, wakker worden vraagt geen inhaalslag van de plek, en er is geen
      teleport. De harde stop in `move` voor een kruisingsverbinding waar de bestuurder zich niet aan
      verbonden heeft, blijft staan: geen auto rijdt een kruising op zonder dat hij dat besloten heeft.
-     Een vangnet in `move` houdt elke auto achter de achterkant van zijn voorganger op hetzelfde
-     segment. Het telt hoe vaak het moet ingrijpen (`lod.clamped`); dat hoort 0 te zijn, ook bij
-     niveau 2.
+     Een vangnet in `move` houdt een auto die deze stap níet besliste achter de achterkant van zijn
+     voorganger op hetzelfde segment, behalve wie inhaalt of passeert (`overtake`, `pass`: die staan
+     met opzet naast een fiets of een persoon). Wie besliste, en dus alles op niveau 0 en met LOD uit,
+     raakt het nooit: volle frequentie blijft bit voor bit gelijk. Het telt hoe vaak het moet
+     ingrijpen (`lod.clamped`); dat hoort 0 te zijn.
    - *Altijd vol, in welke cel ook*: elke auto van een hulpdienst (ook op de terugweg met de lichten
      uit; `rush`, `destination`), een vluchtende bestuurder (`flee` > 0), een verdoofde (`stun` > 0),
      wie inhaalt of passeert (`overtake`, `pass`), een vluchtende fietser (`bicycleEscape`). Een
@@ -642,15 +646,22 @@ Wat dat zegt:
      al langs komen: de laag `cars` geeft de auto's zonder body langs de lijn, en elke auto toetst de
      straal op zijn box en zijn picker (`resolve`). Zo worden mensen nu al geraakt (`people.cast`, niet
      Rapier). Andere stralen die een auto kunnen raken (zichtlijnen van agenten, het bluswater, de
-     ambulance) lopen in een gebied dat door een incident wakker is. 4.4 loopt ze na met `grep castRay`.
+     ambulance, de val van een weggeslingerde persoon in `casualties.ts`) lopen waar een incident is.
+     Maar een incident wekt zijn cellen pas in de volgende stap, en in zijn eigen stap kan zo'n straal
+     al lopen. Daarom zet elke melding in het register (`report`, `reportNear`) de bodies van de auto's
+     binnen zijn straal meteen aan, in dezelfde stap: `CarsModule` luistert naar het register en vraagt
+     de laag `cars`. De afscherming van een explosie kijkt alleen naar gebouwen (`blocks` filtert op
+     `byCollider`) en ziet geen auto's. 4.4 loopt de overige `castRay`s na en zegt per straal waarom hij
+     geen auto zonder body kan missen.
      (b) Een persoon zonder reden voor een body heeft er geen, ook geen uitgeschakelde (verwijderd uit
      Rapier, opnieuw gemaakt als hij er een nodig heeft): punt 3 van de metingen. (c) Slapen of
      vastzetten levert nu niets op: er zijn geen dynamische bodies.
 
 3. **Ritme en de klokregel.**
    - Een agent op niveau L met periode p_L is in stap N aan de beurt als (N + fase) mod p_L = 0, met N
-     = `world.clock.frame`. De fase is een vast geheel getal: `driver.index` of `group.id`. Geen trek
-     uit `world.rng`, want die zou elke latere reeks verschuiven. Ook geen eigen teller van een module:
+     = `world.clock.frame`. De fase is een vast geheel getal: `driver.index` of `group.id`. Die spreidt
+     de agents al gelijk over de periode. Een trek uit `world.rng` (`next()`) zou elke latere reeks
+     verschuiven, en een `fork` per agent geeft niets beters dan de index. Ook geen eigen teller van een module:
      `filled` in de voetgangers gaat weg; er is één teller voor iedereen.
    - De periodes zijn machten van twee (1, 2, 4, 8). Wie op een grove periode aan de beurt is, is dat
      ook op elke fijnere, dus een niveauwissel slaat nooit langer een beurt over dan de grovere
@@ -694,8 +705,10 @@ Wat dat zegt:
        aanmaakt (`approach`). Nu leegt `index()` die elke stap. Een verre auto die deze stap niet
        beslist, zou dan ontbreken, en een wandelaar kreeg een onterecht ja. Daarom: de naderingen van
        een bestuurder blijven staan tot zijn volgende beslissing, en `mayCross` trekt v × hun leeftijd
-       af van de afstand. Een verre auto kijkt bovendien v × (p − 1) × dt verder vooruit naar bezette
-       zebra's, voor de beslissing die hij later neemt (≤ 0,7 m bij 50 km/h en p = 4).
+       af van de afstand. Een verre auto kijkt bovendien v × (p − 1) × dt verder vooruit (≤ 0,7 m bij
+       50 km/h en p = 4), en wel voor beide: remmen voor een bezette zebra én een nadering vastleggen.
+       Anders heeft een zebra die tussen twee beslissingen binnen bereik komt geen nadering, en
+       antwoordt `mayCross` ja.
      - b. **Een auto door een auto.** Een auto op hetzelfde segment beslist hooguit drie stappen later.
        Het rijgedrag (IDM) houdt `gapStop`, en het vangnet in `move` (punt 2) maakt het zeker.
      - c. **Een rij bij een kruising op een grens.** De voorste auto toetst `enter()` op zijn beurt,
@@ -723,7 +736,7 @@ Wat dat zegt:
      | Stap | `lod-on` | `lod-off` |
      |---|---|---|
      | 4.2 | nieuw: het ritme van de wandelaars | nieuw: uit betekent iedereen elke stap, niet de oude `rateTiers` |
-     | 4.3 | nieuw | blijft die van 4.2: bewijst dat schuldtijd, bewaarde naderingen en het vangnet volle frequentie bit voor bit laten |
+     | 4.3 | nieuw | blijft die van 4.2: bewijst dat schuldtijd, bewaarde naderingen en het vangnet volle frequentie bit voor bit laten (golden heeft geen vluchtende auto, dus ook geen incident `flee`) |
      | 4.4–4.6 | gelijk | gelijk |
 
      4.4–4.6 zijn optimalisaties. 4.4 krijgt een test dat een schot op een verre auto hetzelfde deel en
@@ -737,8 +750,12 @@ Wat dat zegt:
      - geen item van een bewegende laag springt verder dan zijn `slack`;
      - elke altijd-volle agent had zijn beurt.
 
-     Overtredingen telt hij in `mc.snapshot().lod.violations`. Golden draait ermee, aan en uit, en
-     eist 0.
+     Uitgezonderd, omdat het spel dat met opzet doet: een vluchtende auto (rijdt over zebra's en door
+     mensen), wie inhaalt of passeert (staat naast een fiets of persoon op hetzelfde segment), en een
+     item na `invalidate()` of `moved()` (een teleport die de eigenaar meldt). Overtredingen telt hij
+     in `mc.snapshot().lod.violations`. Golden draait ermee, aan en uit, en eist 0. 4.2 draait de
+     controle eerst met `simLod=0` op golden, `junction`, `car-damage` en `bicycle-traffic`: wat daar
+     niet 0 is, is een verkeerde controle, geen fout van de LOD.
    - *Overgangstests*, geseed, gepauzeerd, met `mc.step`:
      - `lod-edge`: een straat over de grens van de zones, met een rij bij een kruising en een zebra.
      - `lod-wake`: een brand of explosie ver weg. De volgende stap staan die cellen op niveau 0 en is
@@ -798,15 +815,17 @@ Wat dat zegt:
      `buildingsModule.ts`, dus kan hij naast de andere stappen.
    - *Hoe*: één convexe collider per deel blijft. Zo raakt een schot nog steeds het echte deel, en
      `partOf` werkt zoals nu.
-     - In de stap van de inslag krijgen de delen binnen de werking van de explosie en de delen die
-       vallen meteen hun collider.
-     - De rest volgt over de volgende stappen, met een budget per stap uit de instellingen (niet uit
-       `DETAIL`: het verandert de wereld). De volgorde is op afstand tot de inslag, bij gelijke afstand
-       de index. Dat is deterministisch.
+     - De delen die blijven staan krijgen hun collider vanaf de stap van de inslag, met een vast
+       aantal per stap uit de instellingen (een aantal, geen tijd: dat zou echte tijd zijn; niet uit
+       `DETAIL`, want het verandert de wereld). De volgorde is op afstand tot de inslag, bij gelijke
+       afstand de index. Dat is deterministisch. Een deel dat valt, krijgt er geen (zoals nu).
+     - Beginwaarde: 100 per stap. Een collider kost headless ~40–50 µs ("Stand van 1d": 48–101 ms voor
+       ~1.200–1.900), dus ~5 ms per stap, 12–19 stappen (0,2–0,3 s) per gebouw. 4.7 meet en stelt bij:
+       meer per stap is een kortere vervanging maar een duurdere stap.
      - Tot het laatste deel zijn collider heeft, blijven de oude colliders van het gebouw staan als
-       vervanger (een prisma per deel van de plattegrond, plus het dak). Het gat is dan hooguit een paar
-       stappen (~0,1 s) nog dicht: een kogel stopt op de oude muur en niemand loopt erdoor. Zonder
-       vervanger zou wie op het dak staat er even doorheen vallen.
+       vervanger (een prisma per deel van de plattegrond, plus het dak). Zolang is het gat voor Rapier
+       nog dicht: een kogel stopt op de oude muur en niemand loopt erdoor. Zonder vervanger zou wie op
+       het dak staat er even doorheen vallen.
      - Neerkomend puin gebruikt geen Rapier en merkt er niets van.
    - *Ook te meten in 4.7*: na een raket blijft Rapier ~0,3–0,5 ms per wrak duurder ("Stand van 1d").
      Colliders samenvoegen per verdieping verandert welk deel een straal raakt. Dat gebeurt alleen als
