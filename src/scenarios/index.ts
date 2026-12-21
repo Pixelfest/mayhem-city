@@ -15,6 +15,7 @@ import { dist, lerp, offsetPolygon } from '../core/geometry2d';
 import { Rng } from '../core/rng';
 import type { Game } from '../game/game';
 import type { WalkNetwork } from '../people/pedestrians/network';
+import type { PedestriansModule } from '../people/pedestrians/pedestriansModule';
 import { DEATHS } from '../people/deaths';
 import { deriveTown, KERB_OFFSET } from '../world/roads/derive';
 import { generateTown } from '../world/roads/voronoi';
@@ -664,6 +665,59 @@ export const SCENARIOS: Scenario[] = [
     },
   },
   {
+    id: 'lod-edge',
+    title: 'Simulation LOD: the edge of the zones',
+    description:
+      'A town of 60 lots with traffic and walkers, from above with the spatial cells drawn (&grid=1; G hides it). You stand at its west end, so the town runs east across the three levels of simulation LOD: the cells round you (orange) are full, a ring of one cell round them is the edge, the rest is far. Walkers on the edge step every 2nd simulation step, far ones every 8th; streets with zebras and junctions cross the borders. &simLod=0 for everyone every step, &simLodCheck=1 to count broken rules (mc.snapshot().lod).',
+    city: 'town-buildings',
+    view: 'top',
+    spatialView: true,
+    prepare: (city) => ({ ...city, name: 'Town at the edge of the zones', town: city.town && { ...city.town, lots: 60 } }),
+    setup: (game) => {
+      const { x, z } = townWest(game);
+      game.rig.distance = 260;
+      game.rig.pitch = (60 * Math.PI) / 180;
+      game.rig.target.set(x + 130, 0, z);
+      game.rig.placeTop();
+    },
+  },
+  {
+    id: 'lod-wake',
+    title: 'Simulation LOD: waking a far part of town',
+    description:
+      'The town of lod-edge, you at its west end, its east far away (level 2: walkers there step every 8th simulation step). Something that happens there wakes it: press V, 3 for the rocket launcher and fire east, or in a test report an incident (a fire, a blast). From the step after the report its cells are full and everyone there steps every step. &grid=1 shows the cells.',
+    city: 'town-buildings',
+    view: 'top',
+    prepare: (city) => ({ ...city, name: 'Town to wake', town: city.town && { ...city.town, lots: 60 } }),
+    setup: (game) => {
+      const { x, z } = townWest(game);
+      game.rig.distance = 300;
+      game.rig.pitch = (65 * Math.PI) / 180;
+      game.rig.target.set(x + 150, 0, z);
+      game.rig.placeTop();
+    },
+  },
+  {
+    id: 'lod-flee',
+    title: 'Simulation LOD: a car flees into a quiet part',
+    description:
+      'The car-damage street, with you 180 m south of it and the car (id car) fleeing north from the start: it drives at up to 80 km/h into a part of town that is far from you (level 2) and runs down the two people standing in its lane. Its crash wakes the cells round it. The same number are run over with &simLod=0 (mc.snapshot().cars.ranOver).',
+    city: 'car-damage',
+    view: 'top',
+    prepare: (city) => ({ ...city, name: 'Car fleeing into a quiet street', player: { x: 7, z: 180, facing: 0 } }),
+    setup: (game) => {
+      game.ground.grid.visible = false;
+      const traffic = game.world.get<CarsModule>('cars').traffic;
+      const car = traffic?.drivers.find((d) => d.id === 'car');
+      if (!traffic || !car) throw new Error('lod-flee needs the driving car');
+      traffic.panic(car);
+      game.rig.distance = 120;
+      game.rig.pitch = (55 * Math.PI) / 180;
+      game.rig.target.set(0, 0, 60);
+      game.rig.placeTop();
+    },
+  },
+  {
     id: 'town-traffic',
     title: 'Traffic in a small town',
     description:
@@ -874,6 +928,18 @@ function sidewalkCrowd(city: CityData, seed: number, count: number): PersonSpec[
       carry -= l;
     });
   return people;
+}
+
+/**
+ * Puts the player at the west end of the town: the walk network's westmost corner (on a sidewalk),
+ * so the town runs east across the levels of simulation LOD. Returns where.
+ */
+function townWest(game: Game): { x: number; z: number } {
+  const nodes = game.world.get<PedestriansModule>('pedestrians').network.nodes;
+  if (!nodes.length) throw new Error('This scenario needs walkers');
+  const west = nodes.reduce((a, b) => (b.x < a.x || (b.x === a.x && b.z < a.z) ? b : a));
+  game.player.teleport(west.x, west.z, 90);
+  return { x: west.x, z: west.z };
 }
 
 /** Look at a whole crowd: from `distance` metres, at the ground `z` metres south of the origin. */

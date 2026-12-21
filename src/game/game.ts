@@ -1,5 +1,6 @@
 import { FuelModule } from '../fuel/fuelModule';
 import { AmbulanceService } from '../services/ambulance';
+import { LodCheck } from '../incidents/lodCheck';
 import { IncidentRegistry } from '../incidents/registry';
 import { FireService } from '../services/fire';
 import { PoliceService } from '../services/police';
@@ -74,6 +75,10 @@ export interface GameOptions {
   perf?: boolean;
   /** `?spatialCheck=1`: every spatial index answer is also checked against a scan (see `World.checkSpatial`). */
   spatialCheck?: boolean;
+  /** `?simLod=0`: simulation LOD off, every cell on level 0 (`settings.incidents.levels.on: false`). */
+  simLod?: boolean;
+  /** `?simLodCheck=1`: the rules of simulation LOD checked every step (`World.lodAudit`). */
+  simLodCheck?: boolean;
   /** `?grid=1` / `?grid=0`: the spatial index's cells on the ground; otherwise the scenario decides. */
   spatialView?: boolean;
   /** Builds every building of this style's type in this style (`withStyle`). */
@@ -184,6 +189,10 @@ export class Game {
       city = { ...city, settings: { ...city.settings, buildings: { ...buildings, damage: { ...buildings.damage, detail: o.parts } } } };
     }
     if (o.buildingStyle !== undefined) city = withStyle(city, o.buildingStyle);
+    if (o.simLod === false) {
+      const incidents = (city.settings?.incidents ?? {}) as { levels?: object };
+      city = { ...city, settings: { ...city.settings, incidents: { ...incidents, levels: { ...incidents.levels, on: false } } } };
+    }
     // A big town gets a field to match, with room round it.
     if (city.town) city = { ...city, ground: { size: Math.max(city.ground.size, Math.ceil(townRadius(city.town.lots) * 2.2)) } };
     const world = await World.create(city, o.seed ?? city.seed);
@@ -267,6 +276,8 @@ export class Game {
       },
     });
     const mission = walkers.missionTargetId ? await world.add(new Mission01(walkers.missionTargetId)) : null;
+    // `?simLodCheck=1` reads where everything ended up this step, before the levels change.
+    await world.add(new LodCheck());
     // Last: every producer has reported this step's incidents (IncidentRegistry.settle).
     fires.focus = player;
     await world.add({ id: 'incident-cells', afterPhysics: () => fires.settle() });
@@ -310,6 +321,7 @@ export class Game {
     world.clock.paused = !!o.paused;
     if (o.perf) game.setPerf(true);
     world.spatialAudit.on = !!o.spatialCheck;
+    world.lodAudit.on = !!o.simLodCheck;
     rig.mode = o.view ?? scenario.view ?? 'top';
     rig.projection = o.projection ?? scenario.projection ?? 'perspective';
     rig.lookAt(player.position.x, player.position.z - 3);
@@ -331,6 +343,9 @@ export class Game {
     window.addEventListener('resize', () => game?.resize());
     game.resize();
     await scenario.setup?.(game);
+    // The active cells and levels the first step reads: round where the player and any incidents
+    // of the setup are at the start (as if a step 0 had ended).
+    fires.settle();
     if (o.spatialView ?? scenario.spatialView) {
       game.ground.grid.visible = true;
       game.spatialView = new SpatialView(world);

@@ -149,6 +149,51 @@ describe('incident register', () => {
     expect(incidents.active(90, 90)).toBe(false);
   });
 
+  it('grades every cell: 0 active, 1 within the ring of one, 2 the rest, the same as checking every cell', async () => {
+    for (const ring of [0, 1, 2]) {
+      const { world, incidents } = await setup({ incidents: { levels: { ring } } });
+      const cells = new SpatialCells(world.spatial.bounds);
+      const rng = new Rng(11 + ring);
+      for (let round = 0; round < 20; round++) {
+        incidents.dispose();
+        incidents.focus = round % 4 ? { position: { x: rng.range(-90, 90), z: rng.range(-90, 90) } } : null;
+        for (let k = 0; k < round % 3; k++) incidents.report('fire', `f${k}`, rng.range(-100, 100), rng.range(-100, 100), rng.range(0, 30));
+        incidents.settle();
+        const active = new Set(incidents.activeCells());
+        const want: number[] = [];
+        const edge: number[] = [];
+        for (let j = 0; j < cells.nz; j++)
+          for (let i = 0; i < cells.nx; i++) {
+            const c = j * cells.nx + i;
+            let near = false;
+            for (const a of active) if (Math.abs((a % cells.nx) - i) <= ring && Math.abs(Math.floor(a / cells.nx) - j) <= ring) near = true;
+            const level = active.has(c) ? 0 : near ? 1 : 2;
+            want.push(level);
+            if (level === 1) edge.push(c);
+          }
+        const got = want.map((_, c) => incidents.level(cells.x0 + (c % cells.nx) * 32 + 16, cells.z0 + Math.floor(c / cells.nx) * 32 + 16));
+        expect(got).toEqual(want);
+        expect(incidents.edgeCells()).toEqual(edge);
+        expect(incidents.levelCounts()).toEqual([0, 1, 2].map((l) => want.filter((w) => w === l).length));
+      }
+    }
+  });
+
+  it('has every cell on level 0 before the first settle and with the levels off', async () => {
+    const { incidents } = await setup();
+    expect(incidents.level(90, -90)).toBe(0);
+    incidents.focus = { position: { x: -90, z: -90 } };
+    incidents.settle();
+    expect(incidents.level(-90, -90)).toBe(0);
+    expect(incidents.level(90, 90)).toBe(2);
+    const off = (await setup({ incidents: { levels: { on: false } } })).incidents;
+    off.focus = { position: { x: -90, z: -90 } };
+    off.settle();
+    expect(off.active(-90, -90)).toBe(true);
+    expect([off.level(-90, -90), off.level(90, 90), off.edgeCells().length]).toEqual([0, 0, 0]);
+    await expect(setup({ incidents: { levels: { ring: -1 } } })).rejects.toThrow('settings.incidents.levels.ring');
+  });
+
   it('makes each fire an incident that moves with it and ends with it', async () => {
     const { incidents } = await setup();
     const owner = { kind: 'car', id: 'one' } as const;

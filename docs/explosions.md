@@ -111,8 +111,8 @@ alone, without those of the page or of test calls between steps. Tests:
 
 ## Incidents
 
-What is going on where, for the simulation to wake the town up round it later (phase 4 of the
-[performance plan](plans/PERFORMANCE.md)); for now it only records. One register per world,
+What is going on where, so the simulation wakes the town up round it (simulation LOD, phase 4 of
+the [performance plan](plans/PERFORMANCE.md)). One register per world,
 `world.get('incidents')` (`src/incidents/registry.ts`, numbers in `incidents/settings.ts`, a city
 file changes them under `settings.incidents`). It also holds the fires (their strength and the fire
 engine reserved for them, see [Car damage](cars.md#damage)). Each incident has an id from one counter
@@ -131,9 +131,32 @@ At the end of each step a module added last (`incident-cells` in `Game.create`) 
 and marks the active cells: the 32 m cells of the spatial index (`SpatialCells`) that a circle round
 the player (`playerRadius`) or round an incident touches, plus the cell each one is in. Readers ask
 `active(x, z)` or `activeCells()` during the next step, so the answer does not depend on the order of
-the modules. `mc.snapshot().incidents` has the list and the active cells; the golden run leaves it
-out of its hash (it changes nothing yet). Tests: `tests/unit/incidents.test.ts`,
-`tests/e2e/incidents.spec.ts`.
+the modules. `Game.create` settles once after the scenario's setup, so the first step has them too.
+
+**Levels (simulation LOD).** From the active cells `settle` grades every cell (`levels` in the
+settings): level 0 (full) the active cells, level 1 (edge) every cell within `ring` (1) cell of
+one, diagonals too, level 2 (far) the rest. Never the camera, the detail level or real time: in the
+top view the far town is still far. An agent takes the level of its own place (`level(x, z)`, what
+held at the end of the last step) and acts every so many steps by it, the agents in turn by a fixed
+phase of their own, each turn covering the simulation time since its last (`incidents/rhythm.ts`).
+Something reported far away is level 0 from the step after the report on; in its own step it works
+on its targets directly. Who uses it: the walkers (`stepEvery`, [Walkers](walkers.md)); traffic and
+Rapier bodies follow in later steps of phase 4. `levels.on: false` or `&simLod=0`: every cell is
+level 0, everyone acts every step, bit for bit as without LOD.
+
+**Checking the rules.** `&simLodCheck=1` (`incidents/lodCheck.ts`, counts in `World.lodAudit` and
+`mc.snapshot().lod.check`) checks every step that no two cars on a segment overlap, that no car
+stands over someone on a zebra, that nothing in a moving spatial layer moved further than its
+`slack` (a teleport the owner reports with `invalidate()` does not count), and that no agent went
+longer without a turn than its coarsest period (`late`). Fleeing cars and those passing or
+overtaking are exempt: they do that on purpose. The golden runs (LOD on and off) and
+`tests/e2e/lod.spec.ts` require 0.
+
+`mc.snapshot().incidents` has the list, the active cells and the edge cells, `mc.snapshot().lod`
+the cells and walker groups per level, `mc.lod(x, z)` one cell's level. The golden runs have the
+incidents and the levels in their hash: they change what the town does. Tests:
+`tests/unit/incidents.test.ts`, `tests/unit/rhythm.test.ts`, `tests/e2e/incidents.spec.ts`,
+`tests/e2e/lod.spec.ts` (scenarios `lod-edge`, `lod-wake`, `lod-flee`).
 
 ## Speed
 

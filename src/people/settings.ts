@@ -4,6 +4,7 @@
  * change any of it with `settings.people`. (People's proportions still live in look.ts.)
  */
 import { mergeSettings } from '../core/settings';
+import { checkPeriods, LEVELS } from '../incidents/rhythm';
 import { DEATHS } from './deaths';
 
 export const PEOPLE_SETTINGS = {
@@ -80,14 +81,12 @@ export const PEOPLE_SETTINGS = {
   /** Walkers this close to you (m) have a body you can bump into. */
   bodyRange: 12,
   /**
-   * Groups further than `beyond` from you (m, along x or z) take a step only every `every`
-   * simulation steps, the far groups in turn, each covering that many steps' time: far away
-   * nobody sees the difference, and it cuts what a big town's walkers cost. Nearest first.
+   * Simulation LOD: a group takes a step every this many simulation steps on each level of its
+   * leader's cell (full, edge, far; `INCIDENT_SETTINGS.levels`), the groups in turn, each step
+   * covering the time since its last. Far away nobody sees the difference, and it cuts what a big
+   * town's walkers cost. Powers of two, never finer further out.
    */
-  rateTiers: [
-    { beyond: 80, every: 2 },
-    { beyond: 200, every: 4 },
-  ],
+  stepEvery: [1, 2, 8] as [number, number, number],
   /**
    * Stepping aside is worked out about every this many simulation steps (walkers in turn, each
    * covering that much time): it changes slowly, and it is the dearest part of a walker's step.
@@ -148,5 +147,6 @@ export function peopleSettings(city: { settings?: Record<string, unknown> }): Pe
   for (const [cause, kinds] of Object.entries(s.death.choose))
     if (!kinds.length || kinds.some((k) => !(DEATHS as readonly string[]).includes(k)))
       throw new Error(`Invalid city file:\n- settings.people.death.choose.${cause}: expected deaths out of ${DEATHS.join(', ')}`);
+  checkPeriods(s.stepEvery, LEVELS, 'settings.people.stepEvery');
   return s;
 }

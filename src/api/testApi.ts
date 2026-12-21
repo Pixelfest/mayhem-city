@@ -86,8 +86,13 @@ export interface MayhemTestApi {
   target(id: string): PersonSnapshot;
   /** Joint angles of one person (to check the walk animation). */
   joints(id: string): JointSnapshot;
-  /** The town's walkers: group, whether they lead it, indoors or not, the way they are on, place. */
+  /**
+   * The town's walkers: group, whether they lead it, indoors or not, the way they are on, place, and
+   * (simulation LOD) the level of their group's cell and the step of its last turn.
+   */
   walkers(): WalkerSnapshot[];
+  /** Simulation LOD: the level of the cell of (x, z) at the end of the last step (0 full, 1 edge, 2 far). */
+  lod(x: number, z: number): number;
   view(mode?: ViewMode): ViewMode;
   projection(p?: Projection): Projection;
   detail(level?: DetailLevel): DetailLevel;
@@ -164,7 +169,10 @@ export interface WorldSnapshot {
   police?: ReturnType<PoliceService['snapshot']>;
   ambulance?: ReturnType<AmbulanceService['snapshot']>;
   fire: Pick<ReturnType<IncidentRegistry['snapshot']>, 'sources'> & Partial<ReturnType<FireService['snapshot']>>;
-  /** What is going on where, and the spatial cells active round the player and each incident (`incidents/registry.ts`). */
+  /**
+   * What is going on where, the spatial cells active round the player and each incident, and the
+   * cells on the edge round those (simulation LOD level 1; the rest is far) (`incidents/registry.ts`).
+   */
   incidents: Omit<ReturnType<IncidentRegistry['snapshot']>, 'sources'>;
   /** Sound cues so far, per sound (`core/sound.ts`): what the world said made a noise. */
   sound: ReturnType<Game['world']['sound']['snapshot']>;
@@ -182,6 +190,17 @@ export interface WorldSnapshot {
     checks: number;
     mismatches: number;
     layers: Record<string, { items: number; queries: number; bins: number; step: { queries: number; bins: number } }>;
+  };
+  /**
+   * Simulation LOD (phase 4 of the performance plan): whether cells have levels (`simLod=0` turns
+   * them off), the cells and the walkers' groups (outdoors) on each level (0 full, 1 edge, 2 far),
+   * and with `?simLodCheck=1` the steps checked and the rules broken (`World.lodAudit`; 0 otherwise).
+   */
+  lod: {
+    on: boolean;
+    cells: number[];
+    walkers: number[];
+    check: { on: boolean; steps: number; violations: Game['world']['lodAudit']['violations'] & { total: number } };
   };
 }
 
@@ -290,6 +309,7 @@ export function createTestApi(game: Game): MayhemTestApi {
     target: (id) => game.people.describe(game.people.byId(id)),
     joints: (id) => game.people.joints(id),
     walkers: () => game.world.get<PedestriansModule>('pedestrians').walkers(),
+    lod: (x, z) => game.world.get<IncidentRegistry>('incidents').level(x, z),
     cars: () => game.world.get<CarsModule>('cars').list(),
     view(mode) {
       if (mode) game.setView(mode);
@@ -377,7 +397,18 @@ export function createTestApi(game: Game): MayhemTestApi {
           sources: incidents.sources,
           ...(game.world.city.fireStation ? game.world.get<FireService>('fire-service').snapshot() : {}),
         },
-        incidents: { incidents: incidents.incidents, active: incidents.active },
+        incidents: { incidents: incidents.incidents, active: incidents.active, edge: incidents.edge },
+        lod: (() => {
+          const registry = game.world.get<IncidentRegistry>('incidents');
+          const audit = game.world.lodAudit;
+          const v = audit.violations;
+          return {
+            on: registry.levelsOn,
+            cells: [...registry.levelCounts()],
+            walkers: [...game.world.get<PedestriansModule>('pedestrians').perLevel],
+            check: { on: audit.on, steps: audit.steps, violations: { ...v, total: v.overlap + v.zebra + v.slack + v.late + v.full } },
+          };
+        })(),
         ...(game.world.city.hospital ? { ambulance: game.world.get<AmbulanceService>('ambulance').snapshot() } : {}),
         ...(game.world.city.policeStation ? { police: game.world.get<PoliceService>('police').snapshot() } : {}),
         sound: game.world.sound.snapshot(),

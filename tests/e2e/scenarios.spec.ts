@@ -24,7 +24,7 @@ test('scenario picker: lists the scenarios and opens one; the game links back', 
     'police-station', 'police-response', 'fire-station', 'fire-response', 'fire-dispatch',
     'fire-station-fire', 'rubble-fires', 'public-town', 'sandbox', 'mission01', 'mission01-check',
     'guns-square', 'town-buildings', 'town-people', 'town-crowd', 'building-types', 'building-styles',
-    'foliage', 'car-styles', 'spatial-grid', 'town-traffic', 'junction', 'bicycle-traffic', 'bicycle-hit',
+    'foliage', 'car-styles', 'spatial-grid', 'lod-edge', 'lod-wake', 'lod-flee', 'town-traffic', 'junction', 'bicycle-traffic', 'bicycle-hit',
     'zebra', 'sounds', 'car-damage', 'nuke', 'crowd-300',
   ]);
   await page.locator('li[data-scenario="foliage"] a', { hasText: 'Open' }).click();

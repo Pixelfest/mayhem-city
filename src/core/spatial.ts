@@ -459,7 +459,10 @@ export class MovingGrid extends Grid {
   private readonly source: MovingSource;
   private readonly tick: () => number;
   private reach: number;
-  private readonly slack: number;
+  /** The most an item moves in one step (m), as the owner promised (`MovingOptions.slack`). */
+  readonly slack: number;
+  /** Times `invalidate()` was called since the start: someone moved further than `slack` on purpose. */
+  invalidations = 0;
   private xs = new Float64Array(0);
   private zs = new Float64Array(0);
   /** `count` and `countCells` read into these. */
@@ -492,11 +495,27 @@ export class MovingGrid extends Grid {
   /** Someone was moved further than a step's walk or drive (teleported, put in a car): sort anew. */
   invalidate(): void {
     this.binnedAt = NaN;
+    this.invalidations++;
   }
 
   /** A bigger reach for an item (a taller person): only ever widens what a query looks at. */
   widen(reach: number): void {
     if (reach > this.reach) this.reach = reach;
+  }
+
+  /**
+   * Every item's position now, from the owner, into `xs` and `zs` (NaN for x: left out), grown when
+   * too short; returns how many items. Only reads: no sorting, no stats (`?simLodCheck=1`).
+   */
+  peek(into: { xs: Float64Array; zs: Float64Array }): number {
+    const n = this.source.count();
+    if (n > into.xs.length) {
+      into.xs = new Float64Array(Math.max(n, into.xs.length * 2, 16));
+      into.zs = new Float64Array(into.xs.length);
+    }
+    into.xs.fill(NaN, 0, n);
+    this.source.positions(into.xs, into.zs, n);
+    return n;
   }
 
   /** Each item's position as last sorted (NaN: left out). For tests and the debug view. */

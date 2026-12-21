@@ -15,6 +15,14 @@ export const INCIDENT_SETTINGS = {
   hold: { explosion: 2, shots: 4, crash: 5 },
   /** A new shot, or a new crash by the same car, this close (m) to an open one extends that one. */
   join: { shots: 15, crash: 10 },
+  /**
+   * Simulation LOD: a level per cell, worked out from the active cells at the end of each step.
+   * Level 0 (full): the active cells. Level 1 (edge): within `ring` cells of one on level 0, also
+   * diagonally. Level 2 (far): the rest. Agents act less often the higher their cell's level (each
+   * module's settings say how often). `on: false` (or `?simLod=0`): every cell on level 0, so
+   * everyone acts every step.
+   */
+  levels: { on: true, ring: 1 },
 };
 
 export type IncidentSettings = typeof INCIDENT_SETTINGS;

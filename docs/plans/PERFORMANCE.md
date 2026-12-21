@@ -29,7 +29,8 @@ npm run perf:baseline                          # 800 lots, seed 1 (~1,5 min)
 $env:BASELINE_LOTS='all'; npm run perf:baseline   # 200, 400, 800, 1200 lots (~5 min)
 $env:BASELINE_SEED='7'; npm run perf:baseline     # een andere seed
 $env:BASELINE_BLASTS='5'; npm run perf:baseline   # 5 raketten per soort in plaats van 3
-Remove-Item Env:BASELINE_LOTS, Env:BASELINE_SEED, Env:BASELINE_BLASTS -ErrorAction SilentlyContinue
+$env:BASELINE_SIMLOD='both'; npm run perf:baseline # elke grootte met simulatie-LOD aan en uit (`0`: alleen uit)
+Remove-Item Env:BASELINE_LOTS, Env:BASELINE_SEED, Env:BASELINE_BLASTS, Env:BASELINE_SIMLOD -ErrorAction SilentlyContinue
 npm run perf:compare                           # laatste meting naast tests/perf/reference.json
 npm run perf:profile                           # CPU-profiel per functie (PROFILE_LOTS=1200)
 ```
@@ -512,7 +513,7 @@ doel haalt (≥ 45 fps bovenaanzicht bij 800 lots).
 | | Stap | Bestanden | Model | Verwacht (wegwerpproef, 1200 lots) |
 |---|---|---|---|---|
 | ☑ | 4.1 Ontwerp: zones op basis van speler en incidenten (nooit de camera), updatefrequenties, overgangen, reproduceerbaarheid (zie "Ontwerp fase 4") | | Opus 5.5 (xhigh) | |
-| ☐ | 4.2 Niveaus en ritme: niveau per cel in het register, beurten op de stapteller met schuldtijd, instellingen, `simLod=0`, `simLodCheck=1`, `mc.snapshot().lod`, golden aan en uit, overgangsscenario's; wandelaars erop (1/2/8 in plaats van `rateTiers`) | `src/incidents/`, `src/people/pedestrians/`, `src/people/settings.ts`, `src/api/testApi.ts`, `src/scenarios/`, `tests/e2e/golden.spec.ts` | Opus 5.5 (xhigh) | `pedestrians.update` 2,0 → ~1,4 ms |
+| ☑ | 4.2 Niveaus en ritme (zie "Stand van stap 4.2"): niveau per cel in het register, beurten op de stapteller met schuldtijd, instellingen, `simLod=0`, `simLodCheck=1`, `mc.snapshot().lod`, golden aan en uit, overgangsscenario's; wandelaars erop (1/2/8 in plaats van `rateTiers`) | `src/incidents/`, `src/people/pedestrians/`, `src/people/settings.ts`, `src/api/testApi.ts`, `src/scenarios/`, `tests/e2e/golden.spec.ts` | Opus 5.5 (xhigh) | `pedestrians.update` 2,0 → ~1,4 ms |
 | ☐ | 4.3 Verkeer op afstand: beslissen 1/2/4, rijden elke stap; altijd-vol-regels (hulpdiensten, vluchten, verdoofd, inhalen), naderingen bewaard tot de volgende beslissing, timers op schuldtijd, vangnet in `move`, incidentsoort `flee`; overgangstests (rij bij een kruising, zebra, vluchtende auto, wekken) | `src/cars/traffic.ts`, `src/cars/carsModule.ts`, `src/cars/settings.ts`, `src/incidents/` | Opus 5.5 (xhigh) | `cars.update` 4,5 → ~2,7 ms |
 | ☐ | 4.4 Rapier: verre rijdende auto's (en fietsframes) zonder actieve body; schoten en raketten raken ze via de laag `cars` in `castShot` | `src/cars/carsModule.ts`, `src/bicycles/`, `src/weapon/cast.ts` | Opus 5.5 | Rapier −0,9 ms |
 | ☐ | 4.5 Rapier: een persoon heeft alleen een body als iets hem nodig heeft (binnen `bodyRange`, gewond, bemanning, berijder, patiënt) | `src/people/`, `src/services/`, `src/bicycles/`, `src/weapon/cast.ts` | Opus 5.5 | Rapier −0,9 ms (800 lots −0,5) |
@@ -529,6 +530,57 @@ ook in `carsModule.ts`: niet tegelijk met 4.3 of 4.4.
 gemiddeld ≤ 6 ms bij 800 lots en ≤ 8 ms bij 1200 lots (mediaan van drie runs van `perf:baseline`
 op een rustige machine), ook ≤ 8 ms bij 1200 lots in de drukke meting; dezelfde seed + stappen geven
 dezelfde snapshot (golden aan en uit groen, `simLodCheck` 0 overtredingen, de overgangstests groen).
+
+**Stand van stap 4.2.** Gebouwd volgens het ontwerp hieronder (punten 1, 3 en 5), met de wandelaars
+als eerste gebruiker:
+
+- *Niveaus*: `IncidentRegistry.settle()` werkt na de actieve cellen een niveau per cel uit (een
+  `Uint8Array`: 0 de actieve cellen, 1 binnen `ring` cel, 2 de rest). `level(x, z)`, `edgeCells()`,
+  `levelCounts()`; voor de eerste `settle` en met de niveaus uit staat alles op 0. `Game.create`
+  roept `settle()` één keer aan na de `setup` van het scenario, zodat stap 1 al niveaus heeft.
+- *Ritme*: `src/incidents/rhythm.ts` (puur): `due(frame, fase, periode)` en `take(...)` voor de
+  schuldtijd (`dt` zelf als de agent de stap ervoor ook aan de beurt was). De teller `filled` van de
+  voetgangers is weg; ze lezen `world.clock.frame`. Een groep binnen telt elke stap af en begint
+  daar ook zijn schuldtijd opnieuw, zodat zijn eerste beurt buiten geen minuten krijgt.
+- *Instellingen*: `INCIDENT_SETTINGS.levels: { on, ring }`, `PEOPLE_SETTINGS.stepEvery: [1, 2, 8]`
+  (gecontroleerd: machten van twee, nooit fijner verderop) in plaats van `rateTiers`. URL:
+  `simLod=0`, `simLodCheck=1`.
+- *Controle* (`src/incidents/lodCheck.ts`, tellers in `World.lodAudit`): `overlap`, `zebra`,
+  `slack` (elke bewegende laag van de index, elke stap gelezen met `MovingGrid.peek`; een laag die in
+  die stap `invalidate()` kreeg telt niet mee), en `late` (de voetgangers: geen groep langer zonder
+  beurt dan de grofste periode). `full` staat klaar voor 4.3; in 4.2 is geen agent altijd vol op een
+  ritme. Met `simLod=0` op golden, `junction`, `car-damage` en `bicycle-traffic`: 0, met LOD aan ook.
+  Dat de controle iets ziet, toetst `lod.spec` door een auto op een andere te zetten (`overlap` en
+  `slack`).
+- *Testhulp*: `mc.lod(x, z)`, `mc.snapshot().lod` (aan/uit, cellen en groepen per niveau, de
+  overtredingen), `edge` naast `active` in `mc.snapshot().incidents`, `level` en `turn` per wandelaar
+  in `mc.walkers()`. De laatste beurt per auto in `mc.cars()` komt met 4.3: in 4.2 is dat elke stap.
+- *Golden* draait twee keer (`lod-on`, `lod-off`), beide met `simLodCheck=1` (0 overtredingen),
+  met de incidenten en de niveaus in de hash. Beide hashes zijn nieuw (punt 5). **Bewijs dat uit bit
+  voor bit volle frequentie is**: de staat van `lod-off` na 600 stappen, zonder de nieuwe velden
+  (`incidents`, `lod`, `level`, `turn`), is byte voor byte gelijk aan die van `main` met
+  `rateTiers: []`. Daarmee zijn het vervangen van `filled` door `clock.frame` en de schuldtijd bij
+  volle frequentie zonder gevolg.
+- *Scenario's en tests* (`tests/e2e/lod.spec.ts`, groep `vehicles`): `lod-edge` (een stad van 60
+  lots, de speler aan de westkant: alle drie de niveaus, met zebra's en kruisingen op de rand; in 16
+  stappen 16/8/2 beurten per niveau; `mc.step(1)` × 240 = `mc.step(240)`, twee keer hetzelfde, ook
+  bij tijdschaal ¼), `lod-wake` (een brand ver weg: in de stap van de melding nog niveau 2, de stap
+  erna 0 en iedereen daar aan de beurt), `lod-flee` (een vluchtende auto rijdt een verre straat in:
+  evenveel aangereden als met `simLod=0`; in 4.2 vanzelf gelijk, 4.3 maakt hem echt).
+- *Niet in 4.2* (horen bij 4.3): `CAR_SETTINGS.traffic.decideEvery`, de incidentsoort `flee`, en de
+  beurt per auto in `mc.cars()`.
+
+Gemeten (seed 1, rustige machine, mediaan van drie runs met LOD aan; vóór: één run direct vooraf):
+`pedestrians.update` 1,45 → 1,20 ms bij 800 lots, 2,20 → 1,76 ms bij 1200 lots; de stap 7,08 → 6,97
+en 10,75 → 10,09 ms. Aan tegen uit in één run (`BASELINE_SIMLOD=both`): 1,10 tegen 2,16 ms en 1,71
+tegen 3,56 ms (uit betekent nu iedereen elke stap, dus duurder dan de oude `rateTiers`). De verwachte
+~1,4 ms bij 1200 lots wordt niet gehaald. Waarom: niveau 0 is groter dan de oude volle zone. Het zijn
+alle cellen die de cirkel van 96 m raakt, tot ~140 m ver, waar het oude `rateTiers` op 80 m
+(langs x of z) begon. Bij 1200 lots stappen 465 wandelaars elke stap (was 240), 375 elke 2e en
+3.956 elke 8e. Dat is 1.147 tegen 1.722 groepsstappen per stap (−33%). De rest van de module hangt
+niet van het ritme af (bodies bij de speler, het buurraster, de lus over de groepen), dus komt de
+module zelf op −20%. Kleiner maken kan met een kleinere `playerRadius` of `ring: 0`, maar dat is een
+keuze over hoe ver je volle beweging ziet, niet iets voor deze stap.
 
 #### Ontwerp fase 4 (21-12-2026)
 
@@ -916,6 +968,7 @@ Fase 0 ──┬── 1a traffic.ts ──── 1b carsModule.ts (sync) ──
 | 21-12-2026 | Fase 2, stap 4: incidentenregister (voor → na, zelfde sessie) | 7,18 → 6,93 | 9,5 → 10,4 | – | binnen de ruis; zie "Stand van stap 4" |
 | 21-12-2026 | Fase 2, stap 5: debugweergave (uit; voor → na, drie paren) | 10,05 → 10,59 · 8,71 → 9,07 · 7,48 → 7,20 | 13,9 → 14,6 · 12,2 → 11,5 · 10,6 → 10,4 | – | binnen de ruis van de machine; zie "Stand van stap 5" |
 | 21-12-2026 | Fase 2, alle stappen af: nieuwe referentie (`reference.json`, `BASELINE_LOTS=all`) | 7,22 | 10,2 | 11,05 | seed 1; 200 lots 1,91, 400 lots 3,55 ms. De "klaar als" van `people.cast`, `runOver` en `cars.blast` staat nog open (fase 4, zie "Stand van stap 3") |
+| 21-12-2026 | Fase 4, stap 4.2: niveaus en ritme, wandelaars 1/2/8 (vóór → na, mediaan van drie) | 7,08 → 6,97 | 9,9 → 9,9 | 10,75 → 10,09 | `pedestrians.update` 1,45 → 1,20 (800) en 2,20 → 1,76 ms (1200); aan tegen uit in één run 1,10/2,16 en 1,71/3,56 ms. Verwacht ~1,4 bij 1200: niveau 0 reikt verder dan de oude 80 m, zie "Stand van stap 4.2" |
 
 ### Spreiding tussen seeds (800 lots)
 

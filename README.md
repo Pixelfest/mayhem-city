@@ -27,7 +27,11 @@ grid; `&grid=0` turns it off in a scenario that has it on), see
 [Spatial index and active cells](./?scenario=spatial-grid). `&perf=1`
 opens the timing overlay (also the **I** key): where each frame's time goes, per module, see
 [Frame rate](docs/game.md#frame-rate-and-the-timing-overlay). `&sound=0` starts with the sound off
-(the **M** key turns it off and on).
+(the **M** key turns it off and on). `&simLod=0` turns simulation LOD off: everyone acts every
+step, near you or not (to compare; by default far walkers step less often, see
+[Walkers](docs/walkers.md)). `&simLodCheck=1` checks its rules every step (broken ones in
+`mc.snapshot().lod.check.violations`, 0 when it works; slower), see
+[Incidents](docs/explosions.md#incidents) and try [the edge of the zones](./?scenario=lod-edge&grid=1).
 
 **Sound:** every sound is synthesised as the game runs (no recordings, no music) and placed in
 stereo around the camera: softer and duller further away, behind you a little muffled, far
@@ -137,7 +141,10 @@ and North Brabant, ten apartment buildings and ten offices, each in its own styl
 `town-traffic` (a small town with cars driving and parked; `&cars=`), `junction` (four cars at a
 crossroads at once), `zebra` (a car stops for you on a zebra crossing), `car-damage` (shoot a
 car and it flees, running down people in its lane; rocket the parked ones into pieces),
-`nuke` (the 200-lot town from above with the nuke panel open), `crowd-300`.
+`nuke` (the 200-lot town from above with the nuke panel open), `crowd-300`,
+`lod-edge` (a 60-lot town with you at its west end, the cells drawn: it runs east across the
+three levels of simulation LOD), `lod-wake` (the same town: something far away wakes its cells),
+`lod-flee` (a car flees into a street far from you and runs down the people in its lane).
 `&lod=<metres>` sets how far away people are drawn as simple boxes (`0`: everyone, `10000`: nobody).
 
 ## Controls

@@ -31,12 +31,20 @@ module (ids `walker-0`…), so drawing, bullets and damage work as for anyone el
   cells over the walk network, brought up to date every step with only those who moved or went
   indoors, and filled anew after anyone was hit). Their capsules are kinematic and only enabled
   within `bodyRange` of you.
-- **Far from you** a group steps less often (`rateTiers`, along x or z): beyond 80 m every 2nd
-  simulation step, beyond 200 m every 4th, the far groups in turn, each step covering that many
-  steps' time. Near you everyone steps every step (60 a second).
+- **Far from you** a group steps less often (simulation LOD, phase 4 of the
+  [performance plan](plans/PERFORMANCE.md)): by the level of its leader's 32 m cell
+  (`world.get('incidents').level`, see [Incidents](explosions.md#incidents)) it steps every
+  `stepEvery` [1, 2, 8] simulation steps. Level 0 is round you (96 m) and round anything going on
+  (a fire, a blast, shots, a crash, a service run): everyone there steps every step (60 a second).
+  Level 1 is a ring of one cell round that, level 2 the rest. The groups take turns by their id
+  (`(frame + id) mod period`, `incidents/rhythm.ts`), and a step covers the simulation time since
+  the group's last one (once it walked in the step before, exactly `dt`). Far off a group moves
+  about 0.17 m per step, 7.5 times a second; something that happens there makes it step every step
+  from the next step on. `&simLod=0` (or `settings.incidents.levels.on: false`): every group every
+  step. Indoors counts down every step, wherever.
 - **Stepping aside** is worked out about every `avoidEvery` (3) simulation steps, the walkers in
-  turn: 20 a second near you, 15 a second further out (every 2nd of a group's steps beyond 80 m,
-  each of them beyond 200 m).
+  turn: 20 a second on level 0, 15 a second on level 1 (every 2nd of a group's steps), 7.5 a
+  second on level 2 (each of them).
 - **Indoors** is `person.away`: not drawn, not hit, not frightened. Code that loops over people
   must skip them where it matters.
 - **Hit or frightened** people leave their group for good and `casualties.ts` takes over (it brings
@@ -46,7 +54,9 @@ module (ids `walker-0`…), so drawing, bullets and damage work as for anyone el
   module answers (game.ts wires it): no while a car is too close to stop before it, else yes, and
   the crossing is then kept for them a moment so cars brake. Followers come after on the leader's
   trail without asking; cars stop for anyone on or right beside a zebra anyway ([Cars](cars.md)).
-- Tests: `mc.walkers()`, `snapshot().pedestrians`; scenario `town-people`.
+- Tests: `mc.walkers()` (with each group's `level` and the step of its last `turn`),
+  `snapshot().pedestrians`, `snapshot().lod.walkers` (groups per level); scenarios `town-people`,
+  `lod-edge`, `lod-wake`; `tests/e2e/lod.spec.ts`.
 
 Measured with `npm run perf` in headless Chromium on this laptop (CPU time per simulation step):
 800 walkers 2.4 to 2.9 ms, 2000 5 ms, 4000 13 to 16 ms (two runs); updating the boxes of far walkers costs about 2 ms a

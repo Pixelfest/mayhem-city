@@ -47,6 +47,16 @@ export class World {
    * Counts only: nothing the world does depends on it.
    */
   readonly spatialAudit = { on: false, checks: 0, mismatches: 0 };
+  /**
+   * `?simLodCheck=1`: the rules simulation LOD must keep, checked every step (`incidents/lodCheck.ts`;
+   * modules with agents on a rhythm add their own). Counts only: nothing the world does depends on it.
+   * - `overlap`: two cars on one segment overlap (not passing or overtaking, not fleeing).
+   * - `zebra`: a car's box stands over someone on a zebra crossing (not a fleeing car).
+   * - `slack`: an item of a moving spatial layer moved further in one step than its `slack`.
+   * - `late`: an agent went longer without a turn than its coarsest period.
+   * - `full`: an agent that is always on full rate missed a turn.
+   */
+  readonly lodAudit = { on: false, steps: 0, violations: { overlap: 0, zebra: 0, slack: 0, late: 0, full: 0 } };
 
   private constructor(
     readonly city: CityData,

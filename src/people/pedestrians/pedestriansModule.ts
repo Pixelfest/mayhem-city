@@ -13,6 +13,8 @@ import type { GameModule } from '../../core/module';
 import type { Rng } from '../../core/rng';
 import type { World } from '../../core/world';
 import type { BuildingsModule } from '../../buildings/buildingsModule';
+import type { IncidentRegistry } from '../../incidents/registry';
+import { due, firstTurn, take } from '../../incidents/rhythm';
 import type { FoliageModule } from '../../foliage/foliageModule';
 import type { PlayerModule } from '../../player/player';
 import type { RoadsModule } from '../../world/roads/roadsModule';
@@ -146,6 +148,11 @@ interface Group {
   /** Where the leader stands (kept here too, see `homeIn`): to see how far away they are. */
   lx: number;
   lz: number;
+  /** The step and time of the group's last turn (`rhythm.ts`), indoors too: owed time starts there. */
+  turnFrame: number;
+  turnTime: number;
+  /** The level of the leader's cell in the last step outdoors (0 full, 1 edge, 2 far). */
+  level: number;
 }
 
 /** The leader's place on their way (see `spot`). */
@@ -179,6 +186,9 @@ export interface WalkerSnapshot {
   y: number;
   z: number;
   facing: number;
+  /** Simulation LOD: the level of the group's cell, and the step of its last turn (`rhythm.ts`). */
+  level: number;
+  turn: number;
 }
 
 /** Side of a neighbour-grid cell (m); nobody keeps more room than this. */
@@ -236,7 +246,11 @@ export class PedestriansModule implements GameModule {
   /** Where each walker stood when the grid was filled, by index (read for every neighbour). */
   private xs = new Float64Array(0);
   private zs = new Float64Array(0);
-  private filled = 0;
+  private world: World | null = null;
+  /** The levels of the cells (simulation LOD); none in a world without the register: all full. */
+  private incidents: IncidentRegistry | null = null;
+  /** Groups outdoors (and led) on each level in the last step. */
+  readonly perLevel = [0, 0, 0];
   /** Scratch results of `spot`, `target` and `goal`: these run for everyone, every step. */
   private readonly at: Spot = { x: 0, y: 0, z: 0, dx: 0, dz: 0, middle: null };
   private readonly atMiddle: Middle = { x: 0, z: 0, dx: 0, dz: 0 };
@@ -249,7 +263,7 @@ export class PedestriansModule implements GameModule {
   private exited = 0;
   /**
    * For the group being stepped: it steps aside every `avoidStride` of its own steps, the walker
-   * whose `index + groupStep` is a multiple of it in turn (see `avoidEvery`, `rateTiers`).
+   * whose `index + groupStep` is a multiple of it in turn (see `avoidEvery`, `stepEvery`).
    */
   private avoidStride = 1;
   private groupStep = 0;
@@ -272,6 +286,8 @@ export class PedestriansModule implements GameModule {
    */
   init(world: World): void {
     this.settings = peopleSettings(world.city);
+    this.world = world;
+    this.incidents = world.find<IncidentRegistry>('incidents') ?? null;
     const town = world.modules.find((m): m is RoadsModule => m.id === 'roads')?.town;
     const { town: spec, settings } = world.city;
     const wanted = spec ? spec.buildings !== false : settings?.people !== undefined;
@@ -331,6 +347,8 @@ export class PedestriansModule implements GameModule {
         led: true,
         lx: 0,
         lz: 0,
+        ...firstTurn(),
+        level: 0,
       };
       return { group, members: plan.kinds.map((kind) => ({ id: `walker-${n++}`, kind })) };
     });
@@ -440,6 +458,7 @@ export class PedestriansModule implements GameModule {
         id: groupId, type: 'alone', members: [], rng, way: i, from: w.a, leg: this.legs[2 * i], along: w.length / 2,
         lane: 0, trail: [], walked: 0, lastX: 0, lastZ: 0, lastD: 0, untilPause: this.settings.pauseEvery[1], pause: 0,
         untilIndoors: 0, entering: false, indoors: 0, untilShuffle: 0, pace: Infinity, led: true, lx: 0, lz: 0,
+        ...firstTurn(), level: 0,
       };
       for (let along = Math.min(fallbackSpacing, w.length / 2); along < w.length; along += fallbackSpacing) {
         group.along = along;
@@ -639,13 +658,20 @@ export class PedestriansModule implements GameModule {
     const check = taken !== this.taken;
     this.taken = taken;
     this.fillHash(check);
-    const you = this.player.position;
-    const { rateTiers, avoidEvery } = this.settings;
+    const { stepEvery, avoidEvery } = this.settings;
+    const { frame, time } = this.world!.clock;
+    const incidents = this.incidents;
+    const audit = this.world!.lodAudit;
+    const perLevel = this.perLevel;
+    perLevel[0] = perLevel[1] = perLevel[2] = 0;
     for (const g of this.groups) {
       if (check) this.drop(g);
       // Nobody left, or only children whose adult is gone.
       if (!g.led) continue;
       if (g.indoors > 0) {
+        // Indoors counts down every step, and owed time starts again when they come out.
+        g.turnFrame = frame;
+        g.turnTime = time;
         g.indoors -= dt;
         if (g.indoors <= 0) {
           this.comeOut(g);
@@ -653,13 +679,17 @@ export class PedestriansModule implements GameModule {
         }
         continue;
       }
-      // Far away: every few steps, the far groups in turn, for that many steps' time (`rateTiers`).
-      const away = Math.max(Math.abs(g.lx - you.x), Math.abs(g.lz - you.z));
-      let every = 1;
-      for (const tier of rateTiers) if (away > tier.beyond) every = tier.every;
-      const turn = g.id + this.filled;
-      if (turn % every !== 0) continue;
-      const gdt = every * dt;
+      // Simulation LOD: the level of the leader's cell sets how often the group steps, the groups
+      // in turn (`stepEvery`), each step covering the time since its last (`rhythm.ts`).
+      const level = incidents ? incidents.level(g.lx, g.lz) : 0;
+      const every = stepEvery[level];
+      perLevel[level]++;
+      g.level = level;
+      const turn = g.id + frame;
+      if (!due(frame, g.id, every)) continue;
+      // `?simLodCheck=1`: no group goes longer without a turn than the coarsest period.
+      if (audit.on && frame - g.turnFrame > stepEvery[stepEvery.length - 1]) audit.violations.late++;
+      const gdt = take(g, frame, time, dt);
       this.groupStep = turn / every;
       this.avoidStride = Math.max(1, Math.ceil(avoidEvery / every));
       this.lead(g, gdt);
@@ -922,7 +952,6 @@ export class PedestriansModule implements GameModule {
    * up in the same order as ever.
    */
   private fillHash(check: boolean): void {
-    ++this.filled;
     if (check || this.refill) this.refillHash();
     else this.updateHash();
     this.refill = false;
@@ -1118,6 +1147,8 @@ export class PedestriansModule implements GameModule {
         y: round(person.mesh.position.y),
         z: round(person.mesh.position.z),
         facing: round(yawToFacing(person.mesh.rotation.y), 2),
+        level: g.level,
+        turn: g.turnFrame,
       })),
     );
   }

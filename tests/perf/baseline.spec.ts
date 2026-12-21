@@ -12,6 +12,10 @@ import { mkdirSync, writeFileSync } from 'node:fs';
  * a phase), `BASELINE_LOTS=200,800` picks sizes, `BASELINE_SEED=7` the seed. Results also go to
  * `perf-results/baseline-seed<seed>.json`, which `npm run perf:compare` sets beside the reference.
  *
+ * Simulation LOD is on, as in the game. `BASELINE_SIMLOD=0` measures with it off (`simLod=0`, rows
+ * "… lots LOD off"), `BASELINE_SIMLOD=both` each size on and then off in the same run: what LOD wins,
+ * without the drift of the machine between two runs.
+ *
  * Rockets: `cold (ms)` and `prepared (ms)` are the median of `BASELINE_BLASTS` hits (default 3) on
  * buildings of 5 to 7 storeys, the same targets every run. The hits of one size share a page, so
  * later ones run among the debris of earlier ones.
@@ -24,6 +28,13 @@ const STEPS = 300;
 const BLASTS = Number(process.env.BASELINE_BLASTS ?? 3);
 /** The storeys a target building has, so hits compare between sizes (the cost grows with them). */
 const STOREYS = [5, 7] as const;
+const SIMLOD = process.env.BASELINE_SIMLOD ?? '1';
+/** The runs per size: LOD on (the game), off, or both. */
+const VARIANTS = (SIMLOD === 'both' ? [true, false] : [SIMLOD !== '0']).map((on) => ({
+  query: on ? '' : '&simLod=0',
+  label: on ? '' : ' LOD off',
+  column: on ? '' : ' off',
+}));
 
 test('baseline', async ({ context }) => {
   const summary: Record<string, Record<string, number | string>> = {};
@@ -34,11 +45,11 @@ test('baseline', async ({ context }) => {
   await warmup.waitForFunction(() => window.mc?.ready || window.mcFatal, null, { timeout: 600_000 });
   await warmup.evaluate(() => { const { world } = window.mc!.game; for (let i = 0; i < 300; i++) world.step(world.clock.tick()); });
   await warmup.close();
-  for (const lots of LOTS) {
+  for (const lots of LOTS) for (const variant of VARIANTS) {
     // A fresh page per size, so a load never pays for tearing down the city before it.
     const page = await context.newPage();
     const t0 = Date.now();
-    await page.goto(`/?scenario=sandbox&seed=${SEED}&lots=${lots}&paused=1&detail=medium`);
+    await page.goto(`/?scenario=sandbox&seed=${SEED}&lots=${lots}&paused=1&detail=medium${variant.query}`);
     await page.waitForFunction(() => window.mc?.ready || window.mcFatal, null, { timeout: 600_000 });
     const loadS = (Date.now() - t0) / 1000;
 
@@ -211,8 +222,8 @@ test('baseline', async ({ context }) => {
       return { ...cold, ...prepared };
     }, { count: BLASTS, lo: STOREYS[0], hi: STOREYS[1] });
 
-    summary[`${lots} lots`] = { 'load (s)': Math.round(loadS * 10) / 10, 'heap (MB)': Math.round(heap / 1e6), ...r.summary, ...blasts };
-    for (const [k, v] of Object.entries(r.perModule)) (modules[k] ??= {})[`${lots}`] = v;
+    summary[`${lots} lots${variant.label}`] = { 'load (s)': Math.round(loadS * 10) / 10, 'heap (MB)': Math.round(heap / 1e6), ...r.summary, ...blasts };
+    for (const [k, v] of Object.entries(r.perModule)) (modules[k] ??= {})[`${lots}${variant.column}`] = v;
     await page.close();
   }
   console.log('\nSummary (seed ' + SEED + ', detail medium)');

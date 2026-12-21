@@ -48,8 +48,9 @@ export interface Incident {
  *
  * Producers report in step order. A module added last (`Game.create`) calls `settle()` at the end
  * of each step: incidents that ran out go, and the active cells are worked out on the spatial
- * index's grid (`SpatialCells`), round the player and every incident. Whoever reads them (phase
- * 4) does so during the next step, so the answer is the same however the modules are ordered.
+ * index's grid (`SpatialCells`), round the player and every incident, and from them the level of
+ * every cell (simulation LOD, see `rhythm.ts`). Whoever reads them does so during the next step, so
+ * the answer is the same however the modules are ordered.
  */
 export class IncidentRegistry implements GameModule {
   readonly id = 'incidents';
@@ -70,13 +71,31 @@ export class IncidentRegistry implements GameModule {
   /** One flag per cell, and the active cells in ascending order. */
   private activeFlags = new Uint8Array(0);
   private activeList: number[] = [];
+  /**
+   * The level of each cell (0 full, 1 edge, 2 far; see `INCIDENT_SETTINGS.levels`), and the edge
+   * cells in ascending order. All 0 until the first `settle`, and always with the levels off: an
+   * agent that does not know better acts every step.
+   */
+  private levelOf = new Uint8Array(0);
+  private edgeList: number[] = [];
+  /** Cells per level at the last `settle`. */
+  private readonly perLevel = [0, 0, 0];
 
   init(world: World): void {
     this.world = world;
     this.settings = mergeSettings(FIRE_SETTINGS, world.city.settings?.fire, 'settings.fire');
     this.incidentSettings = mergeSettings(INCIDENT_SETTINGS, world.city.settings?.incidents, 'settings.incidents');
+    const ring = this.incidentSettings.levels.ring;
+    if (!Number.isInteger(ring) || ring < 0) throw new Error('Invalid city file:\n- settings.incidents.levels.ring: expected a whole number of cells, 0 or more');
     this.cells = new SpatialCells(world.spatial.bounds);
     this.activeFlags = new Uint8Array(this.cells.nx * this.cells.nz);
+    this.levelOf = new Uint8Array(this.cells.nx * this.cells.nz);
+    this.perLevel[0] = this.levelOf.length;
+  }
+
+  /** Whether cells have levels (`levels.on`); off, every cell is on level 0. */
+  get levelsOn(): boolean {
+    return this.incidentSettings.levels.on;
   }
 
   private get now(): number {
@@ -165,6 +184,33 @@ export class IncidentRegistry implements GameModule {
     if (focus) this.mark(cells, focus.x, focus.z, this.incidentSettings.playerRadius);
     for (const incident of this.incidents.values()) this.mark(cells, incident.x, incident.z, incident.radius);
     this.activeList.sort((a, b) => a - b);
+    if (this.incidentSettings.levels.on) this.grade(cells);
+  }
+
+  /** The levels from the active cells: 0 for those, 1 within `ring` cells of one, 2 for the rest. */
+  private grade(cells: SpatialCells): void {
+    const { nx, nz } = cells;
+    const levels = this.levelOf;
+    const ring = this.incidentSettings.levels.ring;
+    levels.fill(2);
+    for (const c of this.activeList) levels[c] = 0;
+    const edge = this.edgeList;
+    edge.length = 0;
+    for (const c of this.activeList) {
+      const i = c % nx;
+      const j = (c - i) / nx;
+      for (let b = Math.max(0, j - ring); b <= Math.min(nz - 1, j + ring); b++)
+        for (let a = Math.max(0, i - ring); a <= Math.min(nx - 1, i + ring); a++) {
+          const k = b * nx + a;
+          if (levels[k] !== 2) continue;
+          levels[k] = 1;
+          edge.push(k);
+        }
+    }
+    edge.sort((a, b) => a - b);
+    this.perLevel[0] = this.activeList.length;
+    this.perLevel[1] = edge.length;
+    this.perLevel[2] = levels.length - this.activeList.length - edge.length;
   }
 
   /** Marks the cells that the circle round (x, z) of radius r touches. */
@@ -200,6 +246,25 @@ export class IncidentRegistry implements GameModule {
   /** The cells (`row × nx + col` on `SpatialCells`) active at the end of the last step, ascending. */
   activeCells(): readonly number[] {
     return this.activeList;
+  }
+
+  /**
+   * The level of the cell of (x, z) at the end of the last step: 0 full, 1 edge, 2 far (always 0
+   * with the levels off). An agent takes the level of its own place, read during the step.
+   */
+  level(x: number, z: number): number {
+    const cells = this.cells;
+    return cells ? this.levelOf[cells.row(z) * cells.nx + cells.col(x)] : 0;
+  }
+
+  /** The cells on level 1 (edge) at the end of the last step, ascending; none with the levels off. */
+  edgeCells(): readonly number[] {
+    return this.edgeList;
+  }
+
+  /** How many cells are on each level (0, 1, 2) at the end of the last step. */
+  levelCounts(): readonly number[] {
+    return this.perLevel;
   }
 
   // ---- Fires ----
@@ -271,6 +336,7 @@ export class IncidentRegistry implements GameModule {
       })),
       incidents: [...this.incidents.values()].map((incident) => ({ ...incident })),
       active: [...this.activeList],
+      edge: [...this.edgeList],
     };
   }
 
@@ -281,5 +347,7 @@ export class IncidentRegistry implements GameModule {
     this.incidents.clear();
     this.activeList.length = 0;
     this.activeFlags.fill(0);
+    this.edgeList.length = 0;
+    this.levelOf.fill(0);
   }
 }
