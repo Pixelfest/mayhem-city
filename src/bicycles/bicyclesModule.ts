@@ -326,6 +326,8 @@ export class BicyclesModule implements GameModule {
         centre.copy(position).y += cap.centerY + 0.02;
         if (this.world.physics.intersectionWithShape(centre, rotation, shape, undefined, undefined, undefined, rider.body,
           c => c.parent()?.handle !== body.handle && !c.isSensor())) continue;
+        // A far car has no active body: Rapier does not see it, so test it at its rest pose.
+        if (this.cars.idleOverlap(null, centre, rotation, shape, cap.radius + cap.halfHeight)) continue;
         chosen.copy(position);
         break search;
       }

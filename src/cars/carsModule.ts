@@ -613,8 +613,12 @@ export class CarsModule implements GameModule {
     return best;
   }
 
-  /** Whether a box (as `exitBlocked` tests it) overlaps a car whose body is off. */
-  private idleOverlap(car: Car, centre: RAPIER.Vector, rotation: THREE.Quaternion, shape: RAPIER.Shape, reach: number): boolean {
+  /**
+   * Whether a shape overlaps a car whose body is off (or was at the last physics step), at its rest
+   * pose: what a Rapier overlap query cannot see. `car`, if given, is left out; `reach` is how far
+   * from `centre` the shape goes.
+   */
+  idleOverlap(car: Car | null, centre: RAPIER.Vector, rotation: THREE.Quaternion, shape: RAPIER.Shape, reach: number): boolean {
     if ((!this.idleNow && !this.idleAtRest) || !this.carLayer) return false;
     for (const id of this.carLayer.queryRadius(centre.x, centre.z, reach + this.carLayer.slack, this.castList)) {
       const other = this.cars[id];

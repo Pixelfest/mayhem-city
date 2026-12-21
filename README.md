@@ -145,7 +145,8 @@ car and it flees, running down people in its lane; rocket the parked ones into p
 `nuke` (the 200-lot town from above with the nuke panel open), `crowd-300`,
 `lod-edge` (a 60-lot town with you at its west end, the cells drawn: it runs east across the
 three levels of simulation LOD), `lod-wake` (the same town: something far away wakes its cells),
-`lod-flee` (a car flees into a street far from you and runs down the people in its lane).
+`lod-flee` (a car flees into a street far from you and runs down the people in its lane; its
+flight wakes the cells along its way, with `&grid=1` the orange cells follow it).
 `&lod=<metres>` sets how far away people are drawn as simple boxes (`0`: everyone, `10000`: nobody).
 
 ## Controls

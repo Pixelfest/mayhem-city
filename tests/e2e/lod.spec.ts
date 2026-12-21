@@ -319,3 +319,63 @@ test('lod bodies: far driving cars have no active body, and a shot at one hits t
   expect(off.shots).toBe(on.shots);
   expect(off.lod.check.violations).toMatchObject({ total: 0 });
 });
+
+test('lod bodies: a far bicycle frame has no active body, and a shot at it hits as with a body', async ({ browser }) => {
+  test.setTimeout(240_000);
+  const run = async (idle: boolean) => {
+    const page = await browser.newPage();
+    await open(page, 'scenario=bicycle-traffic');
+    const r = await page.evaluate((idle) => {
+      const mc = window.mc!;
+      const world = mc.game.world;
+      world.get<import('../../src/cars/carsModule').CarsModule>('cars').idleBodies = idle;
+      const bicycles = world.get<import('../../src/bicycles/bicyclesModule').BicyclesModule>('bicycles');
+      bicycles.idleBodies = idle;
+      type Bike = { driver: { id: string; level: number; gone: boolean; x: number; z: number; heading: number[] }; body: { isEnabled(): boolean }; model: { root: { position: { x: number; y: number; z: number } } } };
+      const bikes = (bicycles as unknown as { bikes: Bike[] }).bikes;
+      // Until a riding frame is far (level 2).
+      let far: Bike | undefined;
+      for (let i = 0; i < 90 && !far; i++) {
+        mc.step(20);
+        far = bikes.find((b) => !b.driver.gone && b.driver.level === 2);
+      }
+      if (!far) return { found: false };
+      mc.step(1);
+      const wasOff = !far.body.isEnabled();
+      const nearOff = bikes.filter((b) => !b.driver.gone && !b.body.isEnabled() && b.driver.level !== 2).length;
+      // You appear 4 m to its side, and shoot at its front wheel (the rider's legs are in the middle).
+      const [hx, hz] = far.driver.heading;
+      mc.game.player.teleport(far.driver.x - hz * 4, far.driver.z + hx * 4, 0);
+      mc.game.selectWeapon('pistol');
+      const shots: unknown[] = [];
+      const { wheelbase, wheelRadius } = (bicycles as unknown as { settings: { wheelbase: number; wheelRadius: number } }).settings;
+      // The top of each tyre, and the head tube over the front wheel; led by what it rides until the shot.
+      for (const [along, height] of [[wheelbase / 2, 2 * wheelRadius - 0.03], [-wheelbase / 2, 2 * wheelRadius - 0.03], [wheelbase / 2 - 0.1, 0.85]]) {
+        const eye = mc.game.player.eyePosition(mc.game.player.position.clone());
+        const p = far.model.root.position;
+        const lead = along + (far.driver as unknown as { v: number }).v * 2 / 60;
+        const dx = p.x + hx * lead - eye.x, dy = p.y + height - eye.y, dz = p.z + hz * lead - eye.z;
+        mc.game.player.yaw = Math.atan2(-dx, -dz);
+        mc.game.rig.fpsPitch = Math.atan2(dy, Math.hypot(dx, dz));
+        mc.game.fire();
+        mc.step(30);
+        const s = mc.snapshot();
+        shots.push({ pistol: s.pistol, bike: s.bicycles.find((b) => b.id === far!.driver.id) });
+      }
+      const bike = mc.snapshot().bicycles.find((b) => b.id === far!.driver.id)!;
+      return { found: true, wasOff, nearOff, id: far.driver.id, frameHits: bike.frameHits, shots: JSON.stringify(shots), violations: mc.snapshot().lod.check.violations };
+    }, idle);
+    await page.close();
+    return r;
+  };
+  const off = await run(true);
+  const on = await run(false);
+  expect(off.found, 'a riding frame on level 2').toBe(true);
+  expect(off.wasOff, 'its body off').toBe(true);
+  expect(off.nearOff).toBe(0);
+  expect(on.wasOff).toBe(false);
+  expect(off.id).toBe(on.id);
+  expect(off.frameHits, 'a shot hit the frame').toBeGreaterThan(0);
+  expect(off.shots).toBe(on.shots);
+  expect(off.violations).toMatchObject({ total: 0 });
+});

@@ -668,7 +668,7 @@ export const SCENARIOS: Scenario[] = [
     id: 'lod-edge',
     title: 'Simulation LOD: the edge of the zones',
     description:
-      'A town of 60 lots with traffic and walkers, from above with the spatial cells drawn (&grid=1; G hides it). You stand at its west end, so the town runs east across the three levels of simulation LOD: the cells round you (orange) are full, a ring of one cell round them is the edge, the rest is far. Walkers on the edge step every 2nd simulation step, far ones every 8th; streets with zebras and junctions cross the borders. &simLod=0 for everyone every step, &simLodCheck=1 to count broken rules (mc.snapshot().lod).',
+      'A town of 60 lots with traffic and walkers, from above with the spatial cells drawn (&grid=1; G hides it). You stand at its west end, so the town runs east across the three levels of simulation LOD: the cells round you (orange) are full, a ring of one cell round them is the edge, the rest is far. Walkers on the edge step every 2nd simulation step, far ones every 8th; drivers decide every step, every 2nd or every 4th but drive every step, and far driving cars have no physics body (shots still hit them); streets with zebras and junctions cross the borders. &simLod=0 for everyone every step, &simLodCheck=1 to count broken rules (mc.snapshot().lod).',
     city: 'town-buildings',
     view: 'top',
     spatialView: true,
@@ -701,7 +701,7 @@ export const SCENARIOS: Scenario[] = [
     id: 'lod-flee',
     title: 'Simulation LOD: a car flees into a quiet part',
     description:
-      'The car-damage street, with you 180 m south of it and the car (id car) fleeing north from the start: it drives at up to 80 km/h into a part of town that is far from you (level 2) and runs down the two people standing in its lane. Its crash wakes the cells round it. The same number are run over with &simLod=0 (mc.snapshot().cars.ranOver).',
+      'The car-damage street, with you 180 m south of it and the car (id car) fleeing north from the start: it drives at up to 80 km/h into a part of town that is far from you (level 2) and runs down the two people standing in its lane. Its flight is an incident (flee) that goes with it, so the cells along its way are full (&grid=1: the orange cells follow the car) and it decides every step. The same number are run over with &simLod=0 (mc.snapshot().cars.ranOver).',
     city: 'car-damage',
     view: 'top',
     prepare: (city) => ({ ...city, name: 'Car fleeing into a quiet street', player: { x: 7, z: 180, facing: 0 } }),

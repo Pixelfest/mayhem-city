@@ -145,7 +145,8 @@ later. Damage: see [Damage](#damage) below.
   place. The ambulance has a cross on both sides of its load space.
 - Tests: `mc.cars()`, `snapshot().cars`, `mc.traffic()`; unit tests in `tests/unit/traffic.test.ts`
   (simulation LOD: a queue at a junction across the levels, a zebra, waking, the safety net),
-  `tests/e2e/lod.spec.ts`.
+  `tests/e2e/lod.spec.ts` (traffic 1/2/4, fleeing, and shots at a far car and a far bicycle frame
+  without a body hit the same part as with one).
 
 ## Damage
 

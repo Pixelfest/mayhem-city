@@ -686,7 +686,8 @@ het "klaar als" (mediaan van drie, de drukke meting) hoort bij 4.8.
     (`service`, 25 m) of een brand: niveau 0 met een ring eromheen.
   - `bicyclesModule.placeDismounted`: waar de berijder afstapt, naast zijn gevallen fiets; een val
     volgt op een treffer en dus op een melding. Een verre auto vlak naast een fiets die in de stap van
-    de melding valt, ziet hij niet (alleen de plek van de berijder; niet opgelost).
+    de melding valt, ziet Rapier nog niet; daarom test hij die ook met `CarsModule.idleOverlap` (de
+    vorm van de auto op zijn rustplek) en zoekt hij anders verder.
   - `testApi.ts`: een testhulp voor gebouwen.
 - *Golden*: beide hashes ongewijzigd na 4.4 (`lod-on` is die van 4.3): de bodies veranderen niets aan
   wat de stad doet.
