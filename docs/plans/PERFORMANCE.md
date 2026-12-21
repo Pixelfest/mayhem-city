@@ -176,7 +176,7 @@ die met de vorige vergeleken wordt (zelfde machine, zelfde seed).
 |---|---|---|---|---|
 | ☑ | 1a. `Traffic.decide` en `lanes.pointAt` versnellen: geen `filter`/`map` per stap, de cellen van `Traffic.index` (`key`, `put`) bijwerken in plaats van opnieuw vullen, alleen nabije voetgangers en obstakels bekijken | `src/cars/traffic.ts`, `src/cars/lanes.ts` | Opus 5.5 | grootste winst: `cars.update` −30–50% |
 | ☑ | 1b. Visuele autosync (`sync`/`syncOne`) eenmaal per getekend frame in plaats van per stap; alleen gewijzigde matrices | `src/cars/carsModule.ts` | Sonnet 5.5 | alleen winst als er meer stappen per frame zijn (fast forward, inhalen): tot ~1 ms per extra stap bij 800 lots |
-| ☐ | 1c. Voetgangers: `fillHash` bijwerken in plaats van opnieuw vullen, `lead`/`walk` minder werk per stap | `src/people/pedestrians/` | Opus 5.5 | `pedestrians.update` −20–40% |
+| ☑ | 1c. Voetgangers: `fillHash` bijwerken in plaats van opnieuw vullen, `lead`/`walk` minder werk per stap | `src/people/pedestrians/` | Opus 5.5 | `pedestrians.update` −20–40% (gehaald: 2,24 → 1,54 ms, −31%) |
 | ☐ | 1d. Explosiepiek: gebouwen naast brandende auto's en bij tankstations vooraf laten breken (`expect`/`prefetch`), en profileren waar de tijd van een voorbereide raket zit (chunk ombouwen, colliders) en waarom de stappen erna 2× zo duur zijn (puin) | `src/buildings/buildingsModule.ts`, `fracturer.ts`, `debris.ts` | Opus 5.5 | raket < 50 ms, stappen erna < 1,3× normaal |
 | ☐ | 1e. `panesWithin()` eerst op chunk filteren | `src/buildings/buildingsModule.ts` | Sonnet 5.5 | ~4 ms per explosie eraf |
 | ☑ | 1f. Vegetatie per chunk: eerst zichtbare chunks, statische instancebuffers behouden | `src/foliage/foliageModule.ts` | Sonnet 5.5 | `foliage.sync` 2 ms → < 0,5 ms |
@@ -273,6 +273,7 @@ Fase 0 ──┬── 1a traffic.ts ──── 1b carsModule.ts (sync) ──
 | 21-12-2026 | Fase 0: vaste raketdoelen | 10,1 | 13,5 | 15,1 | alleen de meting veranderd; raket koud 200–370 ms, voorbereid 33–120 ms (mediaan) |
 | 21-12-2026 | 1a + 1b | 7,9 | 10,8 | – | seed 1, alleen 800 lots; `cars.update` 5,69 → 3,23 ms (−43%), `Traffic.step` in Node 2× sneller met dezelfde uitkomst (golden ongewijzigd). Winst: verkeersraster als vlakke array met hergebruikte lijsten (een `new Array(n)` met gaten bleek een trage dictionary), `sampleAt` zonder allocaties met vooraf berekende bochtrichtingen, alleen cellen binnen bereik. 1b: autosync één keer per getekend frame |
 | 21-12-2026 | 1f: vegetatie per chunk | 9,8 | 12,6 | – | stap onveranderd (oude code zelfde run: 9,6). `foliage.sync` met bewegende camera, gem./p95: boven 0,85/1,5 → 0,12/0,2 ms, first person 0,80/1,4 → 0,11/0,2 ms (`npm run perf -- foliage`) |
+| 21-12-2026 | 1c: voetgangers | 9,16 | 11,9 | – | vóór (zelfde machine, direct ervoor) 9,72 / 12,6; `pedestrians.update` 2,24 → 1,54 ms (−31%), `cars` 5,21/5,23 en Rapier 2,02/2,00 gelijk; golden ongewijzigd |
 
 ### Spreiding tussen seeds (800 lots)
 

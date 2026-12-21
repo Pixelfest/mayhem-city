@@ -28,7 +28,8 @@ module (ids `walker-0`…), so drawing, bullets and damage work as for anyone el
 - **On narrow ways** nobody goes further than `stray` from the middle (keeping right, walking
   beside someone and stepping aside add up otherwise), so no one ends up in a shopfront.
 - **No pushing physics:** they step aside for each other, tree trunks and you (a flat grid of 2 m
-  cells over the walk network, rebuilt every step). Their capsules are kinematic and only enabled
+  cells over the walk network, brought up to date every step with only those who moved or went
+  indoors, and filled anew after anyone was hit). Their capsules are kinematic and only enabled
   within `bodyRange` of you.
 - **Far from you** a group steps less often (`rateTiers`, along x or z): beyond 80 m every 2nd
   simulation step, beyond 200 m every 4th, the far groups in turn, each step covering that many
@@ -64,6 +65,14 @@ down to about 6 ms. What it took, so later changes keep it:
 - Groups are only checked for someone hit after `casualties.taken` went up.
 - `Math.hypot` and `atan2(sin, cos)` were replaced by a square root and a remainder: several
   times faster, and these run for everyone, every step.
+- (Plan B, step 1c: 800 lots, `pedestrians.update` 2.24 to 1.54 ms.) The neighbour grid keeps each
+  cell's walkers in group order (`rank`) and only moves those who moved since the last step
+  (`dirty`), so the stepping aside adds them up in the same order as when it was filled anew. What
+  the leader reads every step is kept on the group: the way from that end, worked out once per way
+  and direction (`Leg`: start, direction, length, corners, where it crosses a road), the trail's last
+  point, the group's pace, whether an adult leads it and where the leader stands. A walker keeps
+  `away` and `adult` itself, so the person is not read for those. `spot`, `target` and `goal` write
+  into reused objects rather than making new ones.
 
 [Mission 01](game.md#mission-01) chooses a lone adult on public paths connected to the
 player's starting area. This walker skips front-door routes and stays where they were hit
