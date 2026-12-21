@@ -509,17 +509,353 @@ doel haalt (≥ 45 fps bovenaanzicht bij 800 lots).
 
 ### Fase 4: schaalbare simulatie (simulation LOD)
 
-| | Stap | Model |
-|---|---|---|
-| ☐ | Ontwerp: zones op basis van speler en incidenten (nooit de camera), updatefrequenties, overgangen, reproduceerbaarheid | Opus 5.5 (xhigh) |
-| ☐ | Verkeer op afstand: voortgang langs de route, minder vaak beslissen | Opus 5.5 (xhigh) |
-| ☐ | Voetgangers: de bestaande lagere frequentie voor verre groepen verder doortrekken | Opus 5.5 |
-| ☐ | Incidenten activeren een gebied direct; hulpdiensten altijd volledig | Opus 5.5 |
-| ☐ | Deterministische tests voor overgangen, opstoppingen, teleportatie en gemiste interacties | Opus 5.5 |
-| ☐ | Rapier: verre of stilstaande bodies slapend of vast | Opus 5.5 |
+| | Stap | Bestanden | Model | Verwacht (wegwerpproef, 1200 lots) |
+|---|---|---|---|---|
+| ☑ | 4.1 Ontwerp: zones op basis van speler en incidenten (nooit de camera), updatefrequenties, overgangen, reproduceerbaarheid (zie "Ontwerp fase 4") | | Opus 5.5 (xhigh) | |
+| ☐ | 4.2 Niveaus en ritme: niveau per cel in het register, beurten op de stapteller met schuldtijd, instellingen, `simLod=0`, `simLodCheck=1`, `mc.snapshot().lod`, golden aan en uit, overgangsscenario's; wandelaars erop (1/2/8 in plaats van `rateTiers`) | `src/incidents/`, `src/people/pedestrians/`, `src/people/settings.ts`, `src/api/testApi.ts`, `src/scenarios/`, `tests/e2e/golden.spec.ts` | Opus 5.5 (xhigh) | `pedestrians.update` 2,0 → ~1,4 ms |
+| ☐ | 4.3 Verkeer op afstand: beslissen 1/2/4, rijden elke stap; altijd-vol-regels (hulpdiensten, vluchten, verdoofd, inhalen), naderingen bewaard tot de volgende beslissing, timers op schuldtijd, vangnet in `move`, incidentsoort `flee`; overgangstests (rij bij een kruising, zebra, vluchtende auto, wekken) | `src/cars/traffic.ts`, `src/cars/carsModule.ts`, `src/cars/settings.ts`, `src/incidents/` | Opus 5.5 (xhigh) | `cars.update` 4,5 → ~2,7 ms |
+| ☐ | 4.4 Rapier: verre rijdende auto's (en fietsframes) zonder actieve body; schoten en raketten raken ze via de laag `cars` in `castShot` | `src/cars/carsModule.ts`, `src/bicycles/`, `src/weapon/cast.ts` | Opus 5.5 | Rapier −0,9 ms |
+| ☐ | 4.5 Rapier: een persoon heeft alleen een body als iets hem nodig heeft (binnen `bodyRange`, gewond, bemanning, berijder, patiënt) | `src/people/`, `src/services/`, `src/bicycles/`, `src/weapon/cast.ts` | Opus 5.5 | Rapier −0,9 ms (800 lots −0,5) |
+| ☐ | 4.6 Alleen als het na 4.5 nodig is: mensen in `Traffic.index` bijwerken (wie bewoog) in plaats van elke stap opnieuw, met dezelfde volgorde per cel | `src/cars/traffic.ts`, `src/cars/carsModule.ts`, `src/people/pedestrians/` | Opus 5.5 | −0,4 tot −0,6 ms |
+| ☐ | 4.7 Raketpiek (open deel van 1d): colliders van een wrak over stappen verdeeld, dichtst bij de inslag eerst, het oude gebouw als tijdelijke vervanger | `src/buildings/buildingsModule.ts` | Opus 5.5 | raket voorbereid < 50 ms (headless) |
+| ☐ | 4.8 Afsluiten: drukke meting (scenario chaos uit fase 0: branden, uitruk, vluchtende auto), `BASELINE_LOTS=all` met LOD aan en uit, referentie bijwerken | `tests/perf/`, `src/scenarios/` | Sonnet 5.5 | |
 
-Klaar als: staptijd bij 800 lots ≤ 6 ms en bij 1200 lots ≤ 8 ms, en dezelfde seed + stappen nog
-steeds dezelfde snapshot geven.
+Volgorde: 4.2 eerst (alles leunt op de niveaus en het ritme). Daarna 4.3 en 4.5 naast elkaar (andere
+bestanden), 4.4 na 4.3 en 4.5 (`carsModule.ts`, `cast.ts`), 4.6 na 4.3–4.5 en alleen na een nieuwe
+meting. 4.7 raakt alleen gebouwen en kan op elk moment. 4.8 als laatste. Auto-LOD van fase 3 zit
+ook in `carsModule.ts`: niet tegelijk met 4.3 of 4.4.
+
+**Klaar als** (aangescherpt, zie punt 7 van het ontwerp): bij seed 1 met LOD aan een stap van
+gemiddeld ≤ 6 ms bij 800 lots en ≤ 8 ms bij 1200 lots (mediaan van drie runs van `perf:baseline`
+op een rustige machine), ook ≤ 8 ms bij 1200 lots in de drukke meting; dezelfde seed + stappen geven
+dezelfde snapshot (golden aan en uit groen, `simLodCheck` 0 overtredingen, de overgangstests groen).
+
+#### Ontwerp fase 4 (21-12-2026)
+
+**Wat het nu kost.** `perf:baseline`, seed 1, één run op een rustige machine (de eerste run viel
+samen met metingen en tests van een andere sessie en telt niet):
+
+| | 800 lots | 1200 lots |
+|---|---:|---:|
+| Stap gemiddeld / p95 (ms) | 6,65 / 9,9 | 10,23 / 14,4 |
+| `cars.update` / `pedestrians.update` / Rapier (ms) | 2,68 / 1,30 / 1,92 | 4,50 / 2,03 / 2,86 |
+
+Het profiel bij 1200 lots (`PROFILE_LOTS=1200 npm run perf:profile`) zet het beslissen van het
+verkeer bovenaan: `decide` 14%, `sampleAt` 7%, `isOccupied` 3% en `cell` 1% eigen tijd. Daarna komen
+de wandelaars (`walk` 6%, `lead` 3%, `avoid` 3%, `spot` 2%), Rapier (de wasm-functies samen ~15–20%)
+en `Traffic.index` met `put` (7%).
+
+Een wegwerpproef (niet gecommit) zette in één pagina na elkaar telkens één hefboom aan, alleen
+buiten de actieve cellen, elke keer 300 stappen. De speler stond op zijn beginplek en er waren geen
+incidenten. De machine schommelde vandaag veel: dezelfde code gaf aan het begin en het eind van een
+run tot 10% verschil (`base`/`base2`). Alleen grotere verschillen tellen.
+
+| | 800 lots | 1200 lots |
+|---|---:|---:|
+| Cellen van 32 m (de stad: m) | 1.369 (1.190 × 1.180) | 2.116 (1.360 × 1.460) |
+| Actief (speler, 96 m) / met een ring van één cel | 42 / 74 | 43 / 75 |
+| Bestuurders in een actieve cel | 17 van 400 | 16 van 600 |
+| Wandelaars in een actieve cel | 348 van 3.196 | 466 van 4.796 |
+| Rapier-bodies, waarvan mensen (allemaal uitgeschakeld op wie binnen 12 m staat na) | 3.601, 3.196 | 5.401, 4.796 |
+
+ms per stap, het blok dat de hefboom raakt (`base`–`base2` ernaast):
+
+| Hefboom | Blok | 800 lots | 1200 lots |
+|---|---|---:|---:|
+| geen (`base`–`base2`) | `cars.update` | 3,4–3,9 | 4,9–6,4 |
+| verkeer beslist elke 4e stap, rijdt elke stap | `cars.update` | 1,6 | 2,7 |
+| verkeer beslist én rijdt elke 4e stap (met 4 × dt) | `cars.update` | 1,8 | 3,2 |
+| beslissen per niveau (actief / ring / ver) 1/2/4, 1/2/8, 1/4/16 | `cars.update` | – | 2,7 / 2,3 / 2,1 |
+| `Traffic.index` los: met alle mensen / zonder mensen | | 0,63 / 0,19 | 0,85 / 0,34 |
+| de lijst `{x, z}` van alle mensen die `CarsModule.update` elke stap maakt | | 0,12 | 0,13 |
+| geen (`base`–`base2`) | `pedestrians.update` | 1,2–1,7 | 1,9–2,5 |
+| wandelaars per niveau 1/2/8, 1/4/16 | `pedestrians.update` | – (run verstoord) | 1,4 / 1,1 |
+| geen (`base`–`base2`) | Rapier | 1,9–2,6 | 2,8–3,0 |
+| bodies van verre rijdende auto's elke 4e stap / nooit verplaatst | Rapier | 1,5 / 1,3 | 2,3 / 2,0 |
+| Rapier los (`physics.step()` zonder modules): alles / 207 colliders aan | Rapier | 1,16 / 1,07 | 1,74 / 1,68 |
+| Rapier los, auto's uit, de mensen-bodies weg (verwijderd, niet uitgeschakeld): 0 → ¼ → ½ → ¾ → alle | Rapier | 1,0 → … → 0,5 | 1,5 → 1,3 → 1,1 → 0,9 → 0,6 |
+| alles samen (ver verkeer beslist en rijdt elke 4e stap, wandelaars 4/8 voorbij 96/160 m, verre auto-bodies stil) | stap | 4,0 (`base` 7,2–8,0) | 6,9 (`base` 10,4–11,4) |
+| de niveaus afleiden uit de actieve cellen (twee ringen) | | 0,02 | 0,02 |
+
+Wat dat zegt:
+
+1. **Bijna alles is ver.** Bij 1200 lots staat 3,5% van de cellen op niveau 0 of 1; daar rijden
+   16 van de 600 auto's en lopen 466 van de 4.796 wandelaars (de speler begint in het drukke centrum).
+2. **Het beslissen kost, niet het rijden.** Minder vaak beslissen haalt `cars.update` bij 1200 lots
+   van ~5,5 naar 2,7 ms. Ook minder vaak rijden wint daar niets bij (3,2). Dus rijden alle auto's elke
+   stap. Dat is ook nodig voor het bovenaanzicht: een auto die maar 15 keer per seconde verspringt,
+   zie je haperen.
+3. **Rapier heeft een vloer die met het aantal bodies groeit, ook uitgeschakelde.** ~0,19 µs per
+   body per stap. De 4.796 mensen-bodies kosten bij 1200 lots ~0,9 ms (bij 800 lots ~0,5), terwijl er
+   alleen binnen 12 m van de speler een aan staat. Uitgeschakelde colliders kosten bijna niets (207 of
+   6.049 aan: 1,68 tegen 1,74 ms). De bewegende kinematische bodies van 600 rijdende auto's kosten
+   nog ~0,9 ms. Slapen is geen hefboom: een rustige stad heeft 0 dynamische bodies, en puin vliegt
+   zonder Rapier.
+4. **`Traffic.index` deelt elke stap alle mensen opnieuw in**: 0,5 ms van zijn 0,85 bij 1200 lots,
+   plus 0,13 ms voor de lijst. Minder vaak beslissen verandert daar niets aan.
+5. **Samen haalt het de doelen in een rustige stad met ruimte**: ~4 ms bij 800 en ~7 ms bij 1200 lots
+   met alleen verkeer, wandelaars en verre auto-bodies. De mensen-bodies (4.5) en de index (4.6) zijn
+   de reserve voor incidenten en voor de ruis van de machine.
+
+**Beslissingen.**
+
+1. **Zones: drie niveaus uit de actieve cellen, de cellen blijven 32 m.**
+   - *Niveau 0 (vol)*: de actieve cellen van het register zoals stap 4 ze bepaalt: elke cel die de
+     cirkel van `playerRadius` (96 m) rond de speler raakt, of de cirkel rond een incident, plus de
+     eigen cel. *Niveau 1 (rand)*: elke cel binnen `ring` (1) cel van een cel op niveau 0, ook
+     diagonaal. *Niveau 2 (ver)*: de rest.
+   - Nooit de camera, het detailniveau of echte tijd. In bovenaanzicht blijft de speler waar hij
+     stond. De rest van de stad is dan ver en moet er nog steeds goed uitzien. Daarom wordt de
+     beweging van het verkeer nooit grover: auto's rijden elke stap (punt 2). Wandelaars wel: vanaf
+     ~130 m verspringen ze 0,17 m, 7,5 keer per seconde (nu elke 2e stap op 80–200 m en elke 4e
+     verder). Of dat te zien is, beoordeelt de gebruiker na 4.2.
+   - `settle()` werkt de niveaus aan het eind van de stap uit, na de actieve cellen: een `Uint8Array`
+     per cel, door de actieve cellen met de ring uit te breiden (0,02 ms). `level(x, z)` geeft in
+     stap N wat er aan het eind van stap N−1 gold, net als `active(x, z)` nu.
+   - Drie niveaus, want meer levert weinig op: 1/2/8 tegen 1/4/16 scheelt bij 1200 lots nog 0,2 ms
+     in het verkeer en 0,3 ms bij de wandelaars. De ring is de buffer: een auto op 50 km/h rijdt ~2,3 s
+     door een cel van de rand en beslist daar elke 2e stap, dus komt hij op niveau 0 aan met een
+     beslissing van hooguit één stap oud.
+   - 32 m, omdat het hetzelfde raster is als dat van de index en het register (`SpatialCells`): één
+     opzoeking. Kleinere cellen winnen niets: de niveaus kosten al bijna niets, en een frequentie
+     hoeft niet op de meter precies. Grotere cellen maken het gebied van een incident grof (een brand
+     van 15 m raakt nu 1–4 cellen).
+   - Elke agent neemt het niveau van zijn eigen plek. Een bestuurder neemt dat van het midden van zijn
+     auto, een groep wandelaars dat van de leider (`lx`, `lz`, zoals nu). Er is geen hysterese: van
+     niveau wisselen kost niets (punten 3 en 4), dus een agent op een grens mag heen en weer gaan.
+
+2. **Wat elk niveau doet.**
+
+   | | niveau 0 | niveau 1 | niveau 2 |
+   |---|---|---|---|
+   | Verkeer: beslissen (`decide`: snelheid, voorrang, kruisingen, mensen) | elke stap | elke 2e | elke 4e |
+   | Verkeer: rijden (`move`, `place`, `follow`, tekenen) | elke stap | elke stap | elke stap |
+   | Wandelaars: een groep stapt (`lead`, `follow`) | elke stap | elke 2e | elke 8e |
+   | Uitwijken (`avoidEvery`) | zoals nu, per stap van de groep | | |
+   | Body van een rijdende auto (4.4) | aan | aan | uit |
+   | Body van een persoon (4.5) | binnen `bodyRange` of als iets hem nodig heeft | | geen |
+
+   - *Verkeer*: tussen twee beslissingen houdt een bestuurder zijn versnelling (`d.acc`) aan. Rijden
+     gaat elke stap door, en daarmee ook de positie, het passeren van een kruising, de colliders en
+     het tekenen. Er hapert dus niets, wakker worden vraagt geen inhaalslag van de plek, en er is geen
+     teleport. De harde stop in `move` voor een kruisingsverbinding waar de bestuurder zich niet aan
+     verbonden heeft, blijft staan: geen auto rijdt een kruising op zonder dat hij dat besloten heeft.
+     Een vangnet in `move` houdt een auto die deze stap níet besliste achter de achterkant van zijn
+     voorganger op hetzelfde segment, behalve wie inhaalt of passeert (`overtake`, `pass`: die staan
+     met opzet naast een fiets of een persoon). Wie besliste, en dus alles op niveau 0 en met LOD uit,
+     raakt het nooit: volle frequentie blijft bit voor bit gelijk. Het telt hoe vaak het moet
+     ingrijpen (`lod.clamped`); dat hoort 0 te zijn.
+   - *Altijd vol, in welke cel ook*: elke auto van een hulpdienst (ook op de terugweg met de lichten
+     uit; `rush`, `destination`), een vluchtende bestuurder (`flee` > 0), een verdoofde (`stun` > 0),
+     wie inhaalt of passeert (`overtake`, `pass`), een vluchtende fietser (`bicycleEscape`). Een
+     bestuurder op een kruising (`committed`, `clearing`) houdt zijn niveau. Zijn reservering duurt
+     zolang hij rijdt, dus elke stap. De zebra aan de uitgang dekt punt 4a. Hem vol maken zou een
+     deel van de winst kosten, want rond kruisingen rijden en wachten veel auto's (niet gemeten).
+   - *Wandelaars*: de periodes 1/2/8 vervangen `rateTiers` (nu 1/2/4 op 80 en 200 m van de speler).
+     Bij 1200 lots 1,9–2,5 → 1,4 ms. Een verre groep verspringt 8 × 1,3/60 ≈ 0,17 m per beurt, op
+     meer dan ~130 m van de speler. Mensen buiten een groep (gewonden en vluchtenden in
+     `casualties.ts`, bemanning, medici, patiënten, berijders) hebben geen LOD: het zijn er weinig, en
+     ze zijn waar iets gebeurt.
+   - *Geparkeerde auto's* kosten per stap al niets (een vaste collider op een gedeelde body); dat
+     blijft zo. Een auto die uit een garage vertrekt, is van een hulpdienst en dus vol.
+   - *Fietsen* zijn bestuurders: voor hen gelden de regels van het verkeer. De fietsmodule zet rijder
+     en frame elke stap op de plek van de bestuurder; hun bodies volgen de regel van 4.4.
+   - *Hulpdiensten* zijn altijd vol: hun modules krijgen geen LOD, hun bestuurders staan in de lijst
+     hierboven en hun bemanning loopt niet in een groep. Het incident `service` maakt het gebied rond
+     een uitrukkende wagen wakker, zodat wie hij tegenkomt ook vol rekent.
+   - *Rapier*: (a) een rijdende auto op niveau 2 krijgt een uitgeschakelde body, zoals de capsules van
+     verre wandelaars nu. Hij gaat weer aan op zijn precieze plek in de stap dat de auto op niveau 0 of 1
+     komt. Door de ring staat de speler nooit naast een auto zonder body. Schoten en raketten op een
+     verre auto gaan via `castShot` (`src/weapon/cast.ts`), waar alle geweren en de vliegende raket
+     al langs komen: de laag `cars` geeft de auto's zonder body langs de lijn, en elke auto toetst de
+     straal op zijn box en zijn picker (`resolve`). Zo worden mensen nu al geraakt (`people.cast`, niet
+     Rapier). Andere stralen die een auto kunnen raken (zichtlijnen van agenten, het bluswater, de
+     ambulance, de val van een weggeslingerde persoon in `casualties.ts`) lopen waar een incident is.
+     Maar een incident wekt zijn cellen pas in de volgende stap, en in zijn eigen stap kan zo'n straal
+     al lopen. Daarom zet elke melding in het register (`report`, `reportNear`) de bodies van de auto's
+     binnen zijn straal meteen aan, in dezelfde stap: `CarsModule` luistert naar het register en vraagt
+     de laag `cars`. De afscherming van een explosie kijkt alleen naar gebouwen (`blocks` filtert op
+     `byCollider`) en ziet geen auto's. 4.4 loopt de overige `castRay`s na en zegt per straal waarom hij
+     geen auto zonder body kan missen.
+     (b) Een persoon zonder reden voor een body heeft er geen, ook geen uitgeschakelde (verwijderd uit
+     Rapier, opnieuw gemaakt als hij er een nodig heeft): punt 3 van de metingen. (c) Slapen of
+     vastzetten levert nu niets op: er zijn geen dynamische bodies.
+
+3. **Ritme en de klokregel.**
+   - Een agent op niveau L met periode p_L is in stap N aan de beurt als (N + fase) mod p_L = 0, met N
+     = `world.clock.frame`. De fase is een vast geheel getal: `driver.index` of `group.id`. Die spreidt
+     de agents al gelijk over de periode. Een trek uit `world.rng` (`next()`) zou elke latere reeks
+     verschuiven, en een `fork` per agent geeft niets beters dan de index. Ook geen eigen teller van een module:
+     `filled` in de voetgangers gaat weg; er is één teller voor iedereen.
+   - De periodes zijn machten van twee (1, 2, 4, 8). Wie op een grove periode aan de beurt is, is dat
+     ook op elke fijnere, dus een niveauwissel slaat nooit langer een beurt over dan de grovere
+     periode.
+   - *Schuldtijd*: elke agent onthoudt de simulatietijd van zijn laatste beurt. Een beurt na
+     overgeslagen stappen krijgt `clock.time − laatste`, niet `p × dt`. Nu nemen de voetgangers
+     `every × dt`, en dat klopt niet als de tijdschaal tussendoor verandert. Was de agent de stap
+     ervoor ook aan de beurt (altijd op niveau 0), dan krijgt hij `dt` zelf, niet het verschil. Zo blijven
+     niveau 0 en LOD uit bit voor bit wat ze nu zijn: `(t + dt) − t` is in drijvende komma niet altijd
+     `dt`.
+   - Timers die in `decide` lopen (`flee`, `stun`, `bicycleEscape.remaining`, `blocked`) tellen de
+     schuldtijd. Timers die in `move` lopen (`wait`, `rolled`) blijven op `dt`, want `move` draait elke
+     stap.
+   - *Wekken per agent*: wat de toestand van een agent verandert, maakt hem in de volgende stap aan de
+     beurt, wat zijn ritme ook is: `Traffic.blast`, `panic`, `remove` en `assign`. (Een geraakte wandelaar
+     verlaat zijn groep toch.)
+   - Het niveau van stap N verandert binnen de stap niet (punt 1), dus de volgorde van de modules
+     maakt niets uit.
+   - *Instellingen* (regel 7, ook via een stadsbestand):
+     - `INCIDENT_SETTINGS.levels` met `on` en `ring`;
+     - `CAR_SETTINGS.traffic.decideEvery: [1, 2, 4]`;
+     - `PEOPLE_SETTINGS.stepEvery: [1, 2, 8]`, in plaats van `rateTiers`.
+
+     Uit gaat met `settings.incidents.levels.on: false` of de URL-optie `simLod=0`; `lod` is al de
+     tekenafstand van mensen. Dan staat alles op niveau 0: om te vergelijken, voor de meting van de
+     winst, en voor een test die exact gedrag ver weg nodig heeft.
+   - *`slack` van de index*: een bewegende laag rekent erop dat een item binnen een stap niet verder
+     springt dan zijn `slack`. Auto's rijden elke stap, dus dat blijft gelijk. Een wandelaar springt
+     hooguit 0,17 m (de `slack` is 1 m). Wie later een periode langer maakt, kijkt dit opnieuw na
+     (`simLodCheck` vangt het).
+
+4. **Overgangen.**
+   - *Wakker worden* (het niveau gaat omlaag): de agent is meteen aan de beurt, want periode 1 of 2
+     dekt zijn fase hooguit één stap later. Zijn eerste beurt krijgt schuldtijd van hooguit (p − 1) ×
+     dt. Het verkeer beslist dan opnieuw met de precieze toestand van nu; het reed elke stap, dus er
+     valt geen plek in te halen. Een groep wandelaars stapt één keer met hooguit acht stappen tijd
+     (≤ 0,17 m). Een teleport kan zo niet ontstaan.
+   - *In slaap vallen*: er hoeft niets te gebeuren; de volgende beurt komt als hij aan de beurt is.
+   - *Gemiste interacties: wat er mis kan gaan en wat het dichtzet.*
+     - a. **Een auto door een persoon op een zebra.** `mayCross` leest de naderingen die `decide`
+       aanmaakt (`approach`). Nu leegt `index()` die elke stap. Een verre auto die deze stap niet
+       beslist, zou dan ontbreken, en een wandelaar kreeg een onterecht ja. Daarom: de naderingen van
+       een bestuurder blijven staan tot zijn volgende beslissing, en `mayCross` trekt v × hun leeftijd
+       af van de afstand. Een verre auto kijkt bovendien v × (p − 1) × dt verder vooruit (≤ 0,7 m bij
+       50 km/h en p = 4), en wel voor beide: remmen voor een bezette zebra én een nadering vastleggen.
+       Anders heeft een zebra die tussen twee beslissingen binnen bereik komt geen nadering, en
+       antwoordt `mayCross` ja.
+     - b. **Een auto door een auto.** Een auto op hetzelfde segment beslist hooguit drie stappen later.
+       Het rijgedrag (IDM) houdt `gapStop`, en het vangnet in `move` (punt 2) maakt het zeker.
+     - c. **Een rij bij een kruising op een grens.** De voorste auto toetst `enter()` op zijn beurt,
+       hooguit drie stappen later. Reserveringen en `wait` zijn gedeelde toestand die elke stap
+       bijgewerkt wordt. De regel bij een impasse blijft gelijk (`wait` loopt in `move`). Ver weg loopt
+       een rij iets trager leeg (elke auto reageert tot 50 ms later); dat is wat "minder vaak
+       simuleren" betekent.
+     - d. **Een vluchtende auto die een stil gebied in rijdt.** Hij is altijd vol, en meldt een nieuwe
+       incidentsoort `flee` (straal 25 m zoals `service`). Die gaat mee met de auto en eindigt met de
+       vlucht. Het gebied waar hij in rijdt, is dus vanaf de volgende stap wakker. Zijn `runOver`
+       draait toch elke stap, met een precieze vraag aan de index.
+     - e. **Een explosie of schot ver weg.** Dat werkt in zijn eigen stap direct op zijn doelen via de
+       index, precies en los van de niveaus. Zijn incident maakt het gebied vanaf de volgende stap
+       wakker, en de agents die het veranderde, zijn de volgende stap aan de beurt (punt 3).
+     - f. **Een hulpdienst door een stil gebied**: altijd vol, en zijn incident wekt wat hij tegenkomt.
+     - g. **Een kogel of raket op een verre auto**: via `castShot` (punt 2, 4.4).
+   - *Incidenten wekken direct*: in de stap na de melding, omdat `settle` aan het eind van de stap van
+     de melding draait. Eerder is niet nodig, want in die stap zelf werkt het incident al rechtstreeks
+     (e).
+
+5. **Determinisme en de golden-test.**
+   - *Golden draait twee keer*: `lod-on` (standaard) en `lod-off` (`simLod=0`). Welke stap welke
+     hash verandert:
+
+     | Stap | `lod-on` | `lod-off` |
+     |---|---|---|
+     | 4.2 | nieuw: het ritme van de wandelaars | nieuw: uit betekent iedereen elke stap, niet de oude `rateTiers` |
+     | 4.3 | nieuw | blijft die van 4.2: bewijst dat schuldtijd, bewaarde naderingen en het vangnet volle frequentie bit voor bit laten (golden heeft geen vluchtende auto, dus ook geen incident `flee`) |
+     | 4.4–4.6 | gelijk | gelijk |
+
+     4.4–4.6 zijn optimalisaties. 4.4 krijgt een test dat een schot op een verre auto hetzelfde deel en
+     punt raakt als met body. Golden bevat geen explosie, dus 4.7 controleert met de explosierun van
+     `spatial.spec`.
+   - *Incidenten gaan in de hash vanaf 4.2*: de lijst, de actieve cellen en de niveaus, want vanaf dan
+     bepalen ze wat de stad doet. `spatial` blijft erbuiten (de tellers van de soundscape).
+   - *Controle `?simLodCheck=1`* (zoals `spatialCheck`). Elke stap toetst hij:
+     - geen twee auto's overlappen op een segment;
+     - geen auto staat met zijn box over een persoon op een zebra;
+     - geen item van een bewegende laag springt verder dan zijn `slack`;
+     - elke altijd-volle agent had zijn beurt.
+
+     Uitgezonderd, omdat het spel dat met opzet doet: een vluchtende auto (rijdt over zebra's en door
+     mensen), wie inhaalt of passeert (staat naast een fiets of persoon op hetzelfde segment), en een
+     item na `invalidate()` of `moved()` (een teleport die de eigenaar meldt). Overtredingen telt hij
+     in `mc.snapshot().lod.violations`. Golden draait ermee, aan en uit, en eist 0. 4.2 draait de
+     controle eerst met `simLod=0` op golden, `junction`, `car-damage` en `bicycle-traffic`: wat daar
+     niet 0 is, is een verkeerde controle, geen fout van de LOD.
+   - *Overgangstests*, geseed, gepauzeerd, met `mc.step`:
+     - `lod-edge`: een straat over de grens van de zones, met een rij bij een kruising en een zebra.
+     - `lod-wake`: een brand of explosie ver weg. De volgende stap staan die cellen op niveau 0 en is
+       wie daar staat aan de beurt.
+     - `lod-flee`: een auto vlucht van je weg een stil gebied in en rijdt iemand aan. Hetzelfde aantal
+       aangereden als met `simLod=0`.
+
+     4.2 maakt de scenario's en de hulpmiddelen: `mc.lod(x, z)` geeft het niveau, `mc.snapshot().lod`
+     de aantallen per niveau en de overtredingen, en de laatste beurt per agent staat in `mc.cars()`
+     en `mc.walkers()`. Elke stap daarna brengt zijn eigen gevallen mee, in plaats van een aparte
+     teststap aan het eind.
+   - *Twee keer dezelfde snapshot*: twee verse pagina's met dezelfde seed en stappen geven dezelfde
+     hash. `mc.step(1)` N keer geeft hetzelfde als `mc.step(N)`. Bij tijdschaal ¼ geeft twee keer
+     ook hetzelfde.
+   - Grote scenario's in de e2e-tests (`town-people`, `town-crowd`, `town-buildings` met 40–100 lots,
+     `sandbox`) hebben delen op meer dan 96 m. Een test die daar exact gedrag vraagt, krijgt
+     `simLod=0`. De rest draait met LOD aan, want dat is het spel.
+
+6. **Wat het kost om te weten wat actief is.**
+   - Gemeten: de actieve cellen plus de niveaus kosten 0,02 ms bij 1200 lots, en per agent is het één
+     opzoeking in een array. Hier valt niets te winnen.
+   - *De laag `people`*: geen onderdeel van fase 4 vraagt hem elke stap. De niveaus komen uit het
+     register, niet uit de mensen. Hij wordt alleen ingedeeld in een stap met een vraag (een auto die
+     vlucht, een explosie, een schot), en kost dan 0,14–0,18 ms bij 1200 lots. **Het opnieuw sorteren
+     (punt 4 van fase 2) gaat daarom niet in fase 4**; het hoort bij fase 6 (posities in vlakke
+     arrays).
+   - *Wat wel elke stap telt, is hetzelfde patroon in het verkeer*: `Traffic.index` deelt alle mensen
+     opnieuw in (0,5 ms bij 1200 lots), en `CarsModule.update` maakt daarvoor een lijst met een nieuw
+     object per persoon (0,13 ms). Zodra verre wandelaars maar elke 8e stap stappen, bewegen de meeste
+     in een stap niet. Stap 4.6 houdt de mensen in die index vast en verplaatst ze alleen als ze
+     bewogen: de wandelaars weten dat al (`dirty`), en de paar anderen gaan elke stap. Binnen een cel
+     blijft de volgorde die van de mensen, dus het antwoord en golden blijven gelijk. 4.6 komt pas na
+     een meting na 4.5, en alleen als de drukke meting minder dan 0,5 ms ruimte laat.
+
+7. **Volgorde en modellen**: de tabel hierboven. Opus 5.5 op xhigh voor 4.2 en 4.3, waar het ritme
+   en de overgangen gezet worden ("Modellen": determinisme over meerdere modules). Opus 5.5 voor
+   4.4–4.7, want die raken meerdere modules of het determinisme van de volgorde. Sonnet 5.5 voor de
+   meting en het scenario van 4.8.
+
+   **Klaar als**, scherper dan het oude:
+   - (a) `perf:baseline` met `BASELINE_LOTS=800,1200`, seed 1, drie runs op een rustige machine (geen
+     andere meting of browsertest), de mediaan van de gemiddelden: ≤ 6 ms bij 800 en ≤ 8 ms bij 1200
+     lots, met LOD aan.
+   - (b) In de drukke meting (vijf branden verspreid over de stad, een uitruk en een vluchtende auto;
+     de stappen van een explosie zelf niet meegeteld) ook ≤ 8 ms bij 1200 lots.
+   - (c) De winst gemeten als aan tegen uit in dezelfde run (`perf:baseline` krijgt `BASELINE_SIMLOD`),
+     omdat de machine meer schommelt dan 10%.
+   - (d) Golden aan en uit groen, `simLodCheck` 0 overtredingen, de overgangstests en
+     `npm run test:all` groen.
+
+8. **Raketcolliders (het open deel van 1d): een eigen stap in fase 4 (4.7), naast de rest.**
+   - De piek van een voorbereide raket (headless 48–101 ms) zit vooral in `createCollider`: één
+     convexe collider per deel, ~1.200–1.900 per gebouw, in de stap van de inslag. Dat is een piek,
+     geen werk per stap, en LOD op afstand helpt er niet tegen: een inslag is altijd een incident.
+   - Hij hoort toch in fase 4, omdat het hetzelfde middel is: werk over stappen verdelen, in een vaste
+     volgorde op de simulatieklok. "Stand van 1d" wees hem hierheen. Hij raakt alleen
+     `buildingsModule.ts`, dus kan hij naast de andere stappen.
+   - *Hoe*: één convexe collider per deel blijft. Zo raakt een schot nog steeds het echte deel, en
+     `partOf` werkt zoals nu.
+     - De delen die blijven staan krijgen hun collider vanaf de stap van de inslag, met een vast
+       aantal per stap uit de instellingen (een aantal, geen tijd: dat zou echte tijd zijn; niet uit
+       `DETAIL`, want het verandert de wereld). De volgorde is op afstand tot de inslag, bij gelijke
+       afstand de index. Dat is deterministisch. Een deel dat valt, krijgt er geen (zoals nu).
+     - Beginwaarde: 100 per stap. Een collider kost headless ~40–50 µs ("Stand van 1d": 48–101 ms voor
+       ~1.200–1.900), dus ~5 ms per stap, 12–19 stappen (0,2–0,3 s) per gebouw. 4.7 meet en stelt bij:
+       meer per stap is een kortere vervanging maar een duurdere stap.
+     - Tot het laatste deel zijn collider heeft, blijven de oude colliders van het gebouw staan als
+       vervanger (een prisma per deel van de plattegrond, plus het dak). Zolang is het gat voor Rapier
+       nog dicht: een kogel stopt op de oude muur en niemand loopt erdoor. Zonder vervanger zou wie op
+       het dak staat er even doorheen vallen.
+     - Neerkomend puin gebruikt geen Rapier en merkt er niets van.
+   - *Ook te meten in 4.7*: na een raket blijft Rapier ~0,3–0,5 ms per wrak duurder ("Stand van 1d").
+     Colliders samenvoegen per verdieping verandert welk deel een straal raakt. Dat gebeurt alleen als
+     een rustig wrak echt meer dan 0,2 ms per stap kost.
+   - *Klaar als (4.7)*: raket voorbereid < 50 ms headless (mediaan van `BASELINE_BLASTS=5`), geen stap
+     erna > 50 ms, en de explosierun van `spatial.spec` met dezelfde gevolgen voor mensen en auto's.
 
 ### Fase 5: effectenbudget en uitbreidbaarheid
 
@@ -553,6 +889,9 @@ Fase 0 ──┬── 1a traffic.ts ──── 1b carsModule.ts (sync) ──
   of `traffic.ts` zitten), voetgangers (1c), gebouwen (1d en 1e samen, hetzelfde bestand) en
   vegetatie (1f).
 - **Fase 2 vóór fase 4**: simulation LOD bouwt op de index en het incidentenregister.
+- **Binnen fase 4**: 4.2 (niveaus en ritme) eerst; dan 4.3 (verkeer) en 4.5 (mensen-bodies) naast
+  elkaar, 4.4 (verre auto-bodies) daarna, 4.6 alleen na een nieuwe meting; 4.7 (raketcolliders, alleen
+  gebouwen) kan op elk moment parallel. Zie de tabel en "Ontwerp fase 4".
 - **Fase 3 naast fase 2 en 4**: rendering raakt vooral andere code. Uitzondering: auto-LOD (fase 3)
   en verkeers-LOD (fase 4) zitten allebei in `carsModule.ts`; die achter elkaar. Gebouwen-LOD en
   `panesWithin` via de index (fase 2) zitten allebei in `buildingsModule.ts`; ook achter elkaar.
