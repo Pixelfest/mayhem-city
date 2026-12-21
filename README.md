@@ -186,7 +186,7 @@ npm run test:e2e    # browser tests (Playwright), starts its own dev server
 npm run test:all    # all three
 npm run test:changed       # typecheck, and the unit and browser tests for what changed since main
 npm run perf        # step, crowd and nuke times (not part of test:all)
-npm run perf:baseline      # the sandbox at 800 lots, per module (BASELINE_LOTS=all: 200-1200)
+npm run perf:baseline      # the sandbox at 800 lots, per module (BASELINE_LOTS=all: 200-1200; BASELINE_BLASTS=5: rockets)
 npm run perf:compare       # the last baseline beside tests/perf/reference.json
 npm run perf:profile       # a CPU profile of 300 steps and of a rocket, function by function
 ```

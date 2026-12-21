@@ -28,7 +28,8 @@ Voor de sessie die een stap uitvoert, naast de werkwijze in [README](README.md):
 npm run perf:baseline                          # 800 lots, seed 1 (~1,5 min)
 $env:BASELINE_LOTS='all'; npm run perf:baseline   # 200, 400, 800, 1200 lots (~5 min)
 $env:BASELINE_SEED='7'; npm run perf:baseline     # een andere seed
-Remove-Item Env:BASELINE_LOTS, Env:BASELINE_SEED -ErrorAction SilentlyContinue
+$env:BASELINE_BLASTS='5'; npm run perf:baseline   # 5 raketten per soort in plaats van 3
+Remove-Item Env:BASELINE_LOTS, Env:BASELINE_SEED, Env:BASELINE_BLASTS -ErrorAction SilentlyContinue
 npm run perf:compare                           # laatste meting naast tests/perf/reference.json
 npm run perf:profile                           # CPU-profiel per functie (PROFILE_LOTS=1200)
 ```
@@ -62,14 +63,13 @@ Machine: AMD Ryzen 7 5800H, 28 GB, headless Chromium (software-rendering). `scen
 | Draw calls first person / boven | 201 / 290 | 210 / 322 | 251 / 345 | 290 / 347 |
 | Triangles first person / boven | 226 k / 519 k | 458 k / 909 k | 804 k / 1,37 M | 1,09 M / 1,68 M |
 | Tekenen CPU first person / boven (ms, software) | 3,4 / 2,8 | 4,7 / 4,4 | 4,7 / 4,8 | 6,8 / 7,0 |
-| Raket op gebouw (6 verd.), **koud** (ms) | 500–600 | 490 | 300–315 | –¹ |
-| Raket op gebouw (6–7 verd.), **voorbereid** (ms) | 46 | – | 104 | – |
-| Stap in de 2 s na een raket, gem. / max (ms) | 7–8 / 29–33 | 10 / 28 | 19–23 / 46–89 | 26 / 52 |
+| Raket op gebouw (5–7 verd.), **koud** (ms)¹ | 320–370 | 330–370 | 220 | 200–280 |
+| Raket op gebouw (5–7 verd.), **voorbereid** (ms)¹ | 33 | 79–83 | 110–120 | 68–85 |
+| Stap in de 2 s na een raket, koud: gem. / max (ms)¹ | 8–9 / 34–44 | 13 / 45–52 | 20–22 / 59–67 | 27–30 / 71–133 |
 
 Koud: het gebouw (en soms een buurgebouw) wordt ter plekke in delen gebroken (`fracturer.late`
-telt 1–2). Voorbereid: de worker had het al gebroken (`late` 0). ¹ Bij 1200 lots trof de koude raket
-alleen een gebouw van 1 verdieping (57 ms); de voorbereide meting is bij 200 en 800 lots gedaan.
-Explosiegetallen verschillen per run en per gebouw: behandel ze als orde van grootte.
+telt 1–2). Voorbereid: de worker had het al gebroken (`late` 0). ¹ Mediaan van 3 treffers, bereik
+over twee runs (zie "Spreiding van de explosiemeting"); de rest van de tabel is de basismeting.
 
 **Staptijd per module (ms, gemiddeld over 300 stappen):**
 
@@ -90,13 +90,16 @@ Explosiegetallen verschillen per run en per gebouw: behandel ze als orde van gro
 3. **Voetgangers** (`pedestrians.update`, ~23%): binnen de module wegen `lead` en `walk` het
    zwaarst, daarna `fillHash` (de ruimtelijke hash elke stap opnieuw) en `spot`.
 4. **Rapier** (~22%) groeit mee met het aantal bodies (~4,5 per lot, 5.400 bij 1200 lots).
-5. **Explosies zijn de grootste hapering.** Een raket op een gebouw van 6 verdiepingen dat de worker
-   nog niet gebroken had, kost 300–600 ms in één stap: bijna alles in `BuildingsModule.convert`, het
-   gebouw ter plekke in delen breken. Met de launcher in de hand gebeurt dat vooraf
-   (`prefetchNear`) en kost de raket 46 ms (200 lots) tot 104 ms (800 lots); dat restant groeit met
-   de stad en is nog onverklaard. Koud is de normale situatie bij een exploderende auto of tankstation
+5. **Explosies zijn de grootste hapering.** Een raket op een gebouw van 5–7 verdiepingen dat de
+   worker nog niet gebroken had, kost 200–500 ms in één stap (de eerste van een pagina tot ~750 ms):
+   bijna alles in `BuildingsModule.convert`, het gebouw ter plekke in delen breken. Met de launcher
+   in de hand gebeurt dat vooraf (`prefetchNear`) en kost de raket 33–120 ms. Dat restant groeit
+   niet duidelijk met de stad (de spreiding is groter dan het verschil tussen de groottes). Dat koud
+   bij grote steden goedkoper lijkt, is toeval van de doelgebouwen: bij 800 lots brak elke treffer
+   één gebouw ter plekke, bij de andere groottes soms twee. Puin houdt de stap langer dan 2 s duur:
+   na zes raketten ligt hij nog rond 2× de stap van een onbeschadigde stad. Koud is de normale situatie bij een exploderende auto of tankstation
    naast een gebouw. De stappen in de twee seconden na een raket zijn ~2× zo duur (puin, glas, vuur),
-   met uitschieters tot ~90 ms. `panesWithin()` kost bij 800 lots maar ~4 ms per explosie: lager dan
+   met uitschieters tot ~190 ms (1200 lots). `panesWithin()` kost bij 800 lots maar ~4 ms per explosie: lager dan
    het astra-plan dacht.
 6. **Vegetatie**: `FoliageModule.sync` kost ~2 ms per frame zodra de camera beweegt (800 lots,
    bovenaanzicht).
@@ -158,7 +161,7 @@ die met de vorige vergeleken wordt (zelfde machine, zelfde seed).
 |---|---|---|---|
 | ☑ | Baseline-spec voor 200–1200 lots: per module, frame, render-aantallen, heap, laadtijd, raket koud en voorbereid | Opus 5.5 | `npm run perf:baseline` draait (dit document) |
 | ☑ | Werkomgeving: `perf:compare` met referentie, `perf:profile`, meetlock, gouden snapshot, testgroepen en `test:changed` | Opus 5.5 | Zie "Opdracht per stap" |
-| ◐ | Explosiemeting robuuster: vaste doelgebouwen per grootte, ook bij 1200 lots een treffer van ≥ 4 verdiepingen, meer dan één run | Sonnet 5.5 | Kolom zonder gaten, spreiding bekend |
+| ☑ | Explosiemeting robuuster: vaste doelgebouwen per grootte, ook bij 1200 lots een treffer van ≥ 4 verdiepingen, meer dan één run | Sonnet 5.5 | Kolom zonder gaten, spreiding bekend |
 | ☑ | Seeds 7 en 42 bij 800 lots ter controle van de spreiding | Haiku 5.5 | Tabel "Spreiding tussen seeds" |
 | ☐ | Scenario's voor gerichte metingen: alleen gebouwen, alleen voetgangers, alleen verkeer, dicht (8.000 mensen), chaos (explosies, branden, hulpdiensten) | Sonnet 5.5 | Te kiezen via `BASELINE_CASES`, staan in `README.md` |
 | ☑ | CPU-profiel (DevTools `Profiler`) bij 800 lots, voor een normale stap en voor een raket op een gebouw: absolute tijden per functie | Opus 5.5 | Tabel "Profiel" hieronder |
@@ -172,7 +175,7 @@ die met de vorige vergeleken wordt (zelfde machine, zelfde seed).
 | ☐ | 1a. `Traffic.decide` en `lanes.pointAt` versnellen: geen `filter`/`map` per stap, de cellen van `Traffic.index` (`key`, `put`) bijwerken in plaats van opnieuw vullen, alleen nabije voetgangers en obstakels bekijken | `src/cars/traffic.ts`, `src/cars/lanes.ts` | Opus 5.5 | grootste winst: `cars.update` −30–50% |
 | ☐ | 1b. Visuele autosync (`sync`/`syncOne`) eenmaal per getekend frame in plaats van per stap; alleen gewijzigde matrices | `src/cars/carsModule.ts` | Sonnet 5.5 | alleen winst als er meer stappen per frame zijn (fast forward, inhalen): tot ~1 ms per extra stap bij 800 lots |
 | ☐ | 1c. Voetgangers: `fillHash` bijwerken in plaats van opnieuw vullen, `lead`/`walk` minder werk per stap | `src/people/pedestrians/` | Opus 5.5 | `pedestrians.update` −20–40% |
-| ☐ | 1d. Explosiepiek: gebouwen naast brandende auto's en bij tankstations vooraf laten breken (`expect`/`prefetch`), en profileren waarom ook een voorbereide raket met de stad meegroeit (chunk ombouwen, colliders) en de stappen erna 2× zo duur zijn (puin) | `src/buildings/buildingsModule.ts`, `fracturer.ts`, `debris.ts` | Opus 5.5 | raket < 50 ms, stappen erna < 1,3× normaal |
+| ☐ | 1d. Explosiepiek: gebouwen naast brandende auto's en bij tankstations vooraf laten breken (`expect`/`prefetch`), en profileren waar de tijd van een voorbereide raket zit (chunk ombouwen, colliders) en waarom de stappen erna 2× zo duur zijn (puin) | `src/buildings/buildingsModule.ts`, `fracturer.ts`, `debris.ts` | Opus 5.5 | raket < 50 ms, stappen erna < 1,3× normaal |
 | ☐ | 1e. `panesWithin()` eerst op chunk filteren | `src/buildings/buildingsModule.ts` | Sonnet 5.5 | ~4 ms per explosie eraf |
 | ☐ | 1f. Vegetatie per chunk: eerst zichtbare chunks, statische instancebuffers behouden | `src/foliage/foliageModule.ts` | Sonnet 5.5 | `foliage.sync` 2 ms → < 0,5 ms |
 | ☐ | 1g. Volledige scans in geluid (`soundscape`) en `runOver` naar nabije objecten | `src/game/soundscape.ts`, `carsModule.ts` | Sonnet 5.5 | klein, wel nodig voor schaal |
@@ -265,6 +268,7 @@ Fase 0 ──┬── 1a traffic.ts ──── 1b carsModule.ts (sync) ──
 |---|---|---:|---:|---:|---|
 | 21-12-2026 | Basis | 10,2 | 13,4 | 15,5 | seed 1; frame 800 lots 20–23 ms (software) |
 | 21-12-2026 | Referentie (`reference.json`) | 10,4 | 14,5 | 14,8 | `BASELINE_LOTS=all`; raket koud 460–630 ms, voorbereid 56–149 ms |
+| 21-12-2026 | Fase 0: vaste raketdoelen | 10,1 | 13,5 | 15,1 | alleen de meting veranderd; raket koud 200–370 ms, voorbereid 33–120 ms (mediaan) |
 
 ### Spreiding tussen seeds (800 lots)
 
@@ -276,6 +280,22 @@ Fase 0 ──┬── 1a traffic.ts ──── 1b carsModule.ts (sync) ──
 
 De staptijd verschilt ~5% tussen seeds en ~3% tussen runs van dezelfde seed; render-CPU-tijden
 ~20%. Een winst kleiner dan ~5% is met deze meting niet aan te tonen.
+
+### Spreiding van de explosiemeting (seed 1)
+
+Twee runs met `BASELINE_LOTS=all`, dezelfde doelgebouwen. Raket in ms: mediaan (min–max) van 3.
+
+| | 200 lots | 400 lots | 800 lots | 1200 lots |
+|---|---:|---:|---:|---:|
+| Koud, run 1 | 319 (91–578) | 333 (235–496) | 217 (166–339) | 203 (197–392) |
+| Koud, run 2 | 366 (112–700) | 365 (268–533) | 223 (179–389) | 285 (213–356) |
+| Voorbereid, run 1 | 34 (25–66) | 83 (80–92) | 112 (88–143) | 85 (73–100) |
+| Voorbereid, run 2 | 33 (30–58) | 79 (63–103) | 121 (74–195) | 68 (64–72) |
+
+De mediaan verschilt meestal ~10% tussen runs, met uitschieters van 40%: pas een verschil van meer dan ~40% in de raketregels van `perf:compare` zegt iets. Gebruik
+`BASELINE_BLASTS` hoger als een stap daarop beoordeeld wordt. Bij 200 lots is run 1 een aparte
+`BASELINE_LOTS=200`-run. De meting laadt eerst een opwarmpagina: zonder stapte de eerste stad van
+een verse dev-server tot 30% trager (800 lots: 13,3–13,6 ms zonder, 10,1 ms met).
 
 ### GPU-meting (in te vullen door de gebruiker)
 
