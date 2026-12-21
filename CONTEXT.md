@@ -74,7 +74,7 @@ Read the page in the last column before changing what its row names.
 | `src/startMenu.ts`, `src/menu.ts`, `scenarios.html` | The start screen and standalone picker share the scenario catalog and New City form. `game/preferences.ts` handles graphics and sandbox cheats. | [Start menu](docs/game.md#start-menu) |
 | `src/api/testApi.ts` | `window.mc`, the API tests and agents drive the game with. | [Test targets](docs/people.md#test-targets) |
 | `public/cities/*.json` | City files. | |
-| `tests/unit/` | vitest, no browser. `tests/e2e/`: Playwright against the dev server. `tests/perf/`: speed measurements (`npm run perf`: the crowd and a step; a big nuke, step by step). | |
+| `tests/unit/` | vitest, no browser. `tests/e2e/`: Playwright against the dev server, in groups (`groups.json`, one Playwright project each); `golden.spec.ts` checks that a whole town ends in the same state. `tests/perf/`: speed measurements, one at a time per machine (`lock.ts`): the crowd and a step, a big nuke, `baseline.spec.ts` (per module) and `profile.spec.ts` (per function); `scripts/perf-compare.mjs` compares with `reference.json`. | [Performance plan](docs/plans/PERFORMANCE.md) |
 
 Code anywhere that moves, poses, loops over or reads the parts of people first needs
 [Drawing many people](docs/people.md#drawing-many-people).
@@ -176,13 +176,14 @@ For debugging, `window.mc.game` is the live `Game` (scene, physics, modules).
 ## Testing
 
 ```bash
-npm run test:all   # typecheck + unit tests + browser tests
-npm run perf       # step, crowd and nuke times, printed as tables
+npm run test:changed  # typecheck + the unit and browser tests for what changed
+npm run test:all      # typecheck + unit tests + all browser tests
+npm run perf          # speed measurements, printed as tables
 ```
 
 Each checkout's browser tests start their own dev server on a port of its own
 (`playwright.config.ts`), beside any `npm run dev`. If something else holds that port the run fails:
-set `E2E_PORT` to another.
+set `E2E_PORT` to another. Four spec files run at once (`E2E_WORKERS` changes that).
 
 Keep it to a few runs. Then ask the user to try it themselves (`npm run dev`) and say exactly
 what to do and what they should see.

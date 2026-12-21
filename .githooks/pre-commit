@@ -1,0 +1,5 @@
+#!/bin/sh
+# Typecheck and unit tests before every commit (about 20 s). Browser tests are too slow for
+# this: run `npm run test:changed` while working and `npm run test:all` before a pull request.
+# Installed by `npm install` (the `prepare` script sets core.hooksPath to .githooks).
+npm run --silent typecheck && npm test --silent

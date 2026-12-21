@@ -16,12 +16,16 @@ Its layout table names the page in `docs/` to read for the part you are changing
 npm install
 npx playwright install chromium   # once, for the browser tests
 npm run dev                        # http://localhost:5173, scenario picker at /scenarios.html
-npm run test:all                   # typecheck + unit tests (vitest) + browser tests (Playwright)
-npm run perf                       # step, crowd and nuke times, for speed work
+npm run test:changed               # typecheck + unit and browser tests for what changed since main
+npm run test:all                   # everything: typecheck + vitest + all browser tests (~11 min)
+npx playwright test --project=vehicles   # one browser test group (tests/e2e/groups.json)
+npm run perf                       # speed measurements, see docs/plans/PERFORMANCE.md
 ```
 
-Run `npm run test:all` before you call a change done. Browser tests start their own dev server
-(each checkout on its own port), and their screenshots go to `test-results/` (git-ignored).
+While working, run `npm run test:changed`; run `npm run test:all` once before a pull request. A
+commit runs typecheck and unit tests itself (`.githooks/pre-commit`). Every new spec in `tests/e2e/`
+goes into one group in `tests/e2e/groups.json`. Browser tests start their own dev server (each
+checkout on its own port), and their screenshots go to `test-results/` (git-ignored).
 
 ## Privacy rules (treat this repository as public)
 

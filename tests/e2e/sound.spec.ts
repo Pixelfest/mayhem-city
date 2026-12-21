@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import type { WorldSnapshot } from '../../src/api/testApi';
+import { frames } from './fixtures/frames';
 
 async function boot(page: Page, query = 'scenario=sounds&paused=1&detail=low') {
   const errors: string[] = [];
@@ -37,7 +38,7 @@ test('the audio starts on a key press and its worklet loads', async ({ page }) =
   await page.evaluate(() => {
     window.mc!.game.world.clock.paused = false;
   });
-  await page.waitForTimeout(500);
+  await frames(page, 30);
   // M mutes, M again turns it back on.
   await page.keyboard.press('KeyM');
   expect(await page.evaluate(() => window.mc!.game.sound.muted)).toBe(true);

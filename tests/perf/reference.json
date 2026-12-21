@@ -1,0 +1,165 @@
+{
+ "seeds": {
+  "1": {
+   "summary": {
+    "200 lots": {
+     "load (s)": 2.9,
+     "heap (MB)": 113,
+     "people": 800,
+     "buildings": 169,
+     "plants": 2538,
+     "colliders": 1919,
+     "bodies": 905,
+     "step avg (ms)": 3.19,
+     "step p95 (ms)": 5.1,
+     "step p99 (ms)": 12.1,
+     "frame avg (ms)": 9.53,
+     "render fps (ms)": 3.42,
+     "calls fps": 201,
+     "tris fps": 226455,
+     "render top (ms)": 3.92,
+     "calls top": 290,
+     "tris top": 519488,
+     "cold (ms)": 629.8,
+     "cold storeys": 6,
+     "cold made on the spot": 2,
+     "after cold avg": 7.3,
+     "after cold max": 33.2,
+     "prepared (ms)": 56.4,
+     "prepared storeys": 7,
+     "prepared made on the spot": 0,
+     "after prepared avg": 9.9,
+     "after prepared max": 98.3
+    },
+    "400 lots": {
+     "load (s)": 2.4,
+     "heap (MB)": 219,
+     "people": 1600,
+     "buildings": 351,
+     "plants": 4974,
+     "colliders": 3680,
+     "bodies": 1805,
+     "step avg (ms)": 5.72,
+     "step p95 (ms)": 8.6,
+     "step p99 (ms)": 20.1,
+     "frame avg (ms)": 13.11,
+     "render fps (ms)": 5.28,
+     "calls fps": 210,
+     "tris fps": 457643,
+     "render top (ms)": 7.42,
+     "calls top": 322,
+     "tris top": 909440,
+     "cold (ms)": 582.5,
+     "cold storeys": 5,
+     "cold made on the spot": 2,
+     "after cold avg": 11.2,
+     "after cold max": 49.3,
+     "prepared (ms)": 144.4,
+     "prepared storeys": 15,
+     "prepared made on the spot": 0,
+     "after prepared avg": 14.5,
+     "after prepared max": 52.4
+    },
+    "800 lots": {
+     "load (s)": 4.2,
+     "heap (MB)": 424,
+     "people": 3196,
+     "buildings": 713,
+     "plants": 7926,
+     "colliders": 7238,
+     "bodies": 3601,
+     "step avg (ms)": 10.42,
+     "step p95 (ms)": 14.5,
+     "step p99 (ms)": 22.9,
+     "frame avg (ms)": 22.11,
+     "render fps (ms)": 5.94,
+     "calls fps": 251,
+     "tris fps": 804084,
+     "render top (ms)": 7.5,
+     "calls top": 345,
+     "tris top": 1368408,
+     "cold (ms)": 462.5,
+     "cold storeys": 6,
+     "cold made on the spot": 1,
+     "after cold avg": 19.9,
+     "after cold max": 80.4,
+     "prepared (ms)": 149.3,
+     "prepared storeys": 6,
+     "prepared made on the spot": 0,
+     "after prepared avg": 24,
+     "after prepared max": 119.6
+    },
+    "1200 lots": {
+     "load (s)": 6.2,
+     "heap (MB)": 623,
+     "people": 4796,
+     "buildings": 1056,
+     "plants": 8996,
+     "colliders": 10836,
+     "bodies": 5401,
+     "step avg (ms)": 14.77,
+     "step p95 (ms)": 19.3,
+     "step p99 (ms)": 22.4,
+     "frame avg (ms)": 29.09,
+     "render fps (ms)": 6.06,
+     "calls fps": 290,
+     "tris fps": 1085364,
+     "render top (ms)": 6.04,
+     "calls top": 347,
+     "tris top": 1675288,
+     "cold (ms)": 476.8,
+     "cold storeys": 6,
+     "cold made on the spot": 2,
+     "after cold avg": 27.2,
+     "after cold max": 80.7,
+     "prepared (ms)": 118.4,
+     "prepared storeys": 8,
+     "prepared made on the spot": 0,
+     "after prepared avg": 26.5,
+     "after prepared max": 75.4
+    }
+   },
+   "modules": {
+    "player.update": {
+     "200": 0.07,
+     "400": 0.05,
+     "800": 0.07,
+     "1200": 0.08
+    },
+    "pedestrians.update": {
+     "200": 0.53,
+     "400": 1.07,
+     "800": 2.22,
+     "1200": 3.38
+    },
+    "cars.update": {
+     "200": 1.36,
+     "400": 2.66,
+     "800": 5.69,
+     "1200": 8.74
+    },
+    "rapier": {
+     "200": 0.64,
+     "400": 1.12,
+     "800": 2.23,
+     "1200": 3.39
+    },
+    "people.update": {
+     "400": 0.03,
+     "800": 0.06,
+     "1200": 0.08
+    },
+    "buildings.after": {
+     "400": 0.02,
+     "800": 0.03,
+     "1200": 0.04
+    },
+    "player.after": {
+     "1200": 0.02
+    }
+   }
+  }
+ },
+ "machine": "AMD Ryzen 7 5800H with Radeon Graphics",
+ "updated": "2026-12-21"
+}

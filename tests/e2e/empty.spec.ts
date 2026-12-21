@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import type { WorldSnapshot } from '../../src/api/testApi';
+import { frames } from './fixtures/frames';
 
 /** Open a scenario paused and wait until window.mc is there; collects page errors. */
 async function boot(page: Page, query = 'scenario=empty&paused=1&detail=low') {
@@ -119,7 +120,7 @@ test('first person: where the browser refuses capture, dragging still looks arou
   await page.mouse.down();
   await page.mouse.move(740, 360, { steps: 10 });
   await page.mouse.up();
-  await page.waitForTimeout(200); // the look is applied in the frame loop, which runs while paused too
+  await frames(page); // the look is applied in the frame loop, which runs while paused too
   const after = (await snap(page)).player.facing;
   expect(Math.abs(after - before)).toBeGreaterThan(5);
   expect(errors).toEqual([]);

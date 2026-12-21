@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { frames } from './fixtures/frames';
 
 const KINDS = ['man', 'woman', 'child'];
 
@@ -26,7 +27,7 @@ test('models: each stands and walks on the spot, on the simulation clock', async
         at: window.mc!.target(`${k}-walking`),
       }), kind);
     const before = await read();
-    await page.waitForTimeout(300); // frames keep being drawn while paused
+    await frames(page); // frames keep being drawn while paused
     const paused = await read();
     expect(paused.walk).toEqual(before.walk);
     await page.evaluate(() => window.mc!.wait(0.25));

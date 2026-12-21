@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import type { WorldSnapshot } from '../../src/api/testApi';
+import { frames } from './fixtures/frames';
 
 async function boot(page: Page, query = 'scenario=shooting-range&paused=1&detail=low') {
   const errors: string[] = [];
@@ -110,7 +111,7 @@ test('mouse: the capturing click does not shoot; then left fires and right reloa
   const locked = () => page.evaluate(() => document.pointerLockElement?.id ?? null);
   await page.mouse.click(640, 360);
   await expect.poll(locked).toBe('view');
-  await page.waitForTimeout(300);
+  await frames(page);
   expect((await pistol(page)).shots).toBe(0);
   await page.mouse.click(640, 360);
   await expect.poll(async () => (await pistol(page)).shots).toBe(1);
@@ -128,7 +129,7 @@ test('mouse capture refused: a click shoots, a drag only looks around', async ({
   await page.mouse.down();
   await page.mouse.move(760, 360, { steps: 10 });
   await page.mouse.up();
-  await page.waitForTimeout(300);
+  await frames(page);
   expect((await pistol(page)).shots).toBe(0);
   await page.mouse.click(760, 360);
   await expect.poll(async () => (await pistol(page)).shots).toBe(1);

@@ -1,0 +1,292 @@
+# Performance: plan B (structureel schaalbare stad)
+
+Uitwerking van optie B uit [astra-performance-plan.md](../astra-performance-plan.md): 800–1200 lots
+speelbaar, met ruimte voor meer effecten en details. Dit document houdt de voortgang bij. Werk één
+fase (of één stap uit een fase) per opdracht af, meet ervoor en erna, en vink hier af.
+
+**Doel (uit het astra-plan, §6):** bij 800 lots een simulatiestap van gemiddeld ≤ 6 ms
+(1200 lots: ≤ 8 ms), 60 fps in first person, ≥ 45 fps in bovenaanzicht, 100% wereldsnelheid.
+
+## Opdracht per stap
+
+Voor de sessie die een stap uitvoert, naast de werkwijze in [README](README.md):
+
+1. Lees deze stap, de pagina in `docs/` voor het gebied en de bestanden in de kolom. Noem de stap.
+2. Meet vooraf: `npm run perf:baseline` en `npm run perf:compare`. Wijkt de meting meer dan de ruis
+   af van de referentie, zoek eerst uit waarom (andere sessie bezig, laptop niet aan de lader).
+3. Bouw de stap. Bij twijfel waar de tijd zit: `npm run perf:profile`.
+4. Een optimalisatie laat het gedrag gelijk: `npx playwright test golden` blijft groen. Verandert de
+   hash bewust, schrijf hem opnieuw (`UPDATE_GOLDEN=1`) en zeg waarom in de commit.
+5. Test met `npm run test:changed`, en `npm run test:all` vóór de pull request.
+6. Meet achteraf (`perf:baseline` + `perf:compare`), zet de verschiltabel in de PR, werk hier het
+   vinkje en de tabel "Metingen per fase" bij. Na een afgeronde fase: `BASELINE_LOTS=all` meten en
+   `npm run perf:compare -- --update` als nieuwe referentie.
+
+## Meten
+
+```powershell
+npm run perf:baseline                          # 800 lots, seed 1 (~1,5 min)
+$env:BASELINE_LOTS='all'; npm run perf:baseline   # 200, 400, 800, 1200 lots (~5 min)
+$env:BASELINE_SEED='7'; npm run perf:baseline     # een andere seed
+Remove-Item Env:BASELINE_LOTS, Env:BASELINE_SEED -ErrorAction SilentlyContinue
+npm run perf:compare                           # laatste meting naast tests/perf/reference.json
+npm run perf:profile                           # CPU-profiel per functie (PROFILE_LOTS=1200)
+```
+
+- `tests/perf/baseline.spec.ts` drukt per stadsgrootte een samenvatting en de staptijd per module
+  af, en schrijft `perf-results/baseline-seed<seed>.json` (git-ignored). `perf:compare` zet die naast
+  de referentie en markeert tijden die meer dan 5% (de ruis) verschoven.
+- `tests/perf/profile.spec.ts` geeft de functies met de meeste eigen tijd, voor 300 stappen en voor
+  een raket met de twee seconden erna (`perf-results/profile-<lots>.json`).
+- **Eén meting tegelijk per machine.** `npm run perf` neemt een lock (`tests/perf/lock.ts`) en
+  weigert als een andere checkout al meet. Browsertests nemen geen lock maar verstoren een meting
+  ook: meet alleen als er niets anders draait, met de laptop aan de lader.
+- Vergelijk alleen metingen van dezelfde machine (`reference.json` noemt de zijne). Headless
+  Chromium tekent in software (SwiftShader): rendertijden zijn geen GPU-tijd, alleen draw calls en
+  triangles zijn echte aantallen. GPU-tijd meet je zelf in de browser met `&perf=1` (zie fase 0).
+
+## Basismeting (21-12-2026)
+
+Machine: AMD Ryzen 7 5800H, 28 GB, headless Chromium (software-rendering). `scenario=sandbox`,
+`detail=medium`, standaard 4 mensen en 1 auto per lot, seed 1.
+
+| | 200 lots | 400 lots | 800 lots | 1200 lots |
+|---|---:|---:|---:|---:|
+| Mensen / gebouwen / planten | 800 / 169 / 2.538 | 1.600 / 351 / 4.974 | 3.196 / 713 / 7.926 | 4.796 / 1.056 / 8.996 |
+| Colliders / Rapier-bodies | 1.919 / 905 | 3.680 / 1.805 | 7.238 / 3.601 | 10.836 / 5.401 |
+| Laadtijd (s, verse pagina) | 2,7 | 2,3 | 3,8 | 5,8 |
+| JS-heap na GC, voor explosies (MB) | 113 | 219 | 424 | 623 |
+| **Stap gemiddeld (ms)** | **3,0** | **5,4** | **10,2** | **15,5** |
+| Stap p95 / p99 (ms) | 4,9 / 8,7 | 8,5 / 12,1 | 13,4 / 15,1 | 20,8 / 26,0 |
+| Frame: stap + tekenen (ms, software) | 9,8 | 12,9 | 20–23 | 28,4 |
+| Draw calls first person / boven | 201 / 290 | 210 / 322 | 251 / 345 | 290 / 347 |
+| Triangles first person / boven | 226 k / 519 k | 458 k / 909 k | 804 k / 1,37 M | 1,09 M / 1,68 M |
+| Tekenen CPU first person / boven (ms, software) | 3,4 / 2,8 | 4,7 / 4,4 | 4,7 / 4,8 | 6,8 / 7,0 |
+| Raket op gebouw (6 verd.), **koud** (ms) | 500–600 | 490 | 300–315 | –¹ |
+| Raket op gebouw (6–7 verd.), **voorbereid** (ms) | 46 | – | 104 | – |
+| Stap in de 2 s na een raket, gem. / max (ms) | 7–8 / 29–33 | 10 / 28 | 19–23 / 46–89 | 26 / 52 |
+
+Koud: het gebouw (en soms een buurgebouw) wordt ter plekke in delen gebroken (`fracturer.late`
+telt 1–2). Voorbereid: de worker had het al gebroken (`late` 0). ¹ Bij 1200 lots trof de koude raket
+alleen een gebouw van 1 verdieping (57 ms); de voorbereide meting is bij 200 en 800 lots gedaan.
+Explosiegetallen verschillen per run en per gebouw: behandel ze als orde van grootte.
+
+**Staptijd per module (ms, gemiddeld over 300 stappen):**
+
+| Module | 200 | 400 | 800 | 1200 | aandeel bij 800 |
+|---|---:|---:|---:|---:|---:|
+| `cars.update` (verkeer, fietsers, hulpdiensten, autosync) | 1,28 | 2,53 | 5,57 | 8,46 | 55% |
+| `pedestrians.update` | 0,50 | 1,06 | 2,28 | 3,35 | 22% |
+| Rapier (`physics.step`) | 0,54 | 1,03 | 2,22 | 3,28 | 22% |
+| `people.update`, `player.update`, `buildings.afterPhysics`, overige | 0,1 | 0,1 | 0,2 | 0,2 | 2% |
+
+### Wat de metingen zeggen
+
+1. **De staptijd groeit lineair met de stad**: ~1,25 ms per 100 lots. Bij 800 lots ~10 ms tegen
+   een doel van 6 ms, bij 1200 lots ~15 ms tegen 8 ms. Er is nu geen enkel onderdeel dat met de
+   *zichtbare* omgeving schaalt in plaats van met de hele stad.
+2. **Verkeer is de grootste post** (`cars.update`, ruim de helft van de stap). Binnen het verkeer
+   staat `Traffic.decide` duidelijk bovenaan, daarna `move`, `index` en de visuele `sync`/`syncOne`.
+3. **Voetgangers** (`pedestrians.update`, ~23%): binnen de module wegen `lead` en `walk` het
+   zwaarst, daarna `fillHash` (de ruimtelijke hash elke stap opnieuw) en `spot`.
+4. **Rapier** (~22%) groeit mee met het aantal bodies (~4,5 per lot, 5.400 bij 1200 lots).
+5. **Explosies zijn de grootste hapering.** Een raket op een gebouw van 6 verdiepingen dat de worker
+   nog niet gebroken had, kost 300–600 ms in één stap: bijna alles in `BuildingsModule.convert`, het
+   gebouw ter plekke in delen breken. Met de launcher in de hand gebeurt dat vooraf
+   (`prefetchNear`) en kost de raket 46 ms (200 lots) tot 104 ms (800 lots); dat restant groeit met
+   de stad en is nog onverklaard. Koud is de normale situatie bij een exploderende auto of tankstation
+   naast een gebouw. De stappen in de twee seconden na een raket zijn ~2× zo duur (puin, glas, vuur),
+   met uitschieters tot ~90 ms. `panesWithin()` kost bij 800 lots maar ~4 ms per explosie: lager dan
+   het astra-plan dacht.
+6. **Vegetatie**: `FoliageModule.sync` kost ~2 ms per frame zodra de camera beweegt (800 lots,
+   bovenaanzicht).
+7. **Geheugen**: ~0,5 MB JS-heap per lot (623 MB bij 1200 lots, na GC). De GPU-buffers komen
+   daar nog bij.
+8. **Tekenen**: ~200–350 draw calls (prima), maar 1,1 M triangles in first person en 1,7 M in
+   bovenaanzicht bij 1200 lots. De GPU-kant moet nog op echte hardware gemeten worden.
+9. **Laadtijd** is geen probleem: 2,7 s (200) tot 5,8 s (1200 lots) in een verse pagina. (Een stad
+   laden na een andere stad in dezelfde pagina duurde tot 26 s: het opruimen van de vorige stad.)
+10. **Frame**: stap + tekenen samen. Werk dat van de stap naar het tekenen verhuist (zoals de
+   autosync in 1b) wint bij normale snelheid niets; deze kolom houdt dat eerlijk.
+
+### Profiel (800 lots, `npm run perf:profile`)
+
+Eigen tijd per functie (zonder wat ze aanroept), ms per stap, uit een sampling-profiel van 300
+stappen:
+
+| Functie | Bestand | ms/stap | aandeel |
+|---|---|---:|---:|
+| `decide` | `src/cars/traffic.ts` | 2,36 | 15% |
+| `pointAt` | `src/cars/lanes.ts` | 1,38 | 9% |
+| `lead` | `src/people/pedestrians/pedestriansModule.ts` | 0,84 | 5% |
+| `setFromEuler` | three.js (rotaties van instances) | 0,70 | 4% |
+| `key` | `src/cars/traffic.ts` | 0,48 | 3% |
+| `fillHash` | `pedestriansModule.ts` | 0,43 | 3% |
+| `wasm-to-js` | Rapier-aanroepen | 0,42 | 3% |
+| `spot` | `pedestriansModule.ts` | 0,41 | 3% |
+| garbage collector | | 0,41 | 3% |
+| `avoid` | `pedestriansModule.ts` | 0,37 | 2% |
+| `isOccupied`, `put` | `src/cars/traffic.ts` | 0,63 | 4% |
+
+`decide` en `pointAt` samen zijn een kwart van de stap: 1a begint daar. `key` en `put` horen bij
+`Traffic.index`, de cellen van het verkeer die elke stap leeg en opnieuw gevuld worden (met elke
+voetganger en drie punten per auto, steeds als nieuw object). In
+het profiel van een raket staat `fracture` (`src/buildings/fracture.ts`) met ~190 ms bovenaan na het
+verkeer: het koud breken van het gebouw.
+
+## Modellen
+
+| Model | Inzet | Waarom |
+|---|---|---|
+| **Opus 5.5, effort xhigh** | Ontwerp van fase 2 en 4 (gedeelde ruimtelijke index, simulation LOD en de deterministische overgangen) | Het sterkste model dat beschikbaar is, met meer denktijd: voor lange, lastige redeneringen waar een fout pas veel later zichtbaar wordt. Alleen voor het ontwerp en de lastigste implementatie. |
+| **Opus 5.5** | Standaard voor implementatie die meerdere modules raakt: LOD voor gebouwen en auto's, verkeer-hotspots, explosiepiek, effectenbudget | Sterk in grotere codewijzigingen met tests; standaardmodel. |
+| **Sonnet 5.5** | Afgebakende optimalisaties in één bestand: allocaties in `traffic.ts`, vegetatie per chunk, `panesWithin`, benchmarkscenario's | Snel en goedkoop genoeg voor dagelijks codeerwerk met een duidelijke opdracht en meting. |
+| **Haiku 5.5** | Metingen draaien en vergelijken, tabellen in dit document bijwerken, docs nalopen | Mechanisch werk zonder ontwerpkeuzes. |
+
+Vuistregel: kies het lichtere model als de stap één bestand raakt en een vaste meting als
+acceptatie heeft; kies het zwaardere zodra determinisme, meerdere modules of een nieuw ontwerp
+in het spel zijn. Laat bij Sonnet- of Haiku-werk de review door Opus doen.
+
+## Fasen
+
+Status: ☐ open · ◐ bezig · ☑ klaar. Elke stap eindigt met `npm run test:all` en een baseline-meting
+die met de vorige vergeleken wordt (zelfde machine, zelfde seed).
+
+### Fase 0: meten (basis voor alles)
+
+| | Stap | Model | Klaar als |
+|---|---|---|---|
+| ☑ | Baseline-spec voor 200–1200 lots: per module, frame, render-aantallen, heap, laadtijd, raket koud en voorbereid | Opus 5.5 | `npm run perf:baseline` draait (dit document) |
+| ☑ | Werkomgeving: `perf:compare` met referentie, `perf:profile`, meetlock, gouden snapshot, testgroepen en `test:changed` | Opus 5.5 | Zie "Opdracht per stap" |
+| ◐ | Explosiemeting robuuster: vaste doelgebouwen per grootte, ook bij 1200 lots een treffer van ≥ 4 verdiepingen, meer dan één run | Sonnet 5.5 | Kolom zonder gaten, spreiding bekend |
+| ☑ | Seeds 7 en 42 bij 800 lots ter controle van de spreiding | Haiku 5.5 | Tabel "Spreiding tussen seeds" |
+| ☐ | Scenario's voor gerichte metingen: alleen gebouwen, alleen voetgangers, alleen verkeer, dicht (8.000 mensen), chaos (explosies, branden, hulpdiensten) | Sonnet 5.5 | Te kiezen via `BASELINE_CASES`, staan in `README.md` |
+| ☑ | CPU-profiel (DevTools `Profiler`) bij 800 lots, voor een normale stap en voor een raket op een gebouw: absolute tijden per functie | Opus 5.5 | Tabel "Profiel" hieronder |
+| ☐ | **GPU op echte hardware** (gebruiker): `?scenario=sandbox&lots=800&perf=1`, first person, rondlopen en bovenaanzicht; fps, GPU-tijd en wereldsnelheid noteren | gebruiker + Haiku 5.5 | Tabel "GPU-meting" hieronder ingevuld |
+| ☐ | Lopen, draaien en uitzoomen meten (camerabeweging → `foliage.sync`, LOD-wissels) | Sonnet 5.5 | Kolom in de baseline |
+
+### Fase 1: snelle, veilige winst (volgorde op meting)
+
+| | Stap | Bestanden | Model | Verwacht (schatting) |
+|---|---|---|---|---|
+| ☐ | 1a. `Traffic.decide` en `lanes.pointAt` versnellen: geen `filter`/`map` per stap, de cellen van `Traffic.index` (`key`, `put`) bijwerken in plaats van opnieuw vullen, alleen nabije voetgangers en obstakels bekijken | `src/cars/traffic.ts`, `src/cars/lanes.ts` | Opus 5.5 | grootste winst: `cars.update` −30–50% |
+| ☐ | 1b. Visuele autosync (`sync`/`syncOne`) eenmaal per getekend frame in plaats van per stap; alleen gewijzigde matrices | `src/cars/carsModule.ts` | Sonnet 5.5 | alleen winst als er meer stappen per frame zijn (fast forward, inhalen): tot ~1 ms per extra stap bij 800 lots |
+| ☐ | 1c. Voetgangers: `fillHash` bijwerken in plaats van opnieuw vullen, `lead`/`walk` minder werk per stap | `src/people/pedestrians/` | Opus 5.5 | `pedestrians.update` −20–40% |
+| ☐ | 1d. Explosiepiek: gebouwen naast brandende auto's en bij tankstations vooraf laten breken (`expect`/`prefetch`), en profileren waarom ook een voorbereide raket met de stad meegroeit (chunk ombouwen, colliders) en de stappen erna 2× zo duur zijn (puin) | `src/buildings/buildingsModule.ts`, `fracturer.ts`, `debris.ts` | Opus 5.5 | raket < 50 ms, stappen erna < 1,3× normaal |
+| ☐ | 1e. `panesWithin()` eerst op chunk filteren | `src/buildings/buildingsModule.ts` | Sonnet 5.5 | ~4 ms per explosie eraf |
+| ☐ | 1f. Vegetatie per chunk: eerst zichtbare chunks, statische instancebuffers behouden | `src/foliage/foliageModule.ts` | Sonnet 5.5 | `foliage.sync` 2 ms → < 0,5 ms |
+| ☐ | 1g. Volledige scans in geluid (`soundscape`) en `runOver` naar nabije objecten | `src/game/soundscape.ts`, `carsModule.ts` | Sonnet 5.5 | klein, wel nodig voor schaal |
+
+**Na fase 1 opnieuw meten** en de volgorde van fase 2–5 herzien. Verwachting: 800 lots rond 6–7 ms.
+
+### Fase 2: gedeelde ruimtelijke index en actieve gebieden
+
+| | Stap | Model |
+|---|---|---|
+| ☐ | Ontwerp: cellen (grootte meten), statisch versus bewegend, API `queryRadius`/`queryBounds`, wat de bestaande grids van verkeer en voetgangers houden | Opus 5.5 (xhigh) |
+| ☐ | `src/core/spatial.ts` met unittests (pure code, geen three.js) | Opus 5.5 |
+| ☐ | Explosies, schade, kogelinslagen en geluid via de index | Opus 5.5 |
+| ☐ | Register van actieve incidenten (branden, explosies, hulpdiensten) | Opus 5.5 |
+| ☐ | Debugweergave van actieve cellen en aantallen (`&grid=1` uitbreiden) | Sonnet 5.5 |
+
+Klaar als: kosten van een explosie en een aanrijding niet meer met de stadsgrootte groeien
+(baseline 400 versus 1200 lots).
+
+### Fase 3: rendering en LOD (GPU)
+
+| | Stap | Model |
+|---|---|---|
+| ☐ | Gebouwen: vier detailniveaus, goedkope ramen op afstand | Opus 5.5 |
+| ☐ | HLOD voor verre bouwblokken onderzoeken, alleen beschadigde chunk opnieuw bouwen | Opus 5.5 |
+| ☐ | Auto's: vereenvoudigde modellen op afstand (geen losse wielen) | Opus 5.5 |
+| ☐ | Vegetatie op afstand goedkoper (silhouet, struiken weg) | Sonnet 5.5 |
+| ☐ | Chunkgroottes vergelijken; schaduwen en ambient occlusion apart meten | Sonnet 5.5 |
+
+Klaar als: triangles in bovenaanzicht bij 1200 lots < 800 k, en de GPU-meting van de gebruiker het
+doel haalt (≥ 45 fps bovenaanzicht bij 800 lots).
+
+### Fase 4: schaalbare simulatie (simulation LOD)
+
+| | Stap | Model |
+|---|---|---|
+| ☐ | Ontwerp: zones op basis van speler en incidenten (nooit de camera), updatefrequenties, overgangen, reproduceerbaarheid | Opus 5.5 (xhigh) |
+| ☐ | Verkeer op afstand: voortgang langs de route, minder vaak beslissen | Opus 5.5 (xhigh) |
+| ☐ | Voetgangers: de bestaande lagere frequentie voor verre groepen verder doortrekken | Opus 5.5 |
+| ☐ | Incidenten activeren een gebied direct; hulpdiensten altijd volledig | Opus 5.5 |
+| ☐ | Deterministische tests voor overgangen, opstoppingen, teleportatie en gemiste interacties | Opus 5.5 |
+| ☐ | Rapier: verre of stilstaande bodies slapend of vast | Opus 5.5 |
+
+Klaar als: staptijd bij 800 lots ≤ 6 ms en bij 1200 lots ≤ 8 ms, en dezelfde seed + stappen nog
+steeds dezelfde snapshot geven.
+
+### Fase 5: effectenbudget en uitbreidbaarheid
+
+| | Stap | Model |
+|---|---|---|
+| ☐ | Centraal effectenbudget met prioriteit (afstand, zichtbaarheid, belang) in `DETAIL` | Opus 5.5 |
+| ☐ | Meer GPU-particles (rook, vonken, stof) op de simulatieklok | Opus 5.5 |
+| ☐ | Herbruikbare module voor straatobjecten (instances, LOD, collider, destructie) | Opus 5.5 |
+| ☐ | Optionele automatische grafische kwaliteit (alleen presentatie) | Sonnet 5.5 |
+| ☐ | Stresstest met veel gelijktijdige incidenten | Sonnet 5.5 |
+
+### Fase 6: alleen als het daarna nog nodig is
+
+Laadtijd (stadsgeneratie of chunkgeometrie in workers), verkeer in een worker, typed arrays voor
+gemeten hotspots, occlusion culling, WebGPU. Eerst opnieuw meten.
+
+## Wat parallel kan
+
+Verdeling op bestanden: twee sessies mogen nooit hetzelfde bestand wijzigen.
+
+```text
+Fase 0 ──┬── 1a traffic.ts ──── 1b carsModule.ts (sync) ── 1g runOver ─┐
+         ├── 1c pedestrians/ ──────────────────────────────────────────┤
+         ├── 1d+1e buildingsModule.ts / fracturer.ts ──────────────────┼── meten ──┬── Fase 2 ── Fase 4 ── Fase 5
+         └── 1f foliageModule.ts ───────────────────────────────────────┘           └── Fase 3 (GPU) ─────────┘
+```
+
+- **Fase 0**: de scenario's en het CPU-profiel kunnen naast elkaar; de GPU-meting doet de gebruiker
+  wanneer het uitkomt.
+- **Fase 1**: vier sporen tegelijk: verkeer (1a, daarna 1b en 1g, die allemaal aan `carsModule.ts`
+  of `traffic.ts` zitten), voetgangers (1c), gebouwen (1d en 1e samen, hetzelfde bestand) en
+  vegetatie (1f).
+- **Fase 2 vóór fase 4**: simulation LOD bouwt op de index en het incidentenregister.
+- **Fase 3 naast fase 2 en 4**: rendering raakt vooral andere code. Uitzondering: auto-LOD (fase 3)
+  en verkeers-LOD (fase 4) zitten allebei in `carsModule.ts`; die achter elkaar. Gebouwen-LOD en
+  `panesWithin` via de index (fase 2) zitten allebei in `buildingsModule.ts`; ook achter elkaar.
+- **Fase 5** na fase 2 (incidenten en index); de straatobjecten kunnen parallel aan fase 4.
+- De baseline-spec is de poort voor elke fase: geen fase klaar zonder meting.
+
+## Metingen per fase
+
+<!-- Voeg na elke fase een regel toe: datum, fase, 800 lots stap avg/p95, 1200 lots stap avg, opmerking. -->
+
+| Datum | Na | 800 lots stap avg (ms) | 800 p95 | 1200 lots stap avg | Opmerking |
+|---|---|---:|---:|---:|---|
+| 21-12-2026 | Basis | 10,2 | 13,4 | 15,5 | seed 1; frame 800 lots 20–23 ms (software) |
+| 21-12-2026 | Referentie (`reference.json`) | 10,4 | 14,5 | 14,8 | `BASELINE_LOTS=all`; raket koud 460–630 ms, voorbereid 56–149 ms |
+
+### Spreiding tussen seeds (800 lots)
+
+| Seed | Stap avg | p95 | p99 | `cars` | `pedestrians` | Rapier | Triangles boven |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 10,0 | 13,1 | 18,7 | 5,55 | 2,33 | 2,16 | 1,36 M |
+| 7 | 10,5 | 13,7 | 19,5 | 5,51 | 2,21 | 2,09 | 1,32 M |
+| 42 | 10,5 | 13,9 | 21,1 | 5,66 | 2,44 | 2,20 | 1,36 M |
+
+De staptijd verschilt ~5% tussen seeds en ~3% tussen runs van dezelfde seed; render-CPU-tijden
+~20%. Een winst kleiner dan ~5% is met deze meting niet aan te tonen.
+
+### GPU-meting (in te vullen door de gebruiker)
+
+Open `http://localhost:5173/?scenario=sandbox&lots=800&perf=1&detail=medium`, loop een minuut rond
+in first person en kijk daarna in bovenaanzicht (helemaal uitgezoomd) rond. Noteer uit de
+timing-overlay fps, GPU-tijd en wereldsnelheid; herhaal met `lots=1200`. Let op: deze laptop heeft
+ook een Radeon-iGPU; de browser gebruikte bij controle de RTX 3070.
+
+| Datum | GPU | Lots | Weergave | fps | GPU-tijd (ms) | Wereldsnelheid |
+|---|---|---:|---|---:|---:|---:|
+| | RTX 3070 Laptop (ANGLE D3D11, GPU-timer beschikbaar) | 800 | first person, lopen | | | |
+| | | 800 | bovenaanzicht | | | |
+| | | 1200 | first person, lopen | | | |
+| | | 1200 | bovenaanzicht | | | |

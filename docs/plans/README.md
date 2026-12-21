@@ -15,6 +15,7 @@ Deze map beschrijft toekomstig gedrag. Bestandsnamen voor nieuwe onderdelen, sce
 | 7 | [BYCYCLE](BYCYCLE.md) | zelfstandig, daarna alle voertuigen hertesten | Fietsers op straat en langs hoofdaders |
 | 8 | [HEALTH](HEALTH.md) | pickups uit 1, schadebronnen, missie-uitkomst | Schade, herstel, sterven en herstarten |
 | 9 | [MENU](MENU.md) | spelmodi, inventaris en gezondheid | Alle functies bereikbaar via de startpagina |
+| 10 | [PERFORMANCE](PERFORMANCE.md) | zelfstandig, fasen 0–6 met eigen volgorde | 800–1200 lots vloeiend speelbaar |
 
 Bouw voor de eerste dienst alleen de gedeelde standplaats en verkeersfunctie die die dienst gebruikt. De overige diensten hoeven niet op elkaar te wachten. Het menu kan eerder als navigatie worden gebouwd zodra de bestemmingen bestaan.
 
@@ -25,7 +26,7 @@ Bouw voor de eerste dienst alleen de gedeelde standplaats en verkeersfunctie die
 3. Schrijf eerst de pure regels en unitgevallen, dan de aansluiting in Game.create, dan de weergave. Gebruik GameModule en de bestaande update-, physics- en afterPhysics-volgorde. Gebruik dt en aparte world.rng.fork-labels per systeem en stabiele ID. Gebruik voor speelregels nooit camerazicht, muurkloktijd, geluid, effectdeeltjes of detailniveau.
 4. Breid src/api/testApi.ts en mc.snapshot() uit met compacte status en gerichte inspectie per ID. De hieronder genoemde nieuwe velden en scenario's zijn te bouwen. Open elke e2e met ?scenario=<id>&paused=1, wacht op mc.ready, gebruik mc.step of mc.wait en controleer de toestand voor en na. Bewijs minstens één normale invoerroute. Roep geen interne succesfunctie aan als vervanging voor spelgedrag.
 5. Test per functie pauze, herhaling met gelijke seed, opruimen bij herstart en gelijke speluitkomst op low en high. Hergebruik batches en lokale zoekstructuren. Begrens alleen visuele restanten via DETAIL. Vergelijk bij drukke systemen npm run perf met de uitgangsmeting op dezelfde machine, inclusief nuke. Controleer in de browser ook world speed en haperingen.
-6. Werk relevante docs, CONTEXT en README bij zodra gedrag bestaat. Draai npm run test:all. Rapporteer wijzigingen, testuitslagen, open punten en één handmatige browserproef met URL, bediening en zichtbaar resultaat. Stop na de afgesproken stap.
+6. Werk relevante docs, CONTEXT en README bij zodra gedrag bestaat. Draai tijdens het werk npm run test:changed en vóór de pull request npm run test:all. Rapporteer wijzigingen, testuitslagen, open punten en één handmatige browserproef met URL, bediening en zichtbaar resultaat. Stop na de afgesproken stap.
 
 ## Gedeelde spelregels
 
