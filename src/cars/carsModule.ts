@@ -1108,8 +1108,9 @@ export class CarsModule implements GameModule {
     // Where each body stands now (a car's whose body is off: where it would): `castIdle` and `wake` read it.
     let idle = 0;
     for (const car of this.cars) {
-      const r = car.rest;
-      if (!r || !car.body) continue;
+      if (!car.body) continue;
+      // Every car with a body, also one that got it leaving a garage.
+      const r = (car.rest ??= { x: car.x, z: car.z, facing: car.facing, idle: false });
       r.x = car.x;
       r.z = car.z;
       r.facing = car.facing;
@@ -1149,6 +1150,8 @@ export class CarsModule implements GameModule {
       if (car.nuked || car.damage.wrecked || car.damage.burning) this.setEmergency(car, false, false);
     }
     if (!this.traffic) return;
+    // A car that no longer drives (stopped, backing into its bay) has its body back before anything moves it.
+    if (this.idleNow) for (const car of this.cars) if (car.idle && (!car.driver || car.driver.gone || car.damage.wrecked)) this.wake(car);
     if (this.physicsReady) this.advanceDepartures(dt);
     if (!this.traffic.drivers.length) {
       if (this.departures.size || this.serviceCars.length) this.syncStep();
@@ -1179,7 +1182,7 @@ export class CarsModule implements GameModule {
     for (const car of this.cars) {
       if (!car.body) continue;
       const d = car.driver;
-      const off = levels && !!d && !d.gone && !car.damage.wrecked && d.level === 2 && car.wokeAt !== frame;
+      const off = levels && !!car.rest && !!d && !d.gone && !car.damage.wrecked && d.level === 2 && car.wokeAt !== frame;
       if (off && !car.idle) this.sleep(car);
       else if (!off && car.idle) this.wake(car);
     }
