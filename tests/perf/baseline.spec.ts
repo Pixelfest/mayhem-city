@@ -11,17 +11,29 @@ import { mkdirSync, writeFileSync } from 'node:fs';
  * 800 lots by default; `BASELINE_LOTS=all` measures 200, 400, 800 and 1200 (at the start and end of
  * a phase), `BASELINE_LOTS=200,800` picks sizes, `BASELINE_SEED=7` the seed. Results also go to
  * `perf-results/baseline-seed<seed>.json`, which `npm run perf:compare` sets beside the reference.
+ *
+ * Rockets: `cold (ms)` and `prepared (ms)` are the median of `BASELINE_BLASTS` hits (default 3) on
+ * buildings of 5 to 7 storeys, the same targets every run. The hits of one size share a page, so
+ * later ones run among the debris of earlier ones.
  */
 const LOTS_ARG = process.env.BASELINE_LOTS ?? '800';
 const LOTS = (LOTS_ARG === 'all' ? '200,400,800,1200' : LOTS_ARG).split(',').map(Number);
 const SEED = Number(process.env.BASELINE_SEED ?? 1);
 const STEPS = 300;
-/** How many buildings, nearest first, a hit is tried on before giving up (some west faces miss). */
-const TRIES = 8;
+/** How many rocket hits of each kind per size: the table shows their median, min and max. */
+const BLASTS = Number(process.env.BASELINE_BLASTS ?? 3);
+/** The storeys a target building has, so hits compare between sizes (the cost grows with them). */
+const STOREYS = [5, 7] as const;
 
 test('baseline', async ({ context }) => {
   const summary: Record<string, Record<string, number | string>> = {};
   const modules: Record<string, Record<string, number>> = {};
+  // A throwaway city first: the first page of a fresh dev server steps up to 30% slower.
+  const warmup = await context.newPage();
+  await warmup.goto(`/?scenario=sandbox&seed=${SEED}&lots=200&paused=1&detail=medium`);
+  await warmup.waitForFunction(() => window.mc?.ready || window.mcFatal, null, { timeout: 600_000 });
+  await warmup.evaluate(() => { const { world } = window.mc!.game; for (let i = 0; i < 300; i++) world.step(world.clock.tick()); });
+  await warmup.close();
   for (const lots of LOTS) {
     // A fresh page per size, so a load never pays for tearing down the city before it.
     const page = await context.newPage();
@@ -109,55 +121,95 @@ test('baseline', async ({ context }) => {
     const heap = metrics.find((m) => m.name === 'JSHeapUsedSize')?.value ?? 0;
     await cdp.detach();
 
-    // Rockets on the west wall of a building, the whole one nearest to a spot, the next one when
-    // the wall is missed (the building stays whole). Cold: nothing broken up ahead (a car or fuel
-    // blast beside a building). Prepared: as when you hold the launcher, the worker has broken up
-    // the nearest buildings first. Each hit names the building's storeys, which drive the cost.
-    const blasts = await page.evaluate(async (tries) => {
+    // Rockets on the west wall of fixed target buildings (STOREYS high, spread over the city), BLASTS
+    // of each kind per size. Cold: nothing broken up ahead (a car or fuel blast beside a building);
+    // all cold hits go first, so no worker has made any of them. Prepared: as when you hold the
+    // launcher, the worker has broken up the target and its neighbours. A miss of the wall (the
+    // building stays whole) or a hit of the wrong kind is dropped and the next candidate tried.
+    const blasts = await page.evaluate(async ({ count, lo, hi }) => {
       const mc = window.mc!;
       const g = mc.game as unknown as Record<string, any>;
       const world = mc.game.world;
       const now = () => performance.now();
-      const round = (v: number) => Math.round(v * 10) / 10;
       const step = () => world.step(world.clock.tick());
+      const steps = (n: number) => {
+        const t: number[] = [];
+        for (let i = 0; i < n; i++) { const t0 = now(); step(); t.push(now() - t0); }
+        return t;
+      };
+      const mean = (a: number[]) => a.reduce((x, y) => x + y, 0) / a.length;
       type Box = { min: { x: number; y: number; z: number }; max: { x: number; z: number } };
       type B = { plan: { id: string; storeys: number }; box: Box; wreck?: unknown; gone?: boolean };
       const all = g.buildings.buildings as B[];
+      const fr = g.buildings.fracturer as { late: number; prefetch(plans: B['plan'][]): void };
       const centre = (b: B) => [(b.box.min.x + b.box.max.x) / 2, (b.box.min.z + b.box.max.z) / 2];
-      const nearest = (x: number, z: number) =>
-        all.filter((b) => !b.wreck && !b.gone)
-          .map((b) => ({ b, d: Math.hypot(centre(b)[0] - x, centre(b)[1] - z) }))
-          .sort((p, q) => p.d - q.d)
-          .map(({ b }) => b);
-      // Buildings of 4 storeys or more, so the cold and prepared hits are alike at every size.
-      const tall = (from: B[]) => from.filter((b) => b.plan.storeys >= 4);
-      const fr = g.buildings.fracturer as { late: number };
-      const hit = (from: B[]) => {
-        for (const b of from.slice(0, tries)) {
+      const gap = (a: B, b: B) => Math.hypot(centre(a)[0] - centre(b)[0], centre(a)[1] - centre(b)[1]);
+      const whole = (b: B) => !b.wreck && !b.gone;
+
+      // Candidates from the middle out, in an order that does not depend on what was hit. Farthest
+      // apart first choice: a target within `apart` m of an earlier hit goes to the back.
+      const pool = all.filter((b) => b.plan.storeys >= lo && b.plan.storeys <= hi)
+        .sort((p, q) => Math.hypot(...(centre(p) as [number, number])) - Math.hypot(...(centre(q) as [number, number])) || p.plan.id.localeCompare(q.plan.id));
+      const used: B[] = [];
+      const pick = () => {
+        for (let apart = 60; apart >= 0; apart -= 15) {
+          const b = pool.find((c) => !used.includes(c) && whole(c) && used.every((u) => gap(u, c) >= apart));
+          if (b) return b;
+        }
+        return null;
+      };
+
+      const hit = async (prepared: boolean) => {
+        for (let b = pick(); b; b = pick()) {
+          used.push(b);
+          if (prepared) {
+            const near = all.filter((o) => o !== b && whole(o)).sort((p, q) => gap(b!, p) - gap(b!, q)).slice(0, 5);
+            const wanted = [b, ...near];
+            fr.prefetch(wanted.map((o) => o.plan));
+            for (let i = 0; i < 400 && !wanted.every((o) => g.buildings.partsReady(o.plan.id)); i++) await new Promise((r) => setTimeout(r, 25));
+            if (!g.buildings.partsReady(b.plan.id)) continue;
+          }
+          steps(60);
           const late = fr.late;
           const t0 = now();
           mc.blast(b.box.min.x - 0.05, b.box.min.y + 1.5, centre(b)[1], [-1, 0, 0]);
           const call = now() - t0;
           if (g.buildings.isWhole(b.plan.id)) continue;
-          const after: number[] = [];
-          for (let i = 0; i < 120; i++) { const t = now(); step(); after.push(now() - t); }
-          return { call: round(call), avg: round(after.reduce((a, c) => a + c, 0) / after.length), max: round(Math.max(...after)), storeys: b.plan.storeys, cold: fr.late - late };
+          const made = fr.late - late;
+          if (prepared ? made !== 0 : made === 0) continue;
+          const after = steps(120);
+          return { call, made, storeys: b.plan.storeys, avg: mean(after), max: Math.max(...after) };
         }
         return null;
       };
-      const cold = hit(tall(nearest(0, 0)));
-      // Far from the first hit, so its debris is not in the way. The worker breaks up the nearest
-      // buildings around that spot (prefetchNear); hit the first of them that is ready.
-      const near = tall(nearest(120, 120));
-      const [x, z] = centre(near[0]);
-      g.buildings.prefetchNear(x, z);
-      for (let i = 0; i < 400 && !g.buildings.partsReady(near[0].plan.id); i++) await new Promise((r) => setTimeout(r, 25));
-      await new Promise((r) => setTimeout(r, 500));
-      const prepared = hit(near.filter((b) => g.buildings.partsReady(b.plan.id)));
-      const show = (h: ReturnType<typeof hit>, key: string) =>
-        h ? { [`${key} (ms)`]: h.call, [`${key} storeys`]: h.storeys, [`${key} made on the spot`]: h.cold, [`after ${key} avg`]: h.avg, [`after ${key} max`]: h.max } : { [`${key} (ms)`]: 'no hit' };
-      return { ...show(cold, 'cold'), ...show(prepared, 'prepared') };
-    }, TRIES);
+
+      const median = (a: number[]) => {
+        const s = [...a].sort((x, y) => x - y);
+        return (s[Math.floor((s.length - 1) / 2)] + s[Math.ceil((s.length - 1) / 2)]) / 2;
+      };
+      const round = (v: number, d = 1) => Math.round(v * 10 ** d) / 10 ** d;
+      const show = async (kind: 'cold' | 'prepared') => {
+        const hits: NonNullable<Awaited<ReturnType<typeof hit>>>[] = [];
+        for (let i = 0; i < count; i++) {
+          const h = await hit(kind === 'prepared');
+          if (h) hits.push(h);
+        }
+        const out: Record<string, number | string> = { [`${kind} hits`]: hits.length };
+        if (!hits.length) return out;
+        const of = (f: (h: (typeof hits)[number]) => number) => hits.map(f);
+        out[`${kind} (ms)`] = round(median(of((h) => h.call)));
+        out[`${kind} min (ms)`] = round(Math.min(...of((h) => h.call)));
+        out[`${kind} max (ms)`] = round(Math.max(...of((h) => h.call)));
+        out[`${kind} storeys`] = of((h) => h.storeys).join(' ');
+        out[`${kind} made on the spot`] = of((h) => h.made).join(' ');
+        out[`after ${kind} avg`] = round(median(of((h) => h.avg)));
+        out[`after ${kind} max`] = round(median(of((h) => h.max)));
+        return out;
+      };
+      const cold = await show('cold');
+      const prepared = await show('prepared');
+      return { ...cold, ...prepared };
+    }, { count: BLASTS, lo: STOREYS[0], hi: STOREYS[1] });
 
     summary[`${lots} lots`] = { 'load (s)': Math.round(loadS * 10) / 10, 'heap (MB)': Math.round(heap / 1e6), ...r.summary, ...blasts };
     for (const [k, v] of Object.entries(r.perModule)) (modules[k] ??= {})[`${lots}`] = v;

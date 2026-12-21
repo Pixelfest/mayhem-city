@@ -15,7 +15,13 @@ The plant library (`src/foliage/`) is for the whole city, on lots and off them.
   `maxTrees` / `maxBushes` cap them.
 - **Drawing:** two InstancedMeshes per variant (near and far); `sync` (once per drawn frame, only
   when the camera moved) puts each plant in one or leaves it out when out of view (with room for
-  its shadow). An empty mesh is hidden, since it still costs a draw call. For the town-wide
+  its shadow). Plants are binned in chunks of `PLANT_CHUNK` (48 m), each with its standing plants'
+  matrices and colours packed per variant. A chunk wholly out of view, or wholly in view and on one
+  side of the detail distance, is settled at once (copied whole); only chunks on an edge are gone
+  through plant by plant, and if every chunk is settled as before, nothing is written. A plant that
+  burns or goes marks its chunk to be packed again. The result is the same as testing every plant
+  (`tests/unit/foliage.test.ts`); `tests/perf/foliage.spec.ts` times it with a moving camera.
+  An empty mesh is hidden, since it still costs a draw call. For the town-wide
   shadow there is one more InstancedMesh per shape with every standing plant (far shape, or
   charred wood), on the town shadow layer only, made again when a plant goes or burns out
   ([Sun and shadows](game.md#sun-and-shadows)).
