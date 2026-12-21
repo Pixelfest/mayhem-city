@@ -128,6 +128,12 @@ export interface MayhemTestApi {
   snapshot(): WorldSnapshot;
   /** Every car: where, which way, how fast, what it is doing and why it brakes. */
   cars(): ReturnType<CarsModule['list']>;
+  /**
+   * Simulation LOD in traffic: the drivers per level in the last step, how often the safety net
+   * held a car back, and per driver its level and the step of its last decision. Apart from
+   * `cars()` so the golden runs' hash does not change with it.
+   */
+  traffic(): ReturnType<CarsModule['rhythmState']>;
   /** Errors caught in the frame loop. */
   errors: string[];
   /** The game itself, for debugging (scene, physics, modules). Tests should prefer the calls above. */
@@ -311,6 +317,7 @@ export function createTestApi(game: Game): MayhemTestApi {
     walkers: () => game.world.get<PedestriansModule>('pedestrians').walkers(),
     lod: (x, z) => game.world.get<IncidentRegistry>('incidents').level(x, z),
     cars: () => game.world.get<CarsModule>('cars').list(),
+    traffic: () => game.world.get<CarsModule>('cars').rhythmState(),
     view(mode) {
       if (mode) game.setView(mode);
       return game.rig.mode;

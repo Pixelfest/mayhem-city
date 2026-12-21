@@ -24,7 +24,8 @@ import type { Impact } from '../weapon/gun';
 import { crackGeometry, paneShape, teethGeometry, type PaneShape } from './glass';
 import { buildCar, carGeometries, partAt, type CarModel, type LightBox, type PartRange } from './model';
 import { CAR_SETTINGS, type CarSettings } from './settings';
-import { Traffic, type Driver, type TrafficObstacle } from './traffic';
+import { Traffic, type Driver, type TrafficObstacle, type TrafficRhythm } from './traffic';
+import { checkPeriods, LEVELS } from '../incidents/rhythm';
 import { MovingGrid } from '../core/spatial';
 
 export interface Car {
@@ -182,6 +183,10 @@ export class CarsModule implements GameModule {
   private readonly serviceCars: Car[] = [];
   /** The `service` incident of each emergency vehicle out on a call. */
   private readonly serviceIncidents = new Map<Car, number>();
+  /** The `flee` incident of each car fleeing. */
+  private readonly fleeIncidents = new Map<Car, number>();
+  /** When drivers decide (simulation LOD): the clock and the levels, given to `Traffic.step`. */
+  private rhythm!: TrafficRhythm;
   private readonly stoppedTraffic = new Set<Car>();
   readonly bicycleWrecks = new Set<TrafficObstacle>();
   private readonly trafficObstacles: TrafficObstacle[] = [];
@@ -235,6 +240,15 @@ export class CarsModule implements GameModule {
   init(world: World): void {
     this.world = world;
     this.settings = mergeSettings(CAR_SETTINGS, world.city.settings?.cars, 'settings.cars');
+    checkPeriods(this.settings.traffic.decideEvery, LEVELS, 'settings.cars.traffic.decideEvery');
+    const incidents = this.fires;
+    this.rhythm = {
+      frame: 0,
+      time: 0,
+      level: incidents ? (x, z) => incidents.level(x, z) : () => 0,
+      periods: this.settings.traffic.decideEvery,
+      audit: null,
+    };
     // Two moving layers: the cars (their centres; widened by half a car's diagonal as each is added) and
     // the traffic's drivers (blasts stop them). A car or driver moves at most a service car's top speed
     // in one step, and a step is at most 1/60 s.
@@ -555,6 +569,29 @@ export class CarsModule implements GameModule {
     else if (id !== undefined) {
       fires.close(id);
       this.serviceIncidents.delete(car);
+    }
+  }
+
+  /**
+   * A fleeing car is a `flee` incident that goes with it, so the part of town it drives into wakes
+   * up from the next step (simulation LOD); it ends with the flight, or when the car is gone.
+   */
+  private trackFlight(): void {
+    const fires = this.fires;
+    const traffic = this.traffic;
+    if (!fires || !traffic) return;
+    for (const [car, id] of this.fleeIncidents) {
+      const d = car.driver;
+      if (d && traffic.fleeing(d) && !car.damage.wrecked) continue;
+      fires.close(id);
+      this.fleeIncidents.delete(car);
+    }
+    for (const car of this.cars) {
+      const d = car.driver;
+      if (!d || !traffic.fleeing(d) || car.damage.wrecked) continue;
+      const id = this.fleeIncidents.get(car);
+      if (id === undefined) this.fleeIncidents.set(car, fires.report('flee', car.id, d.x, d.z, fires.incidentSettings.radius.flee));
+      else fires.move(id, d.x, d.z);
     }
   }
 
@@ -940,6 +977,7 @@ export class CarsModule implements GameModule {
     this.physicsReady = true;
     if (!this.fires) return;
     for (const car of this.serviceCars) this.trackCall(car);
+    this.trackFlight();
     for (const car of this.burningCars)
       this.fires.moveFire({ kind: 'car', id: car.id }, this.firePosition(car));
   }
@@ -987,7 +1025,11 @@ export class CarsModule implements GameModule {
     for (const car of this.stoppedTraffic) addObstacle(car);
     for (const wreck of this.bicycleWrecks) this.trafficObstacles.push(wreck);
     for (const [car, trip] of this.departures) if (trip.travelled > 0 || trip.reverse) addObstacle(car);
-    this.traffic.step(dt, this.people, this.trafficObstacles);
+    const rhythm = this.rhythm;
+    rhythm.frame = this.world.clock.frame;
+    rhythm.time = this.world.clock.time;
+    rhythm.audit = this.world.lodAudit.on ? this.world.lodAudit.violations : null;
+    this.traffic.step(dt, this.people, this.trafficObstacles, rhythm);
     this.honk(dt);
     for (const car of this.cars) if (car.driver && !car.damage.wrecked) this.follow(car);
     this.runOver();
@@ -1584,6 +1626,16 @@ export class CarsModule implements GameModule {
         size: new THREE.Vector3(p.barWidth / 3 + 0.02, p.barHeight + 0.02, p.barDepth + 0.02),
       }, c.monitor ? this.settings.fireEngine.flash : p.flashColor);
     }
+  }
+
+  /** Simulation LOD in traffic, for tests (`mc.traffic()`). */
+  rhythmState() {
+    const t = this.traffic;
+    return {
+      perLevel: t ? [...t.perLevel] : [0, 0, 0],
+      clamped: t?.clamped ?? 0,
+      drivers: (t?.drivers ?? []).map((d) => ({ id: d.id, level: d.level, turn: d.turnFrame, full: !d.gone && t!.alwaysFull(d), gone: d.gone })),
+    };
   }
 
   /** Every car as tests see it. */

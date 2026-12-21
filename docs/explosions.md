@@ -126,6 +126,7 @@ seconds (no end: its owner closes it).
 | `shots` | the guns at the muzzle and where a bullet lands, the launcher, police officers | `hold.shots` after the last shot; shots from one gun within `join.shots` m are one incident |
 | `crash` | a fleeing car that runs someone over | `hold.crash` |
 | `service` | an emergency vehicle driving or leaving its bay with siren or lights on; it goes with the vehicle | until it parks or heads home with its lights off |
+| `flee` | a fleeing car (shot at, or hurt by a blast); radius `radius.flee`, it goes with the car | until the flight is over or the car is gone |
 
 At the end of each step a module added last (`incident-cells` in `Game.create`) drops what ran out
 and marks the active cells: the 32 m cells of the spatial index (`SpatialCells`) that a circle round
@@ -140,15 +141,17 @@ top view the far town is still far. An agent takes the level of its own place (`
 held at the end of the last step) and acts every so many steps by it, the agents in turn by a fixed
 phase of their own, each turn covering the simulation time since its last (`incidents/rhythm.ts`).
 Something reported far away is level 0 from the step after the report on; in its own step it works
-on its targets directly. Who uses it: the walkers (`stepEvery`, [Walkers](walkers.md)); traffic and
+on its targets directly. Who uses it: the walkers (`stepEvery`, [Walkers](walkers.md)) and the
+drivers (`decideEvery`: they decide less often but drive every step, [Cars](cars.md#cars-in-a-town));
 Rapier bodies follow in later steps of phase 4. `levels.on: false` or `&simLod=0`: every cell is
 level 0, everyone acts every step, bit for bit as without LOD.
 
 **Checking the rules.** `&simLodCheck=1` (`incidents/lodCheck.ts`, counts in `World.lodAudit` and
 `mc.snapshot().lod.check`) checks every step that no two cars on a segment overlap, that no car
 stands over someone on a zebra, that nothing in a moving spatial layer moved further than its
-`slack` (a teleport the owner reports with `invalidate()` does not count), and that no agent went
-longer without a turn than its coarsest period (`late`). Fleeing cars and those passing or
+`slack` (a teleport the owner reports with `invalidate()` does not count), that no agent went
+longer without a turn than its coarsest period (`late`: walkers and drivers), and that every
+always-full driver decided (`full`). Fleeing cars and those passing or
 overtaking are exempt: they do that on purpose. The golden runs (LOD on and off) and
 `tests/e2e/lod.spec.ts` require 0.
 

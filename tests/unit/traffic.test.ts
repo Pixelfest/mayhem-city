@@ -3,7 +3,7 @@ import type { RoadGraph } from '../../src/core/roads';
 import { Rng } from '../../src/core/rng';
 import { buildLanes, findLaneRoute, pointAt, type LaneGraph, type Turn } from '../../src/cars/lanes';
 import { CAR_SETTINGS } from '../../src/cars/settings';
-import { Traffic, type Driver } from '../../src/cars/traffic';
+import { Traffic, type Driver, type TrafficRhythm } from '../../src/cars/traffic';
 
 /** Nine nodes 60 m apart: a crossroads in the middle (n11), T-junctions at the sides, bends at the corners. */
 function grid(): RoadGraph {
@@ -308,5 +308,237 @@ describe('service itineraries', () => {
     run(traffic, 18);
     expect(service).toMatchObject({ seg: terminal.lane, s: terminal.s, v: 0, cause: 'destination' });
     expect(service.route).toEqual([]);
+  });
+});
+
+describe('simulation LOD in traffic', () => {
+  const graph = grid();
+  const g = buildLanes(graph, CAR_SETTINGS);
+  const PERIODS = CAR_SETTINGS.traffic.decideEvery;
+
+  /** A rhythm as the cars module gives it: the step counter and time, and a level per place. */
+  function rhythm(level: (x: number, z: number) => number): TrafficRhythm {
+    return { frame: 0, time: 0, level, periods: PERIODS, audit: { late: 0, full: 0 } };
+  }
+  /** Steps with the rhythm (the clock ticks first, as `SimClock.tick` does before the modules). */
+  const lodRun = (t: Traffic, r: TrafficRhythm, seconds: number, people: { x: number; z: number }[] = [], each?: () => void) => {
+    for (let i = 0; i < Math.round(seconds * 60); i++) {
+      r.frame++;
+      r.time += 1 / 60;
+      t.step(1 / 60, people, [], r);
+      each?.();
+    }
+  };
+  /** Ten cars spread over the town, the same in every call. */
+  function town(): Traffic {
+    const t = new Traffic(g, CAR_SETTINGS);
+    for (let i = 0; i < 10; i++) t.add(`car-${i}`, SIZE, g.lanes[(i * 7) % g.lanes.length], 5 + i, new Rng(100 + i));
+    return t;
+  }
+  const state = (t: Traffic) => JSON.stringify(t.drivers.map((d) => [d.seg, d.s, d.v, d.acc, d.x, d.z, d.state, d.cause, d.committed, d.wait, d.route]));
+  /** Two cars on one segment overlap (what `?simLodCheck=1` counts as `overlap`). */
+  const overlaps = (t: Traffic) => {
+    let n = 0;
+    for (const a of t.drivers)
+      for (const b of t.drivers)
+        if (a.index < b.index && !a.gone && !b.gone && a.seg === b.seg && Math.abs(a.s - b.s) < a.halfLength + b.halfLength - 1e-6) n++;
+    return n;
+  };
+
+  it('everyone on level 0 is bit for bit the same as no rhythm at all', () => {
+    const plain = town();
+    const lod = town();
+    const r = rhythm(() => 0);
+    run(plain, 60);
+    lodRun(lod, r, 60);
+    expect(state(lod)).toBe(state(plain));
+    expect(lod.clamped).toBe(0);
+    expect(r.audit).toEqual({ late: 0, full: 0 });
+  });
+
+  it('far drivers decide every 4th step and on the edge every 2nd, by their index; everyone drives every step', () => {
+    const t = town();
+    const r = rhythm((x) => (x < 0 ? 1 : 2));
+    lodRun(t, r, 2);
+    const turns = new Map<string, number[]>();
+    let still = 0;
+    lodRun(t, r, 16 / 60, [], () => {
+      for (const d of t.drivers) {
+        let list = turns.get(d.id);
+        if (!list) turns.set(d.id, (list = []));
+        if (d.turnFrame === r.frame) list.push(r.frame);
+      }
+    });
+    for (const d of t.drivers) {
+      if (t.alwaysFull(d)) continue;
+      const every = PERIODS[d.level];
+      const list = turns.get(d.id)!;
+      // Only those that kept their level all 16 steps; their phase is their index.
+      if (list.some((f) => (f + d.index) % every !== 0)) continue;
+      expect(list.length, d.id).toBe(16 / every);
+    }
+    // Moving cars move in every step, deciding or not.
+    const before = t.drivers.map((d) => [d.x, d.z, d.v]);
+    lodRun(t, r, 1 / 60);
+    t.drivers.forEach((d, i) => {
+      if (before[i][2] > 1) expect(Math.hypot(d.x - before[i][0], d.z - before[i][1])).toBeGreaterThan(0);
+      else still++;
+    });
+    expect(still).toBeLessThan(t.drivers.length);
+    expect(r.audit).toEqual({ late: 0, full: 0 });
+  });
+
+  it('a queue at a junction on the edge of the levels: nobody runs into anyone, nobody crosses another, all go through', () => {
+    // Four cars queue from the south into the crossroads (far behind, full at the front), one from the right has the way.
+    const build = () => {
+      const t = new Traffic(g, CAR_SETTINGS);
+      const lane = laneInto(g, graph, 'n21', 'n11');
+      const queue = [6, 14, 22, 30].map((before, i) => carAt(t, lane, before, 'straight', `queue-${i}`));
+      const right = carAt(t, laneInto(g, graph, 'n12', 'n11'), 20, 'straight', 'right');
+      return { t, queue, right };
+    };
+    const node = g.junctions.get('n11')!;
+    const go = (lod: boolean) => {
+      const { t, queue, right } = build();
+      // The border of the levels runs across the queue: the back two far, the front two full.
+      const r = rhythm((_x, z) => (z > node.at[1] + 22 ? 2 : z > node.at[1] + 14 ? 1 : 0));
+      const order: string[] = [];
+      let clash = 0;
+      let overlap = 0;
+      let step = 0;
+      const through = new Map<string, number>();
+      const each = () => {
+        step++;
+        overlap += overlaps(t);
+        const inside = [...queue, right].filter((d) => d.committed !== null).map((d) => d.committed!);
+        for (let i = 0; i < inside.length; i++)
+          for (let j = i + 1; j < inside.length; j++) if (node.conflicts.has(`${Math.min(inside[i], inside[j])} ${Math.max(inside[i], inside[j])}`)) clash++;
+        for (const d of [...queue, right]) {
+          if (through.has(d.id) || g.segments[d.seg].kind !== 'lane' || g.segments[d.seg].to === 'n11') continue;
+          through.set(d.id, step);
+          order.push(d.id);
+        }
+      };
+      if (lod) lodRun(t, r, 40, [], each);
+      else run(t, 40, [], each);
+      return { order, clash, overlap, through, clamped: t.clamped, audit: r.audit };
+    };
+    const full = go(false);
+    const lod = go(true);
+    expect(lod.clash).toBe(0);
+    expect(lod.overlap).toBe(0);
+    expect(lod.audit).toEqual({ late: 0, full: 0 });
+    // The same order through the junction as at full rate, and the last one through at most half a second later.
+    expect(full.order).toHaveLength(5);
+    expect(lod.order).toEqual(full.order);
+    expect(Math.abs(lod.through.get('queue-3')! - full.through.get('queue-3')!)).toBeLessThanOrEqual(30);
+    expect(lod.clamped).toBe(0);
+  });
+
+  it('the safety net: a far car between decisions never drives into the one ahead (and it counts)', () => {
+    const go = () => {
+      const t = new Traffic(g, CAR_SETTINGS);
+      const lane = laneInto(g, graph, 'n21', 'n11');
+      const front = carAt(t, lane, 20, 'straight', 'front');
+      const back = carAt(t, lane, 20 + SIZE.length + 0.5, 'straight', 'back');
+      const r = rhythm(() => 2);
+      lodRun(t, r, 1 / 60);
+      // The car ahead stands; the one behind still drives on a decision made before it stopped.
+      front.v = 0;
+      t.remove(front);
+      const ahead = t.add('ahead', SIZE, lane, front.s, new Rng(9));
+      ahead.stun = 5;
+      // Three steps at 15 m/s or more are over 0.75 m: more than the 0.5 m between them.
+      back.v = 15;
+      back.acc = 2;
+      let worst = Infinity;
+      for (let i = 0; i < 3; i++) {
+        r.frame++;
+        r.time += 1 / 60;
+        // Stepped so that `back` does not decide in these steps.
+        while ((r.frame + back.index) % 4 === 0) {
+          r.frame++;
+          r.time += 1 / 60;
+        }
+        back.wake = false;
+        t.step(1 / 60, [], [], r);
+        worst = Math.min(worst, ahead.s - ahead.halfLength - (back.s + back.halfLength));
+      }
+      return { worst, clamped: t.clamped };
+    };
+    const held = go();
+    expect(held.worst).toBeGreaterThanOrEqual(-1e-9);
+    expect(held.clamped).toBeGreaterThan(0);
+  });
+
+  it('a zebra: a far car that decided steps ago still keeps a walker off until it could stop, and while it is on it', () => {
+    const lane = laneInto(g, graph, 'n21', 'n11');
+    const zebraId = firstZebra(g, lane);
+    const link = g.segments[g.segments[lane].next.find((l) => g.segments[l].turn === 'straight')!];
+    const h = link.crossings.find((c) => c.crossing === zebraId)!;
+    const brake = CAR_SETTINGS.traffic.brake;
+    let checked = 0;
+    // Every phase of its four-step rhythm.
+    for (const start of [40, 40.4, 40.8, 41.2]) {
+      const t = new Traffic(g, CAR_SETTINGS);
+      const d = carAt(t, lane, start, 'straight', 'car');
+      d.v = CAR_SETTINGS.traffic.maxSpeed;
+      const r = rhythm(() => 2);
+      lodRun(t, r, 4, [], () => {
+        // Where its front is now, from the zebra's near edge (along its way), and whether it is on it.
+        const along = d.seg === lane ? d.s - g.segments[lane].length : d.seg === link.id ? d.s : Infinity;
+        const front = h.s0 - (along + d.halfLength);
+        const back = h.s1 - (along - d.halfLength);
+        const onIt = front < 0 && back > 0;
+        if (!onIt && (front < 0 || front > (d.v * d.v) / (2 * brake) + 1 - 0.3)) return;
+        checked++;
+        expect(t.mayCross(zebraId), `${start} m, front ${front.toFixed(2)} m, decided ${r.frame - d.turnFrame} steps ago`).toBe(false);
+      });
+    }
+    expect(checked).toBeGreaterThan(40);
+  });
+
+  it('waking: a far driver decides the step after a blast or a panic, and every step once its cell is full', () => {
+    const t = town();
+    let near = false;
+    const r = rhythm(() => (near ? 0 : 2));
+    lodRun(t, r, 1);
+    const d = t.drivers.find((x) => (r.frame + 1 + x.index) % 4 !== 0 && !t.alwaysFull(x))!;
+    t.panic(d);
+    lodRun(t, r, 1 / 60);
+    expect(d.turnFrame).toBe(r.frame);
+    // Fleeing, it decides every step, its timer counting down as at full rate.
+    const flee = d.flee;
+    lodRun(t, r, 10 / 60, [], () => expect(d.turnFrame).toBe(r.frame));
+    expect(d.flee).toBeCloseTo(flee - 10 / 60, 9);
+    near = true;
+    lodRun(t, r, 10 / 60, [], () => {
+      for (const x of t.drivers) expect(x.turnFrame).toBe(r.frame);
+    });
+    expect(r.audit).toEqual({ late: 0, full: 0 });
+  });
+
+  it('timers in decide count the time since the last decision: a far car passes a person at the same moment, to a step or so', () => {
+    const go = (lod: boolean) => {
+      const t = new Traffic(g, CAR_SETTINGS);
+      const lane = laneInto(g, graph, 'n21', 'n11');
+      const seg = g.segments[lane];
+      const d = t.add('car', SIZE, lane, 2, new Rng(1));
+      const person = { x: seg.pts[0][0], z: seg.pts[0][1] - 20 };
+      const r = rhythm(() => 2);
+      let step = 0;
+      let passing = -1;
+      const each = () => {
+        step++;
+        if (passing < 0 && d.pass) passing = step;
+      };
+      if (lod) lodRun(t, r, 12, [person], each);
+      else run(t, 12, [person], each);
+      return passing;
+    };
+    const full = go(false);
+    const lod = go(true);
+    expect(full).toBeGreaterThan(0);
+    expect(Math.abs(lod - full)).toBeLessThanOrEqual(PERIODS[2]);
   });
 });

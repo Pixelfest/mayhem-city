@@ -103,6 +103,21 @@ later. Damage: see [Damage](#damage) below.
   of it, and for anyone standing in the lane; after `passAfter` s they pass slowly in the other
   lane when it is clear. A walker asks `mayCross` before stepping out: no while a car could not
   stop in time; yes, and the crossing is kept `claim` s so the car brakes.
+- **Far away** (simulation LOD, [Incidents](explosions.md#incidents)): every car drives every step
+  (`move`: speed, place, junction passage, colliders, drawing), but a driver decides (`decide`:
+  speed, right of way, junctions, people) only every `decideEvery` steps by the level of its cell:
+  `[1, 2, 4]` for full, edge and far, the drivers in turn by their index (`TrafficRhythm`,
+  `incidents/rhythm.ts`). Between decisions it keeps its acceleration. Always every step: service
+  vehicles (also on their way back), fleeing and stunned drivers, those passing or overtaking, a
+  frightened cyclist; and anyone `blast`, `panic` or `assign` just changed decides in the next step.
+  The timers in `decide` (`flee`, `stun`, `blocked`, a cyclist's escape) count the time since the
+  last decision. A driver's approaches to crossings stay until its next decision; `mayCross` takes
+  off what it drove since (v × their age), and a far driver looks v × (p − 1) × dt further ahead
+  for crossings. A safety net in `move` keeps a driver that did not decide behind the car ahead on
+  its segment or the next (counted in `Traffic.clamped`, `mc.traffic().clamped`; it should stay 0).
+  A fleeing car is a `flee` incident that goes with it, so where it drives wakes up. `&simLod=0`:
+  everyone decides every step, bit for bit as without LOD. `mc.traffic()`: drivers per level, and
+  per driver its level and the step of its last decision.
 - **Blasts** (`blast.onExplode`): cars within `blastReach` stop hard and stand `blastStop` s
   (those the blast hurts only `shock` s, then they flee; see below).
 - **Fleeing** (`traffic.flee`, `Traffic.panic`): a driver whose car is shot at, or hurt by a
@@ -119,7 +134,9 @@ later. Damage: see [Damage](#damage) below.
 - The roof light bar sits at `CarDesign.barAt` (from the front bumper): over the cab on the
   ambulance and the fire engine, in the middle of the roof otherwise. The flashing box uses the same
   place. The ambulance has a cross on both sides of its load space.
-- Tests: `mc.cars()`, `snapshot().cars`; unit tests in `tests/unit/traffic.test.ts`.
+- Tests: `mc.cars()`, `snapshot().cars`, `mc.traffic()`; unit tests in `tests/unit/traffic.test.ts`
+  (simulation LOD: a queue at a junction across the levels, a zebra, waking, the safety net),
+  `tests/e2e/lod.spec.ts`.
 
 ## Damage
 

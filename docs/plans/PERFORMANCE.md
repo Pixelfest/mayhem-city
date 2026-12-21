@@ -535,7 +535,7 @@ doel haalt (≥ 45 fps bovenaanzicht bij 800 lots).
 |---|---|---|---|---|
 | ☑ | 4.1 Ontwerp: zones op basis van speler en incidenten (nooit de camera), updatefrequenties, overgangen, reproduceerbaarheid (zie "Ontwerp fase 4") | | Opus 5.5 (xhigh) | |
 | ☑ | 4.2 Niveaus en ritme (zie "Stand van stap 4.2"): niveau per cel in het register, beurten op de stapteller met schuldtijd, instellingen, `simLod=0`, `simLodCheck=1`, `mc.snapshot().lod`, golden aan en uit, overgangsscenario's; wandelaars erop (1/2/8 in plaats van `rateTiers`) | `src/incidents/`, `src/people/pedestrians/`, `src/people/settings.ts`, `src/api/testApi.ts`, `src/scenarios/`, `tests/e2e/golden.spec.ts` | Opus 5.5 (xhigh) | `pedestrians.update` 2,0 → ~1,4 ms |
-| ☐ | 4.3 Verkeer op afstand: beslissen 1/2/4, rijden elke stap; altijd-vol-regels (hulpdiensten, vluchten, verdoofd, inhalen), naderingen bewaard tot de volgende beslissing, timers op schuldtijd, vangnet in `move`, incidentsoort `flee`; overgangstests (rij bij een kruising, zebra, vluchtende auto, wekken) | `src/cars/traffic.ts`, `src/cars/carsModule.ts`, `src/cars/settings.ts`, `src/incidents/` | Opus 5.5 (xhigh) | `cars.update` 4,5 → ~2,7 ms |
+| ☑ | 4.3 Verkeer op afstand (zie "Stand van stap 4.3"): beslissen 1/2/4, rijden elke stap; altijd-vol-regels (hulpdiensten, vluchten, verdoofd, inhalen), naderingen bewaard tot de volgende beslissing, timers op schuldtijd, vangnet in `move`, incidentsoort `flee`; overgangstests (rij bij een kruising, zebra, vluchtende auto, wekken) | `src/cars/traffic.ts`, `src/cars/carsModule.ts`, `src/cars/settings.ts`, `src/incidents/` | Opus 5.5 (xhigh) | `cars.update` 4,5 → ~2,7 ms |
 | ☐ | 4.4 Rapier: verre rijdende auto's (en fietsframes) zonder actieve body; schoten en raketten raken ze via de laag `cars` in `castShot` | `src/cars/carsModule.ts`, `src/bicycles/`, `src/weapon/cast.ts` | Opus 5.5 | Rapier −0,9 ms |
 | ☐ | 4.5 Rapier: een persoon heeft alleen een body als iets hem nodig heeft (binnen `bodyRange`, gewond, bemanning, berijder, patiënt) | `src/people/`, `src/services/`, `src/bicycles/`, `src/weapon/cast.ts` | Opus 5.5 | Rapier −0,9 ms (800 lots −0,5) |
 | ☐ | 4.6 Alleen als het na 4.5 nodig is: mensen in `Traffic.index` bijwerken (wie bewoog) in plaats van elke stap opnieuw, met dezelfde volgorde per cel | `src/cars/traffic.ts`, `src/cars/carsModule.ts`, `src/people/pedestrians/` | Opus 5.5 | −0,4 tot −0,6 ms |
@@ -602,6 +602,42 @@ alle cellen die de cirkel van 96 m raakt, tot ~140 m ver, waar het oude `rateTie
 niet van het ritme af (bodies bij de speler, het buurraster, de lus over de groepen), dus komt de
 module zelf op −20%. Kleiner maken kan met een kleinere `playerRadius` of `ring: 0`, maar dat is een
 keuze over hoe ver je volle beweging ziet, niet iets voor deze stap.
+
+**Stand van stap 4.3.** Gebouwd volgens punt 2, 3 en 4 van het ontwerp:
+
+- *Ritme*: `Traffic.step` krijgt een `TrafficRhythm` (stap en tijd van de klok, `level(x, z)` van het
+  register, de periodes `CAR_SETTINGS.traffic.decideEvery: [1, 2, 4]`, gecontroleerd met
+  `checkPeriods`). Een bestuurder beslist als hij aan de beurt is (fase: zijn `index`), als hij altijd
+  vol is (`alwaysFull`: `rush`, `destination`, `flee`, `stun`, `overtake`, `pass`, `bicycleEscape`) of
+  als `blast`, `panic` of `assign` hem wekte (`wake`); anders houdt hij `d.acc`. Iedereen rijdt elke
+  stap. Zonder ritme (de unittests) beslist iedereen elke stap, zoals voorheen.
+- *Schuldtijd*: `turnFrame`/`turnTime` per bestuurder met `take()`; de timers in `decide` (`flee`,
+  `stun`, `blocked`, `bicycleEscape.remaining`) tellen die. Een nieuwe bestuurder (`turnFrame` −1)
+  krijgt bij zijn eerste beslissing `dt`, ook na een vertrek uit een garage midden in een run.
+- *Naderingen*: per bestuurder bewaard tot zijn volgende beslissing (en weg bij `remove` of
+  vervanging), met de tijd van de beslissing; `mayCross` trekt v × leeftijd af. Een verre bestuurder
+  kijkt v × (p − 1) × dt verder voor zebra's (de lus over de route en de kruisingen, niet het
+  rijbaanonderzoek naar auto's en mensen).
+- *Vangnet* in `move`: wie deze stap niet besliste, blijft achter de achterkant van de auto voor hem
+  op zijn segment **en op het eerste segment van zijn route** (ruimer dan het ontwerp: een voorganger
+  die net een kruising op reed, telt ook). Telt in `Traffic.clamped`. Op `lod-edge` na 30 s: 0.
+- *Incident `flee`* (straal 25 m): `CarsModule.trackFlight` in `afterPhysics`, per vluchtende auto,
+  gaat mee en sluit als de vlucht voorbij is of de auto weg is.
+- *Controle*: `late` (geen bestuurder langer zonder beslissing dan 4 stappen) en `full` (elke
+  altijd-volle bestuurder besliste) telt de verkeersmodule zelf.
+- *Afwijking*: het niveau en de laatste beslissing per bestuurder staan niet in `mc.cars()` maar in
+  `mc.traffic()` (met de bestuurders per niveau en `clamped`). Zo bleef de hash van `lod-off` die van
+  4.2 zonder een hulpbewijs: het verschil is alleen de nieuwe velden, en golden hasht `mc.cars()`.
+- *Golden*: `lod-off` ongewijzigd (`c6cd5b25b8d631ef`), `lod-on` nieuw (verre bestuurders beslissen
+  minder vaak), beide 0 overtredingen.
+- *Tests*: `tests/unit/traffic.test.ts` (alles op niveau 0 bit voor bit gelijk aan zonder ritme; 1/2/4
+  per niveau; een rij bij een kruising over de grens: zelfde volgorde, geen botsing of overlap, de
+  laatste ≤ 30 stappen later; een zebra: `mayCross` zegt nee zolang de auto niet meer kan stoppen of
+  erop staat, in elke fase van zijn ritme (faalt zonder bewaarde naderingen en zonder de leeftijd);
+  wekken; `blocked` op schuldtijd; het vangnet), `tests/e2e/lod.spec.ts` (`lod-edge`: 16/8/4
+  beslissingen in 16 stappen; `lod-wake`: een geraakte verre bestuurder beslist de stap erna, een
+  brand ver weg en iedereen daar beslist elke stap; `lod-flee`: het incident gaat mee, de auto beslist
+  elke stap en zijn cel is vol).
 
 #### Ontwerp fase 4 (21-12-2026)
 

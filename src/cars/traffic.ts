@@ -11,6 +11,7 @@
  */
 import type { Point } from '../core/geometry2d';
 import type { Rng } from '../core/rng';
+import { due, take } from '../incidents/rhythm';
 import { KERB_OFFSET } from '../world/roads/derive';
 import { corners, pointAt, rightOf, sampleAt, type LaneGraph, type Segment } from './lanes';
 import type { CarSettings } from './settings';
@@ -76,6 +77,33 @@ export interface Driver {
   steer: number;
   rolled: number;
   rng: Rng;
+  /**
+   * Simulation LOD (`TrafficRhythm`): the level of its cell in the last step, and the step and
+   * clock time of its last decision (`rhythm.ts`; -1: none yet, its first covers one step).
+   */
+  level: number;
+  turnFrame: number;
+  turnTime: number;
+  /** Decides in the next step whatever its rhythm: something changed it (`blast`, `panic`, `assign`). */
+  wake: boolean;
+  /** Its approaches to crossings from its last decision (the first `approachCount`): `mayCross` reads them until its next. */
+  approaches: Approach[];
+  approachCount: number;
+}
+
+/**
+ * Simulation LOD for traffic (phase 4 of docs/plans/PERFORMANCE.md): the clock's step and time, the
+ * level of a place (0 full, 1 edge, 2 far) and how often a driver there decides (`decideEvery`).
+ * Everyone drives every step; only deciding (`decide`) is less often further away. Without one
+ * (`step` in the unit tests) everyone decides every step.
+ */
+export interface TrafficRhythm {
+  frame: number;
+  time: number;
+  level: (x: number, z: number) => number;
+  periods: readonly number[];
+  /** `?simLodCheck=1`: the rules counted (`World.lodAudit.violations`), else null. */
+  audit: { late: number; full: number } | null;
 }
 
 export type TrafficObstacle = Pick<Driver, 'x' | 'z' | 'heading' | 'halfLength' | 'halfWidth' | 'v'>;
@@ -87,9 +115,12 @@ interface Entry {
 }
 
 interface Approach {
+  crossing: number;
   front: number;
   back: number;
   v: number;
+  /** The clock time of the decision that made it. */
+  time: number;
 }
 
 const CELL = 4;
@@ -108,11 +139,19 @@ export class Traffic {
   private readonly passing = new Map<number, Driver>();
   /** Until when a walker keeps each crossing. */
   private readonly claims = new Map<number, number>();
-  /** Cars coming up to each crossing in the last step: distance from the car's front to the crossing, from its back past it, speed. */
+  /**
+   * Cars coming up to each crossing at their last decision: distance from the car's front to the
+   * crossing, from its back past it, speed, when. Each driver's stay until its next decision.
+   */
   private readonly approaching = new Map<number, Approach[]>();
-  private readonly approachLists: Approach[][] = [];
-  private readonly approachPool: Approach[] = [];
-  private approachUsed = 0;
+  /** The clock time of the last step (the rhythm's, else `time`), and its step (`frame`). */
+  private now = 0;
+  private frame = 0;
+  /** Drivers per level (0, 1, 2) in the last step, and how often the safety net in `move` held someone back. */
+  readonly perLevel = [0, 0, 0];
+  clamped = 0;
+  /** Per driver in `on`: whether it decided this step. */
+  private readonly decided: boolean[] = [];
   /**
    * Who stands where, in cells of CELL metres: refilled every step, but the cell lists and the
    * entries are kept and reused (cleared lists stay, empty). Cells over the lanes (and a margin)
@@ -210,8 +249,17 @@ export class Traffic {
       steer: 0,
       rolled: 0,
       rng,
+      level: 0,
+      turnFrame: -1,
+      turnTime: 0,
+      wake: true,
+      approaches: [],
+      approachCount: 0,
     };
-    if (previous) this.drivers[previous.index] = d;
+    if (previous) {
+      this.forget(previous);
+      this.drivers[previous.index] = d;
+    }
     else this.drivers.push(d);
     if (!trip) this.extend(d, 60);
     this.place(d);
@@ -224,6 +272,7 @@ export class Traffic {
     d.route = route.slice(1);
     d.destination = destination;
     d.cause = 'free';
+    d.wake = true;
     return true;
   }
 
@@ -235,13 +284,18 @@ export class Traffic {
     const t = this.s.traffic;
     for (const i of near) {
       const d = this.drivers[i];
-      if (d.stun !== Infinity && Math.hypot(d.x - x, d.z - z) < t.blastReach) d.stun = t.blastStop;
+      if (d.stun !== Infinity && Math.hypot(d.x - x, d.z - z) < t.blastReach) {
+        d.stun = t.blastStop;
+        d.wake = true;
+      }
     }
   }
 
   /** Hit or shaken: drive away as fast as it can for `flee.time` seconds (after any stun). */
   panic(d: Driver): void {
-    if (!d.gone && !d.destination) d.flee = this.s.traffic.flee.time;
+    if (d.gone || d.destination) return;
+    d.flee = this.s.traffic.flee.time;
+    d.wake = true;
   }
 
   /** Whether it is fleeing now (not standing stunned first). */
@@ -262,6 +316,15 @@ export class Traffic {
     for (const set of this.reserved.values()) set.delete(d);
     d.committed = null;
     d.clearing = undefined;
+    this.forget(d);
+  }
+
+  /**
+   * Decides every step wherever it is: a service vehicle (also on its way back), a fleeing or
+   * stunned driver, one passing or overtaking, a frightened cyclist.
+   */
+  alwaysFull(d: Driver): boolean {
+    return !!d.rush || !!d.destination || d.flee > 0 || d.stun > 0 || !!d.overtake || !!d.pass || !!d.bicycleEscape;
   }
 
   /**
@@ -271,24 +334,66 @@ export class Traffic {
   mayCross(crossing: number): boolean {
     const brake = this.s.traffic.brake;
     for (const c of this.approaching.get(crossing) ?? NONE) {
-      if (c.front < 0 && c.back > 0) return false;
-      if (c.front >= 0 && c.front < (c.v * c.v) / (2 * brake) + 1) return false;
+      // A car that decided steps ago has come closer since: v × the time since (none at full rate).
+      const age = this.now - c.time;
+      const front = age > 0 ? c.front - c.v * age : c.front;
+      const back = age > 0 ? c.back - c.v * age : c.back;
+      if (front < 0 && back > 0) return false;
+      if (front >= 0 && front < (c.v * c.v) / (2 * brake) + 1) return false;
     }
     this.claims.set(crossing, this.time + this.s.traffic.claim);
     return true;
   }
 
-  /** One step: everyone decides, then everyone moves. `people` are where people (and you) stand. */
-  step(dt: number, people: readonly { x: number; z: number }[], obstacles: readonly TrafficObstacle[] = []): void {
+  /**
+   * One step: everyone decides, then everyone moves. `people` are where people (and you) stand.
+   * With a `rhythm` a driver decides on its turn (`decideEvery` by the level of its place, its index
+   * the phase), when it is always full or when something woke it; one that does not, keeps its
+   * acceleration. Everyone moves every step.
+   */
+  step(dt: number, people: readonly { x: number; z: number }[], obstacles: readonly TrafficObstacle[] = [], rhythm?: TrafficRhythm): void {
     this.time += dt;
+    this.now = rhythm ? rhythm.time : this.time;
+    this.frame = rhythm ? rhythm.frame : this.frame + 1;
     this.index(people, obstacles);
     const on = this.on;
     const acc = this.accs;
+    const decided = this.decided;
     on.length = 0;
     for (const d of this.drivers) if (!d.gone) on.push(d);
-    acc.length = on.length;
-    for (let i = 0; i < on.length; i++) acc[i] = this.decide(on[i], dt);
-    for (let i = 0; i < on.length; i++) this.move(on[i], acc[i], dt);
+    acc.length = decided.length = on.length;
+    const perLevel = this.perLevel;
+    perLevel[0] = perLevel[1] = perLevel[2] = 0;
+    const frame = this.frame;
+    const coarsest = rhythm ? rhythm.periods[rhythm.periods.length - 1] : 1;
+    for (let i = 0; i < on.length; i++) {
+      const d = on[i];
+      const level = rhythm ? rhythm.level(d.x, d.z) : 0;
+      d.level = level;
+      perLevel[level]++;
+      const full = this.alwaysFull(d);
+      const period = full || !rhythm ? 1 : rhythm.periods[level];
+      if (!d.wake && !due(frame, d.index, period)) {
+        // `?simLodCheck=1`: an always-full driver decides every step.
+        if (full && rhythm?.audit) rhythm.audit.full++;
+        acc[i] = d.acc;
+        decided[i] = false;
+        continue;
+      }
+      // `?simLodCheck=1`: no driver goes longer without a decision than the coarsest period.
+      if (rhythm?.audit && d.turnFrame >= 0 && frame - d.turnFrame > coarsest) rhythm.audit.late++;
+      d.wake = false;
+      // Its timers count the time since its last decision (`dt` itself after one the step before).
+      let owed = dt;
+      if (d.turnFrame < 0) {
+        d.turnFrame = frame;
+        d.turnTime = this.now;
+      } else owed = take(d, frame, this.now, dt);
+      // Until its next decision it drives on what it sees now: it looks that much further for crossings.
+      acc[i] = this.decide(d, owed, period > 1 ? d.v * (period - 1) * dt : 0);
+      decided[i] = true;
+    }
+    for (let i = 0; i < on.length; i++) this.move(on[i], acc[i], dt, decided[i]);
   }
 
   private put(x: number, z: number, car: TrafficObstacle | null): void {
@@ -339,25 +444,36 @@ export class Traffic {
       list.push(d);
     }
     this.occupied.clear();
-    for (const list of this.approachLists) list.length = 0;
-    this.approachLists.length = 0;
-    this.approachUsed = 0;
   }
 
-  /** Remember that a car comes up to `crossing` (read by `mayCross`). */
-  private approach(crossing: number, front: number, back: number, v: number): void {
-    let rec = this.approachPool[this.approachUsed];
-    if (!rec) this.approachPool.push((rec = { front, back, v }));
+  /** Remember that `d` comes up to `crossing` (read by `mayCross` until its next decision). */
+  private approach(d: Driver, crossing: number, front: number, back: number, v: number): void {
+    let rec = d.approaches[d.approachCount++];
+    if (!rec) d.approaches.push((rec = { crossing, front, back, v, time: this.now }));
     else {
+      rec.crossing = crossing;
       rec.front = front;
       rec.back = back;
       rec.v = v;
+      rec.time = this.now;
     }
-    this.approachUsed++;
     let list = this.approaching.get(crossing);
     if (!list) this.approaching.set(crossing, (list = []));
-    if (!list.length) this.approachLists.push(list);
     list.push(rec);
+  }
+
+  /** Takes `d`'s approaches out of the crossings' lists (the records stay with it, for reuse). */
+  private forget(d: Driver): void {
+    for (let k = 0; k < d.approachCount; k++) {
+      const rec = d.approaches[k];
+      const list = this.approaching.get(rec.crossing);
+      const at = list ? list.indexOf(rec) : -1;
+      if (at < 0) continue;
+      // Order does not matter: `mayCross` says no if any one says no.
+      list![at] = list![list!.length - 1];
+      list!.pop();
+    }
+    d.approachCount = 0;
   }
 
   /** Whether people stand on a crossing (or a walker keeps it). */
@@ -408,11 +524,15 @@ export class Traffic {
     return links.find((id) => (pick -= w(id)) < 0) ?? links[links.length - 1];
   }
 
-  /** The acceleration a driver chooses now. */
-  private decide(d: Driver, dt: number): number {
+  /**
+   * The acceleration a driver chooses now. `dt`: the time since its last decision (its timers);
+   * `ahead`: how much further (m) it looks for crossings, as it drives on this until the next.
+   */
+  private decide(d: Driver, dt: number, ahead: number): number {
     const t = this.s.traffic;
     const segs = this.g.segments;
     const v = d.v;
+    this.forget(d);
     this.planOvertake(d);
     // Finish yielding and returning before a shaken driver can flee.
     const fleeing = this.fleeing(d);
@@ -432,6 +552,7 @@ export class Traffic {
       return Math.min(seg.limit, bicycleLimit ?? Infinity);
     };
     const look = t.lookAhead + (v * v) / (2 * t.brake) + d.halfLength;
+    const lookCrossing = look + ahead;
     if (!d.destination) this.extend(d, look + 20);
     const path = this.path;
     path.length = 0;
@@ -507,13 +628,13 @@ export class Traffic {
         const start = off + h.s0;
         const end = off + h.s1;
         const front = start - d.halfLength;
-        if (front > look) continue;
-        this.approach(h.crossing, front, end + d.halfLength, v);
+        if (front > lookCrossing) continue;
+        this.approach(d, h.crossing, front, end + d.halfLength, v);
         if (!fleeing && front > -0.3 && this.isOccupied(h.crossing)) take(idm(front - 1, 0, 0.05, 0.6), 'crossing');
       }
       off += seg.length;
       reach = off;
-      if (off > look) break;
+      if (off > lookCrossing) break;
     }
     const free = (fleeing ? t.flee.accel : d.rush ? t.service.accel : t.accel) * (1 - (v / Math.max(v0, 0.1)) ** 4);
 
@@ -766,7 +887,42 @@ export class Traffic {
     }
   }
 
-  private move(d: Driver, acc: number, dt: number): void {
+  /**
+   * Behind whom `d` must stay: how far it may drive on (m, from its front to the back of the next
+   * car on its segment or the next one of its route; 0 or more) and that car's speed, in `held`.
+   * Passing and overtaking cars stand beside someone on purpose and hold no one up. Room is
+   * Infinity with no one ahead.
+   */
+  private behind(d: Driver): { room: number; v: number } {
+    const held = this.held;
+    held.room = Infinity;
+    held.v = 0;
+    this.closest(d, d.seg, held);
+    if (d.route.length) this.closest(d, d.route[0], held);
+    held.room = Math.max(0, held.room);
+    return held;
+  }
+
+  /** `behind` for the drivers that were on segment `id` when the step began. */
+  private closest(d: Driver, id: number, held: { room: number; v: number }): void {
+    const next = d.route[0];
+    const length = this.g.segments[d.seg].length;
+    for (const x of this.bySeg[id] ?? NONE) {
+      if (x === d || x.gone || x.pass || x.overtake) continue;
+      let gap: number;
+      if (x.seg === d.seg && x.s > d.s) gap = x.s - x.halfLength - (d.s + d.halfLength);
+      else if (x.seg === next && x.seg !== d.seg) gap = length - d.s + x.s - x.halfLength - d.halfLength;
+      else continue;
+      if (gap < held.room) {
+        held.room = gap;
+        held.v = x.v;
+      }
+    }
+  }
+
+  private readonly held = { room: 0, v: 0 };
+
+  private move(d: Driver, acc: number, dt: number, decided = true): void {
     const t = this.s.traffic;
     const segs = this.g.segments;
     d.acc = acc;
@@ -774,6 +930,16 @@ export class Traffic {
     // Braking at a crawl: stand still (the model alone only creeps up to a stop).
     if (acc < 0 && d.v < 0.15) d.v = 0;
     let ds = d.v * dt;
+    // The safety net of simulation LOD: one that did not decide this step never drives into the
+    // car ahead (one that did, the driving model keeps back; full rate never comes here).
+    if (!decided && !d.overtake && !d.pass && ds > 0) {
+      const ahead = this.behind(d);
+      if (ds > ahead.room) {
+        ds = ahead.room;
+        d.v = Math.min(d.v, ahead.v);
+        this.clamped++;
+      }
+    }
     if (d.overtake) {
       const room = Math.max(0, segs[d.seg].length - d.s - d.halfLength - t.bicyclePass.junctionRoom);
       if (ds >= room) {

@@ -504,6 +504,13 @@ export const CAR_SETTINGS = {
     service: { speed: 22.22, turn: 1.4, accel: 3 },
     /** A car hit by a blast stands this long in shock before it flees (s). */
     shock: 1,
+    /**
+     * Simulation LOD: a driver decides (speed, right of way, junctions, people) every so many steps
+     * by the level of its cell (0 full, 1 edge, 2 far; `settings.incidents.levels`), the drivers in
+     * turn; everyone drives every step. Powers of two, never finer further out. Service vehicles,
+     * fleeing, stunned, passing and overtaking drivers and frightened cyclists decide every step.
+     */
+    decideEvery: [1, 2, 4] as [number, number, number],
     /** Indicators blink at this rate (per second) and come on this far before a turn (m). */
     blink: 1.5,
     signalAhead: 30,

@@ -29,7 +29,8 @@ opens the timing overlay (also the **I** key): where each frame's time goes, per
 [Frame rate](docs/game.md#frame-rate-and-the-timing-overlay). `&sound=0` starts with the sound off
 (the **M** key turns it off and on). `&simLod=0` turns simulation LOD off: everyone acts every
 step, near you or not (to compare; by default far walkers step less often, see
-[Walkers](docs/walkers.md)). `&simLodCheck=1` checks its rules every step (broken ones in
+[Walkers](docs/walkers.md), and far drivers decide less often while still driving every step, see
+[Cars](docs/cars.md#cars-in-a-town)). `&simLodCheck=1` checks its rules every step (broken ones in
 `mc.snapshot().lod.check.violations`, 0 when it works; slower), see
 [Incidents](docs/explosions.md#incidents) and try [the edge of the zones](./?scenario=lod-edge&grid=1).
 

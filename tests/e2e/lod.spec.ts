@@ -97,6 +97,85 @@ test('lod edge: three levels across the town, walkers step 1/2/8, near ones ever
   expect(r.lod.check.violations).toMatchObject({ total: 0 });
 });
 
+test('lod traffic: drivers decide every step, every 2nd and every 4th by level, always-full ones every step; nobody breaks a rule', async ({ page }) => {
+  test.setTimeout(180_000);
+  await open(page, 'scenario=lod-edge');
+  const r = await page.evaluate(() => {
+    const mc = window.mc!;
+    mc.step(2);
+    const turns = new Map<string, { level: number; turn: number; full: boolean; frame: number }[]>();
+    for (let i = 0; i < 16; i++) {
+      mc.step(1);
+      const frame = mc.snapshot().frame;
+      for (const d of mc.traffic().drivers) {
+        if (d.gone) continue;
+        let list = turns.get(d.id);
+        if (!list) turns.set(d.id, (list = []));
+        list.push({ level: d.level, turn: d.turn, full: d.full, frame });
+      }
+    }
+    // Drivers that stayed on one level all along (and never always full), and how often they decided.
+    const per = [[], [], []] as number[][];
+    let fullSteps = 0;
+    let fullLate = 0;
+    for (const list of turns.values()) {
+      for (const t of list) if (t.full) {
+        fullSteps++;
+        if (t.turn !== t.frame) fullLate++;
+      }
+      if (list.length !== 16 || list.some((t) => t.level !== list[0].level || t.full)) continue;
+      per[list[0].level].push(new Set(list.map((t) => t.turn).filter((turn) => turn >= list[0].frame)).size);
+    }
+    const traffic = mc.traffic();
+    // Half a minute on: the rules of simulation LOD hold, and the safety net never had to act.
+    mc.wait(30);
+    return { per, fullSteps, fullLate, perLevel: traffic.perLevel, clamped: mc.traffic().clamped, lod: mc.snapshot().lod };
+  });
+  expect(Math.min(...r.perLevel), 'drivers on every level').toBeGreaterThan(0);
+  for (const [level, every] of [[0, 1], [1, 2], [2, 4]]) {
+    expect(r.per[level].length, `drivers that stayed on level ${level}`).toBeGreaterThan(0);
+    for (const n of r.per[level]) expect(n, `decisions on level ${level}`).toBe(16 / every);
+  }
+  expect(r.fullLate, 'always-full drivers decide every step').toBe(0);
+  expect(r.lod.check.violations).toMatchObject({ total: 0 });
+  expect(r.clamped, 'the safety net in move').toBe(0);
+});
+
+test('lod traffic: a far driver decides the step after it is shot at, and a fire far away makes everyone there decide every step', async ({ page }) => {
+  test.setTimeout(180_000);
+  await open(page, 'scenario=lod-wake');
+  const r = await page.evaluate(() => {
+    const mc = window.mc!;
+    mc.step(8);
+    const cars = mc.game.world.get<import('../../src/cars/carsModule').CarsModule>('cars');
+    const traffic = cars.traffic!;
+    const frame = () => mc.snapshot().frame;
+    // A far driver that would not decide in the next step by its rhythm.
+    const far = traffic.drivers.find((d) => !d.gone && d.level === 2 && !traffic.alwaysFull(d) && (frame() + 1 + d.index) % 4 !== 0)!;
+    traffic.panic(far);
+    mc.step(1);
+    const shot = { turn: far.turnFrame, frame: frame() };
+    // Another far driver: a fire where it is.
+    const other = traffic.drivers.find((d) => !d.gone && d.level === 2 && !traffic.alwaysFull(d) && Math.hypot(d.x - far.x, d.z - far.z) > 100)!;
+    const incidents = mc.game.world.get<import('../../src/incidents/registry').IncidentRegistry>('incidents');
+    incidents.ignite({ kind: 'ruin', id: 'lod-wake-traffic' }, { x: other.x, y: 0.3, z: other.z });
+    mc.step(1);
+    const frames: { frame: number; turns: number[] }[] = [];
+    for (let i = 0; i < 4; i++) {
+      mc.step(1);
+      const there = traffic.drivers.filter((d) => !d.gone && Math.hypot(d.x - other.x, d.z - other.z) < 10);
+      frames.push({ frame: frame(), turns: there.map((d) => d.turnFrame) });
+    }
+    return { shot, frames, lod: mc.snapshot().lod };
+  });
+  expect(r.shot.turn).toBe(r.shot.frame);
+  for (const { frame, turns } of r.frames) {
+    expect(turns.length).toBeGreaterThan(0);
+    for (const turn of turns) expect(turn).toBe(frame);
+  }
+  expect(r.lod.check.violations).toMatchObject({ total: 0 });
+});
+
 test('lod edge: the same steps give the same town, in one go or one by one, and in slow motion', async ({ browser }) => {
   test.setTimeout(240_000);
   const run = async (how: 'all' | 'single' | 'slow') => {
@@ -160,9 +239,23 @@ test('lod flee: a car fleeing into a far street runs over as many as with LOD of
     return page.evaluate(() => {
       const mc = window.mc!;
       const start = mc.lod(1.6, 14);
-      mc.wait(8);
+      // While it flees: a `flee` incident goes with it, it decides every step, and its own cell is full from the step after.
+      let withIncident = 0;
+      let decided = 0;
+      let full = 0;
+      let steps = 0;
+      for (let i = 0; i < 8 * 60; i++) {
+        mc.step(1);
+        const car = mc.cars().find((c) => c.id === 'car')!;
+        if (car.state !== 'flee') continue;
+        steps++;
+        const s = mc.snapshot();
+        if (s.incidents.incidents.some((x) => x.kind === 'flee' && x.source === 'car' && Math.hypot(x.x - car.x, x.z - car.z) < 1)) withIncident++;
+        if (mc.traffic().drivers.find((d) => d.id === 'car')!.turn === s.frame) decided++;
+        if (mc.lod(car.x, car.z) === 0) full++;
+      }
       const s = mc.snapshot();
-      return { start, ranOver: s.cars.ranOver, crash: s.incidents.incidents.some((i) => i.kind === 'crash'), violations: s.lod.check.violations };
+      return { start, steps, withIncident, decided, full, ranOver: s.cars.ranOver, violations: s.lod.check.violations };
     });
   };
   const on = await run('simLod=1');
@@ -170,6 +263,10 @@ test('lod flee: a car fleeing into a far street runs over as many as with LOD of
   // The people in its lane stand far from you (level 2 with LOD on).
   expect(on.start).toBe(2);
   expect(off.start).toBe(0);
+  expect(on.steps).toBeGreaterThan(60);
+  expect(on.withIncident).toBe(on.steps);
+  expect(on.decided).toBe(on.steps);
+  expect(on.full).toBe(on.steps);
   expect(on.ranOver).toBeGreaterThan(0);
   expect(on.ranOver).toBe(off.ranOver);
   expect(on.violations).toMatchObject({ total: 0 });

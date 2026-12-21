@@ -24,8 +24,9 @@ export interface FireSource {
  * - `shots`: a few seconds round whoever fires and where the bullets land.
  * - `crash`: a car that ran someone over.
  * - `service`: an emergency vehicle out on a call, following it.
+ * - `flee`: a car fleeing (after a shot or a blast), following it until the flight is over.
  */
-export type IncidentKind = 'fire' | 'explosion' | 'shots' | 'crash' | 'service';
+export type IncidentKind = 'fire' | 'explosion' | 'shots' | 'crash' | 'service' | 'flee';
 
 export interface Incident {
   /** From one counter, in the order incidents were reported. */
