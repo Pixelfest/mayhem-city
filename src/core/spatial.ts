@@ -21,8 +21,9 @@
 /**
  * Side of a cell (m). It changes no result (every query lists the same ids at any size), only how
  * fast. Measured on the sandbox at 1200 lots (tests/perf/spatial.spec.ts): queries cost 1–8 µs at
- * 8, 16 and 32 m alike; sorting into cells costs more the more cells there are (8 m: twice 16 m),
- * and 32 m was a little cheaper than 16 m for people and cars.
+ * 8, 16 and 32 m alike; sorting into cells costs more the more cells there are (8 m: about twice
+ * 16 m). Sorting the people is the same at 16 and 32 m (within the noise); 32 m was cheaper for
+ * sorting the cars, the bullet's line and the nearest buildings.
  */
 export const SPATIAL_CELL = 32;
 

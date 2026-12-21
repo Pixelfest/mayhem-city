@@ -268,8 +268,8 @@ in wat fase 4 nodig heeft: weten wat waar is en waar iets gebeurt.
      opnieuw in: dat blijft O(n).** De `runOver`-rij van nu (~0,5 ms bij 1200 lots) is bijna helemaal
      het indelen van 4.800 mensen in een `Map`. Daarom: een counting sort in typed arrays
      (`Int32Array`), zoals het voetgangersraster. Gemeten in stap 2: ~0,2 ms voor de laag `people`
-     bij 1200 lots (headless), waarvan de helft het lezen van `mesh.position`; het doel van 0,05 ms
-     is zo niet haalbaar. Lager pas als de posities van mensen in vlakke arrays staan (zie
+     bij 1200 lots (headless), waarvan de helft het lezen van `mesh.position`; het geschatte doel
+     van 0,05 ms is zo niet haalbaar. Lager pas als de posities van mensen in vlakke arrays staan (zie
      CONTEXT, "Plans for scale"). (`CarsModule.update` zet nu ook elke stap alle mensen in een lijst voor het
      verkeer; die kan later uit dezelfde indeling komen.)
    - *Omvang*: mensen staan op `mesh.position`, maar wie ligt wordt aan de torso gemeten; een laag
@@ -279,7 +279,9 @@ in wat fase 4 nodig heeft: weten wat waar is en waar iets gebeurt.
    `querySegment(ax, az, bx, bz, pad, out)`: de cellen langs een lijn (DDA), voor kogels en het
    richten van de launcher; de box van een schuine straal van 100 m beslaat een heel blok. Alles in
    (x, z): hoogte toetst de vrager. `out` is een hergebruikte lijst: geen allocaties per vraag.
-6. **Celgrootte: 32 m** (gemeten in stap 2 tegen 8 en 16 m, zie hieronder). De echte stralen: `runOver` ~4 m,
+6. **Celgrootte: 32 m** (gemeten in stap 2 tegen 8 en 16 m, zie hieronder: mensen indelen is bij
+   16 en 32 m gelijk binnen de ruis, auto's indelen, de kogellijn en de dichtstbijzijnde gebouwen
+   waren bij 32 m goedkoper; 8 m is duidelijk duurder). De echte stralen: `runOver` ~4 m,
    neerkomende delen 1–3 m, mensen bij een explosie tot 10 m (`panic`), auto's 9 m, glas 7 m,
    verkeer stilzetten 25 m, de soundscape tot zijn `farthest`, kogels 100–200 m langs een lijn. De
    cellen zijn een vlakke array over de grond (`ground.size`), met een `Map` voor wat erbuiten valt,
@@ -305,10 +307,11 @@ in wat fase 4 nodig heeft: weten wat waar is en waar iets gebeurt.
    volledig scannen en telt de verschillen in `mc.snapshot().spatial.mismatches`; de golden-test
    draait ermee aan en eist 0. `local.spec` begint vanaf stap 3 elke getimede aanroep met
    `invalidate()` (in de game deelt elke vragende stap opnieuw in; zonder dat lijken 99 van de 100
-   aanroepen gratis) en krijgt een eigen rij voor het indelen van `people`. Voor stap 2: de
-   unittests van "de dichtstbijzijnde" (`prefetchNear`) eisen dat de straal groeit tot hij de N-de
-   kandidaat omvat, niet tot er N gevonden zijn; en een lijn van lengte 0 (recht naar beneden
-   schieten).
+   aanroepen gratis) en krijgt een eigen rij voor het indelen van `people`. "De dichtstbijzijnde"
+   (`prefetchNear`) groeit de straal tot er N zijn: de straalvraag filtert op de precieze afstand,
+   dus de eerste N binnen r zijn de N dichtstbijzijnde (een vraag op cellen of een box zou dat niet
+   zijn; de unittests vangen dat). Ook getest: een lijn van lengte 0 (recht naar beneden schieten).
+   Tellers van de soundscape (paginakant, per frame) horen niet in wat `golden` vergelijkt.
 10. **Incidentenregister (stap 4): `FireRegistry` uitbreiden, geen tweede register.** Het houdt al
     branden van auto's, planten, puin en ruïnes bij met eigenaar, positie en gereserveerde eenheid.
     Het wordt een register van incidenten (`world.get('incidents')`) met soorten `fire`,
@@ -322,8 +325,10 @@ in wat fase 4 nodig heeft: weten wat waar is en waar iets gebeurt.
     `mc.snapshot().spatial` met aantallen per laag, indelingen en vragen per stap.
 
 **Klaar als** (aangescherpt): de rijen van `npm run perf -- local` bij 1200 lots liggen binnen de ruis
-van 400 lots, met het indelen meegeteld, en het indelen van `people` zelf ≤ 0,2 ms (headless);
-`golden` ongewijzigd, `spatialCheck` 0 verschillen.
+van 400 lots, met het indelen meegeteld, en het indelen van `people` zelf ≤ 0,25 ms (mediaan van
+drie runs van `npm run perf -- spatial`, headless; een run wijkt tot 2× af); `golden` ongewijzigd,
+`spatialCheck` 0 verschillen. (Het eerdere doel van 0,05 ms was geschat vóór er gemeten was; zie
+"Stand van stap 2".)
 
 **Stand van stap 2.** `src/core/spatial.ts`: `StaticGrid` (boxen, met de hand erin en eruit),
 `MovingGrid` (op vraag ingedeeld uit een `MovingSource`, `tick`, `reach`, `slack`, `invalidate`),
