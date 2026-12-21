@@ -22,8 +22,14 @@ npx playwright test --project=vehicles   # one browser test group (tests/e2e/gro
 npm run perf                       # speed measurements, see docs/plans/PERFORMANCE.md
 ```
 
-While working, run `npm run test:changed`; run `npm run test:all` once before a pull request. A
-commit runs typecheck and unit tests itself (`.githooks/pre-commit`). Every new spec in `tests/e2e/`
+**Keep testing light.** While working, run the unit tests (`npx vitest run`), `npx playwright test
+golden`, and only the browser test group(s) of the area you changed (`npx playwright test
+--project=<group>`, see `tests/e2e/groups.json`). `npm run test:changed` runs every group as soon as
+`src/core/` or another shared path changes, so it is not the loop to repeat. Run `npm run test:all`
+(~11 min) once, at the end of a piece of work that will be merged, not per small step. Never run
+browser tests or measurements while another session does: they share the machine, and the commit
+hook's unit tests time out on a loaded machine. A commit runs typecheck and unit tests itself
+(`.githooks/pre-commit`). Every new spec in `tests/e2e/`
 goes into one group in `tests/e2e/groups.json`. Browser tests start their own dev server (each
 checkout on its own port), and their screenshots go to `test-results/` (git-ignored).
 

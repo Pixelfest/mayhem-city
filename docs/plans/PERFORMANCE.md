@@ -9,18 +9,39 @@ fase (of één stap uit een fase) per opdracht af, meet ervoor en erna, en vink 
 
 ## Opdracht per stap
 
-Voor de sessie die een stap uitvoert, naast de werkwijze in [README](README.md):
+Een sessie voert een **batch** uit: een paar stappen die bij elkaar horen (zie "Batches" hieronder),
+niet één stap. Eén sessie tegelijk: sessies naast elkaar delen de machine, wachten op elkaars
+meetlock en laten elkaars tests vastlopen. Naast de werkwijze in [README](README.md):
 
-1. Lees deze stap, de pagina in `docs/` voor het gebied en de bestanden in de kolom. Noem de stap.
-2. Meet vooraf: `npm run perf:baseline` en `npm run perf:compare`. Wijkt de meting meer dan de ruis
-   af van de referentie, zoek eerst uit waarom (andere sessie bezig, laptop niet aan de lader).
-3. Bouw de stap. Bij twijfel waar de tijd zit: `npm run perf:profile`.
-4. Een optimalisatie laat het gedrag gelijk: `npx playwright test golden` blijft groen. Verandert de
-   hash bewust, schrijf hem opnieuw (`UPDATE_GOLDEN=1`) en zeg waarom in de commit.
-5. Test met `npm run test:changed`, en `npm run test:all` vóór de pull request.
-6. Meet achteraf (`perf:baseline` + `perf:compare`), zet de verschiltabel in de PR, werk hier het
-   vinkje en de tabel "Metingen per fase" bij. Na een afgeronde fase: `BASELINE_LOTS=all` meten en
-   `npm run perf:compare -- --update` als nieuwe referentie.
+1. Lees de stappen van de batch, de pagina in `docs/` voor het gebied en de bestanden in de kolom.
+   Noem de stappen.
+2. Meet **één keer vooraf** voor de hele batch: `npm run perf:baseline` (800 lots) en
+   `npm run perf:compare`. Wijkt de meting meer dan de ruis af van de referentie, zoek eerst uit
+   waarom (andere sessie bezig, laptop niet aan de lader).
+3. Bouw de stappen na elkaar. Bij twijfel waar de tijd zit: `npm run perf:profile`. Een getal per
+   stap alleen als een beslissing ervan afhangt (een gerichte `perf`-meting, geen volledige baseline).
+4. Tijdens het werk licht testen: `npx vitest run`, `npx playwright test golden` en alleen de
+   testgroep(en) van het gebied (`npx playwright test --project=<groep>`). Niet `test:changed` herhalen:
+   die draait alle groepen zodra `src/core/` verandert. Een optimalisatie laat het gedrag gelijk:
+   golden blijft groen; verandert de hash bewust, schrijf hem opnieuw (`UPDATE_GOLDEN=1`) en zeg
+   waarom in de commit. Commit per stap mag; de commit-hook draait de unittests.
+5. **Aan het eind van de batch één keer** `npm run test:all`, en één keer meten achteraf
+   (`perf:baseline` + `perf:compare`, 800 lots; 1200 lots alleen als de verwachting van een stap
+   daarover gaat). Geen herhaalde paren: één meting voor en één na, met de ruis erbij genoemd. Werk
+   de vinkjes, een "Stand van …" per stap (kort) en een regel in "Metingen per fase" bij.
+6. Alleen na een afgeronde **fase**: `BASELINE_LOTS=all` meten en `npm run perf:compare -- --update`
+   als nieuwe referentie.
+
+### Batches
+
+| Batch | Stappen | Waarom samen |
+|---|---|---|
+| A | 4.3 + 4.4 | beide in `carsModule.ts` (en `cast.ts`): toch na elkaar |
+| B | 4.5 + 4.6 | bodies van mensen, daarna één meting die beslist of 4.6 nog nodig is |
+| C | 4.7 | alleen gebouwen; kan op elk moment |
+| D | 4.8 + de meetscenario's van fase 0 | de afsluitende meting heeft het drukke scenario (chaos) nodig; einde fase 4 |
+| E | fase 3 in twee of drie batches | gebouwen-LOD en HLOD; auto's, vegetatie en chunkgroottes |
+| F | fase 5 in twee of drie batches | |
 
 ## Meten
 
