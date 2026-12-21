@@ -209,7 +209,7 @@ in het profiel van de inslag.
 | ☑ | `src/core/spatial.ts` met unittests (pure code, geen three.js); celgrootte gemeten (zie "Stand van stap 2") | Opus 5.5 |
 | ☑ | Explosies, schade, kogelinslagen en geluid via de index (`?spatialCheck=1`, zie "Stand van stap 3") | Opus 5.5 |
 | ☑ | Register van actieve incidenten (branden, explosies, hulpdiensten; zie "Stand van stap 4") | Opus 5.5 |
-| ☐ | Debugweergave van actieve cellen en aantallen (`&grid=1` uitbreiden) | Sonnet 5.5 |
+| ☑ | Debugweergave van actieve cellen en aantallen (`&grid=1`; zie "Stand van stap 5") | Sonnet 5.5 |
 
 Klaar als: kosten van een explosie en een aanrijding niet meer met de stadsgrootte groeien
 (baseline 400 versus 1200 lots).
@@ -470,6 +470,30 @@ p95 9,5 → 10,4, p99 28,4 → 16,2; `cars.update` 3,06 → 2,98, `pedestrians.u
 speler (~50 cellen).
 
 
+**Stand van stap 5.** `&grid=1` (scenario `spatial-grid` heeft het vanzelf aan) tekent de grenzen van
+de cellen van 32 m, de actieve cellen oranje en per cel het aantal per laag, voor de cellen rond
+waar je naar kijkt (`src/game/spatialView.ts`, zie [explosions](../explosions.md#seeing-the-index)).
+`mc.snapshot().spatial.layers` heeft per laag `items`, `queries`, `bins` en `step` (de vragen en
+indelingen van de laatste simulatiestap alleen; `SpatialLayers.beginStep`/`endStep` in `World.step`).
+
+Afwijkingen van de opdracht, met reden:
+- *`&grid=1` bestond nog niet* (ontwerp punt 11 nam dat aan): het raster van 1 m staat altijd aan en
+  gaat met **G** uit. `&grid=1` is nieuw; **G** verbergt de cellen mee.
+- *Lezen zonder in te delen.* `MovingGrid.cellCounts` (deelde in, en telde dat als `bins`) is
+  vervangen door `count()` en `countCells()` op elke laag: die lezen de eigenaar en raken de index
+  niet. `countCells` nummert cellen als het incidentenregister (`rij × nx + kolom`); de lagen zelf
+  nummeren per kolom.
+
+Controle: `tests/unit/spatial.test.ts` (aantallen per cel, de stapteller), `tests/e2e/spatialView.spec.ts`
+(groep `buildings`: de oranje cellen zijn de actieve, ook naast de diagonaal; tekenen deelt niet in en
+vraagt niets), golden ongewijzigd.
+
+**Meting (`perf:baseline`, 800 lots, seed 1, weergave uit; drie paren voor → na).** Stap gem.
+10,05 → 10,59, 8,71 → 9,07 en (in omgekeerde volgorde gemeten) 7,48 → 7,20 ms. Dezelfde code gaf
+7,48 tot 10,05 ms: de machine schommelde veel meer dan het verschil, dat van teken wisselt. Geen
+aantoonbare vertraging. Met de weergave aan is niet gemeten.
+
+
 ### Fase 3: rendering en LOD (GPU)
 
 | | Stap | Model |
@@ -551,6 +575,8 @@ Fase 0 ──┬── 1a traffic.ts ──── 1b carsModule.ts (sync) ──
 | 21-12-2026 | + 1d, 1e, 1g | 7,4 | 10,6 | – | ruis t.o.v. de vorige regel (modules samen 6,7 ms); raket voorbereid 48–101 ms (mediaan 93), koud 138–293 ms, stappen erna 17,9 ms; zie "Stand van 1d" |
 | 21-12-2026 | Fase 2, stap 3: explosies, schade, kogels en geluid via de index (`voor` en `na` op dezelfde sessie) | 11,6 (voor) → 7,1 (na) | 16,4 → 9,9 | – | zie "Stand van stap 3": `people`-sortering 0,14 ms (1200 lots); `foliage.blast` ~×400 en `panesWithin` ~×15 sneller bij 1200 lots; de stap zelf is in deze meting niet te scheiden van machineruis |
 | 21-12-2026 | Fase 2, stap 4: incidentenregister (voor → na, zelfde sessie) | 7,18 → 6,93 | 9,5 → 10,4 | – | binnen de ruis; zie "Stand van stap 4" |
+| 21-12-2026 | Fase 2, stap 5: debugweergave (uit; voor → na, drie paren) | 10,05 → 10,59 · 8,71 → 9,07 · 7,48 → 7,20 | 13,9 → 14,6 · 12,2 → 11,5 · 10,6 → 10,4 | – | binnen de ruis van de machine; zie "Stand van stap 5" |
+| 21-12-2026 | Fase 2 klaar: nieuwe referentie (`reference.json`, `BASELINE_LOTS=all`) | 7,22 | 10,2 | 11,05 | seed 1; 200 lots 1,91, 400 lots 3,55 ms |
 
 ### Spreiding tussen seeds (800 lots)
 
