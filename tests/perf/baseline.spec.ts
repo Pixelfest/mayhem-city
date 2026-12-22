@@ -16,6 +16,13 @@ import { mkdirSync, writeFileSync } from 'node:fs';
  * "… lots LOD off"), `BASELINE_SIMLOD=both` each size on and then off in the same run: what LOD wins,
  * without the drift of the machine between two runs.
  *
+ * `BASELINE_CASES` picks what is measured (comma-separated, default `sandbox`): `buildings`,
+ * `walkers`, `traffic`, `dense` (8,000 walkers at 800 lots), `chaos` (cars burning, the emergency
+ * services out, a car fleeing) and `chaos-wrecks` (chaos with 16 damaged buildings), rows such as
+ * "800 lots chaos"; see `src/scenarios/measure.ts`. Only the sandbox case fires rockets. The chaos
+ * cases run 20 s of game time before the measured steps, and a second table says what went on
+ * during those steps.
+ *
  * Rockets: `cold (ms)` and `prepared (ms)` are the median of `BASELINE_BLASTS` hits (default 3) on
  * buildings of 5 to 7 storeys, the same targets every run. The hits of one size share a page, so
  * later ones run among the debris of earlier ones.
@@ -36,7 +43,25 @@ const VARIANTS = (SIMLOD === 'both' ? [true, false] : [SIMLOD !== '0']).map((on)
   column: on ? '' : ' off',
 }));
 
+/** What `BASELINE_CASES` can pick: the scenario, and the steps before the measured ones. */
+const ALL_CASES: Record<string, { scenario: string; settle: number }> = {
+  sandbox: { scenario: 'sandbox', settle: 60 },
+  buildings: { scenario: 'measure-buildings', settle: 60 },
+  walkers: { scenario: 'measure-walkers', settle: 60 },
+  traffic: { scenario: 'measure-traffic', settle: 60 },
+  dense: { scenario: 'measure-dense', settle: 60 },
+  chaos: { scenario: 'measure-chaos', settle: 1200 },
+  'chaos-wrecks': { scenario: 'measure-wrecks', settle: 1200 },
+};
+const CASES = (process.env.BASELINE_CASES || 'sandbox').split(',').map((name) => {
+  const found = ALL_CASES[name.trim()];
+  if (!found) throw new Error(`Unknown case "${name}" in BASELINE_CASES. Known: ${Object.keys(ALL_CASES).join(', ')}`);
+  return { name: name.trim(), ...found };
+});
+
 test('baseline', async ({ context }) => {
+  test.setTimeout(Math.max(600_000, 150_000 * LOTS.length * CASES.length * VARIANTS.length));
+  const checks: Record<string, Record<string, number | string>> = {};
   const summary: Record<string, Record<string, number | string>> = {};
   const modules: Record<string, Record<string, number>> = {};
   // A throwaway city first: the first page of a fresh dev server steps up to 30% slower.
@@ -45,15 +70,17 @@ test('baseline', async ({ context }) => {
   await warmup.waitForFunction(() => window.mc?.ready || window.mcFatal, null, { timeout: 600_000 });
   await warmup.evaluate(() => { const { world } = window.mc!.game; for (let i = 0; i < 300; i++) world.step(world.clock.tick()); });
   await warmup.close();
-  for (const lots of LOTS) for (const variant of VARIANTS) {
+  for (const lots of LOTS) for (const kind of CASES) for (const variant of VARIANTS) {
+    const size = `${lots} lots${kind.name === 'sandbox' ? '' : ` ${kind.name}`}${variant.label}`;
+    const column = `${lots}${kind.name === 'sandbox' ? '' : ` ${kind.name}`}${variant.column}`;
     // A fresh page per size, so a load never pays for tearing down the city before it.
     const page = await context.newPage();
     const t0 = Date.now();
-    await page.goto(`/?scenario=sandbox&seed=${SEED}&lots=${lots}&paused=1&detail=medium${variant.query}`);
+    await page.goto(`/?scenario=${kind.scenario}&seed=${SEED}&lots=${lots}&paused=1&detail=medium${variant.query}`);
     await page.waitForFunction(() => window.mc?.ready || window.mcFatal, null, { timeout: 600_000 });
     const loadS = (Date.now() - t0) / 1000;
 
-    const r = await page.evaluate((steps) => {
+    const r = await page.evaluate(({ steps, settle }) => {
       const mc = window.mc!;
       const { game } = mc;
       const { world, rig } = game;
@@ -75,7 +102,10 @@ test('baseline', async ({ context }) => {
         },
       };
       const step = () => world.step(world.clock.tick());
-      for (let i = 0; i < 60; i++) step();
+      for (let i = 0; i < settle; i++) step();
+      // What goes on in the chaos scenarios, counted over the measured steps only.
+      const director = world.find('measure-director') as unknown as { reset(): void; report(): Record<string, unknown> } | undefined;
+      director?.reset();
 
       // Plain steps (no probe overhead), then the same with the probe for the breakdown.
       const times: number[] = [];
@@ -85,6 +115,7 @@ test('baseline', async ({ context }) => {
       world.probe = null;
       const perModule: Record<string, number> = {};
       for (const [k, v] of Object.entries(parts)) if (v / steps >= 0.02) perModule[k] = round(v / steps);
+      const check = director?.report();
 
       // A frame at normal speed: one step and one picture, so work moved between the two nets out.
       mc.view('fps');
@@ -120,8 +151,9 @@ test('baseline', async ({ context }) => {
           'render top (ms)': top.ms, 'calls top': top.calls, 'tris top': top.tris,
         } as Record<string, number | string>,
         perModule,
+        check,
       };
-    }, STEPS);
+    }, { steps: STEPS, settle: kind.settle });
 
     // The JS heap after a forced garbage collection, before any explosion, through the DevTools
     // protocol (performance.memory is coarse in headless).
@@ -137,7 +169,7 @@ test('baseline', async ({ context }) => {
     // all cold hits go first, so no worker has made any of them. Prepared: as when you hold the
     // launcher, the worker has broken up the target and its neighbours. A miss of the wall (the
     // building stays whole) or a hit of the wrong kind is dropped and the next candidate tried.
-    const blasts = await page.evaluate(async ({ count, lo, hi }) => {
+    const blasts = kind.name !== 'sandbox' ? {} : await page.evaluate(async ({ count, lo, hi }) => {
       const mc = window.mc!;
       const g = mc.game as unknown as Record<string, any>;
       const world = mc.game.world;
@@ -222,14 +254,19 @@ test('baseline', async ({ context }) => {
       return { ...cold, ...prepared };
     }, { count: BLASTS, lo: STOREYS[0], hi: STOREYS[1] });
 
-    summary[`${lots} lots${variant.label}`] = { 'load (s)': Math.round(loadS * 10) / 10, 'heap (MB)': Math.round(heap / 1e6), ...r.summary, ...blasts };
-    for (const [k, v] of Object.entries(r.perModule)) (modules[k] ??= {})[`${lots}${variant.column}`] = v;
+    if (r.check) checks[size] = Object.fromEntries(Object.entries(r.check).map(([k, v]) => [k, typeof v === 'number' ? v : JSON.stringify(v)]));
+    summary[size] = { 'load (s)': Math.round(loadS * 10) / 10, 'heap (MB)': Math.round(heap / 1e6), ...r.summary, ...blasts };
+    for (const [k, v] of Object.entries(r.perModule)) (modules[k] ??= {})[column] = v;
     await page.close();
   }
   console.log('\nSummary (seed ' + SEED + ', detail medium)');
   console.table(summary);
   console.log('\nStep time per module, ms (>= 0.02 ms)');
   console.table(modules);
+  if (Object.keys(checks).length) {
+    console.log('\nWhat went on during the measured steps');
+    console.log(JSON.stringify(checks, null, 1));
+  }
   mkdirSync('perf-results', { recursive: true });
-  writeFileSync(`perf-results/baseline-seed${SEED}.json`, JSON.stringify({ seed: SEED, summary, modules }, null, 1));
+  writeFileSync(`perf-results/baseline-seed${SEED}.json`, JSON.stringify({ seed: SEED, summary, modules, ...(Object.keys(checks).length ? { checks } : {}) }, null, 1));
 });

@@ -62,8 +62,9 @@ for (const [size, values] of Object.entries(now.summary)) {
     continue;
   }
   for (const [key, value] of Object.entries(values)) add(size, key, old[key], value);
-  const lots = size.split(' ')[0];
-  for (const [module, perSize] of Object.entries(now.modules)) if (perSize[lots] !== undefined) add(size, module, ref.modules[module]?.[lots], perSize[lots]);
+  // The module columns: "800 lots LOD off" is "800 off", "1200 lots chaos" is "1200 chaos".
+  const column = size.replace(' lots', '').replace('LOD ', '');
+  for (const [module, perSize] of Object.entries(now.modules)) if (perSize[column] !== undefined) add(size, module, ref.modules[module]?.[column], perSize[column]);
 }
 console.log(`Seed ${seed}, reference of ${reference.updated ?? '?'} on ${reference.machine ?? '?'}; marked: a time that moved more than ${NOISE * 100}%.`);
 console.table(rows);

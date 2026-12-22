@@ -51,7 +51,8 @@ $env:BASELINE_LOTS='all'; npm run perf:baseline   # 200, 400, 800, 1200 lots (~5
 $env:BASELINE_SEED='7'; npm run perf:baseline     # een andere seed
 $env:BASELINE_BLASTS='5'; npm run perf:baseline   # 5 raketten per soort in plaats van 3
 $env:BASELINE_SIMLOD='both'; npm run perf:baseline # elke grootte met simulatie-LOD aan en uit (`0`: alleen uit)
-Remove-Item Env:BASELINE_LOTS, Env:BASELINE_SEED, Env:BASELINE_BLASTS, Env:BASELINE_SIMLOD -ErrorAction SilentlyContinue
+$env:BASELINE_CASES='sandbox,chaos'; npm run perf:baseline # ook de meetscenario's (zie hieronder)
+Remove-Item Env:BASELINE_CASES, Env:BASELINE_LOTS, Env:BASELINE_SEED, Env:BASELINE_BLASTS, Env:BASELINE_SIMLOD -ErrorAction SilentlyContinue
 npm run perf:compare                           # laatste meting naast tests/perf/reference.json
 npm run perf:profile                           # CPU-profiel per functie (PROFILE_LOTS=1200)
 ```
@@ -59,6 +60,15 @@ npm run perf:profile                           # CPU-profiel per functie (PROFIL
 - `tests/perf/baseline.spec.ts` drukt per stadsgrootte een samenvatting en de staptijd per module
   af, en schrijft `perf-results/baseline-seed<seed>.json` (git-ignored). `perf:compare` zet die naast
   de referentie en markeert tijden die meer dan 5% (de ruis) verschoven.
+- `BASELINE_CASES` kiest wat er gemeten wordt (standaard `sandbox`, zoals altijd): `buildings` (alleen
+  gebouwen), `walkers` (alleen voetgangers), `traffic` (alleen verkeer), `dense` (~8.000 mensen bij
+  800 lots), `chaos` en `chaos-wrecks`; de scenario's zijn `measure-*` (`src/scenarios/measure.ts`).
+  Rijen heten "800 lots chaos"; alleen de sandbox schiet raketten.
+  `chaos`: altijd vijf brandende geparkeerde auto's (geblust: een andere vliegt aan), een
+  politiebureau, brandweerkazerne en twee ziekenhuizen met gewonden en jouw schoten, en een auto die
+  blijft vluchten. De gemeten stappen beginnen na 20 s speeltijd; een tweede tabel zegt wat er in die
+  stappen gebeurde (minimum aantal branden, meters per dienstvoertuig, vluchtstappen).
+  `chaos-wrecks` beschadigt daarbij aan het begin 16 gebouwen van 5 of meer verdiepingen.
 - `tests/perf/foliage.spec.ts` (`npm run perf -- foliage`) meet `foliage.sync` met een bewegende camera;
   de basismeting tekent met een stilstaande camera en ziet die kosten niet.
 - `tests/perf/local.spec.ts` (`npm run perf -- local`) meet wat lokale gebeurtenissen kosten bij 400

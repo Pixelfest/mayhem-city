@@ -147,6 +147,17 @@ car and it flees, running down people in its lane; rocket the parked ones into p
 three levels of simulation LOD), `lod-wake` (the same town: something far away wakes its cells),
 `lod-flee` (a car flees into a street far from you and runs down the people in its lane; its
 flight wakes the cells along its way, with `&grid=1` the orange cells follow it).
+
+The measuring scenarios are the sandbox's town with only part of what lives in it, or with trouble
+all over it; add `&lots=800&seed=1` for the size the measurements use:
+[`measure-buildings`](./?scenario=measure-buildings&seed=1&lots=800) (no people, no cars),
+[`measure-walkers`](./?scenario=measure-walkers&seed=1&lots=800) (no cars),
+[`measure-traffic`](./?scenario=measure-traffic&seed=1&lots=800) (no people),
+[`measure-dense`](./?scenario=measure-dense&seed=1&lots=800) (about 8,000 walkers),
+[`measure-chaos`](./?scenario=measure-chaos&seed=1&lots=800) (five cars burning, a police station,
+a fire station and two hospitals with their vehicles out, a car that keeps fleeing; press V for the
+top view) and [`measure-wrecks`](./?scenario=measure-wrecks&seed=1&lots=1200) (the same with 16
+damaged buildings).
 `&lod=<metres>` sets how far away people are drawn as simple boxes (`0`: everyone, `10000`: nobody).
 
 ## Controls
@@ -200,7 +211,7 @@ npm run test:e2e    # browser tests (Playwright), starts its own dev server
 npm run test:all    # all three
 npm run test:changed       # typecheck, and the unit and browser tests for what changed since main
 npm run perf        # step, crowd and nuke times (not part of test:all)
-npm run perf:baseline      # the sandbox at 800 lots, per module (BASELINE_LOTS=all: 200-1200; BASELINE_BLASTS=5: rockets)
+npm run perf:baseline      # the sandbox at 800 lots, per module (BASELINE_LOTS=all: 200-1200; BASELINE_BLASTS=5: rockets; BASELINE_CASES=chaos,dense: the measuring scenarios)
 npm run perf:compare       # the last baseline beside tests/perf/reference.json
 npm run perf:profile       # a CPU profile of 300 steps and of a rocket, function by function
 ```

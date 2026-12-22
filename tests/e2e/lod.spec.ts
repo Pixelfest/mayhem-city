@@ -483,3 +483,26 @@ test('lod bodies: a walker only has a body near you or once hit, and a shot and 
   expect(off.after).toBe(on.after);
   expect(off.violations).toMatchObject({ total: 0 });
 });
+
+// The busy measurement (measure-chaos) has to be busy: a measurement of a quiet town proves nothing.
+test('measure-chaos: cars burn, an emergency service is out and a car flees, LOD rules kept', async ({ page }) => {
+  test.setTimeout(240_000);
+  await open(page, 'scenario=measure-chaos&seed=1&lots=800');
+  const r = await page.evaluate(() => {
+    const mc = window.mc!;
+    const director = mc.game.world.find('measure-director') as unknown as {
+      reset(): void;
+      report(): { steps: number; minCarFires: number; fleeingSteps: number; fledMetres: number; drivenMetres: Record<string, number> };
+    };
+    mc.step(1200);
+    director.reset();
+    mc.step(600);
+    return { report: director.report(), fires: mc.snapshot().fire.sources.filter((s) => s.owner.kind === 'car').length };
+  });
+  expect(r.fires).toBeGreaterThanOrEqual(5);
+  expect(r.report.minCarFires).toBe(5);
+  expect(Math.max(0, ...Object.values(r.report.drivenMetres)), 'an emergency vehicle drives').toBeGreaterThan(10);
+  expect(r.report.fleeingSteps).toBeGreaterThan(500);
+  expect(r.report.fledMetres).toBeGreaterThan(20);
+  expect(await violations(page)).toMatchObject({ total: 0 });
+});

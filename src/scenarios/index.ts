@@ -18,6 +18,7 @@ import type { WalkNetwork } from '../people/pedestrians/network';
 import type { PedestriansModule } from '../people/pedestrians/pedestriansModule';
 import { DEATHS } from '../people/deaths';
 import { deriveTown, KERB_OFFSET } from '../world/roads/derive';
+import { chaosCity, densePerLot, measureCity, startChaos } from './measure';
 import { generateTown } from '../world/roads/voronoi';
 import type { Projection, ViewMode } from '../game/cameraRig';
 
@@ -898,6 +899,66 @@ export const SCENARIOS: Scenario[] = [
     description: '225 adults (75 men, 75 women, 75 neutral) and 75 children (25 boys, 25 girls, 25 neutral) north of you, about half of them walking on the spot. A speed check.',
     city: 'crowd-300',
     setup: (game) => overview(game, -17, 38),
+  },
+  {
+    id: 'measure-buildings',
+    title: 'Measuring: buildings only',
+    description: 'The sandbox town with nobody walking and no cars: what the town itself costs. For measurements (BASELINE_CASES=buildings); add &lots=800.',
+    profile: 'sandbox',
+    city: 'town-buildings',
+    view: 'fps',
+    prepare: (city) => measureCity(city, 0, 0),
+    setup: (game) => { game.ground.grid.visible = false; },
+  },
+  {
+    id: 'measure-walkers',
+    title: 'Measuring: walkers only',
+    description: 'The sandbox town with its walkers (4 per lot) and no cars. For measurements (BASELINE_CASES=walkers); add &lots=800.',
+    profile: 'sandbox',
+    city: 'town-buildings',
+    view: 'fps',
+    prepare: (city) => measureCity(city, undefined, 0),
+    setup: (game) => { game.ground.grid.visible = false; },
+  },
+  {
+    id: 'measure-traffic',
+    title: 'Measuring: traffic only',
+    description: 'The sandbox town with its cars (1 per lot, half driving) and nobody walking. For measurements (BASELINE_CASES=traffic); add &lots=800.',
+    profile: 'sandbox',
+    city: 'town-buildings',
+    view: 'fps',
+    prepare: (city) => measureCity(city, 0),
+    setup: (game) => { game.ground.grid.visible = false; },
+  },
+  {
+    id: 'measure-dense',
+    title: 'Measuring: a dense town',
+    description: 'The sandbox town with about 8,000 walkers (10 per lot at &lots=800, which you add). For measurements (BASELINE_CASES=dense).',
+    profile: 'sandbox',
+    city: 'town-buildings',
+    view: 'fps',
+    prepare: (city) => measureCity(city, densePerLot(city)),
+    setup: (game) => { game.ground.grid.visible = false; },
+  },
+  {
+    id: 'measure-chaos',
+    title: 'Measuring: chaos',
+    description: 'The sandbox town with a police station, fire station and hospital, and trouble all over it: five cars burning (put one out and another catches fire), wounded walkers the ambulances come for, the police after your shots and a car that keeps fleeing. For measurements (BASELINE_CASES=chaos); add &lots=800 or &lots=1200, V for the top view.',
+    profile: 'sandbox',
+    city: 'town-buildings',
+    view: 'fps',
+    prepare: chaosCity,
+    setup: (game) => startChaos(game),
+  },
+  {
+    id: 'measure-wrecks',
+    title: 'Measuring: chaos among wrecks',
+    description: 'measure-chaos with 16 buildings of 5 storeys or more damaged at the start. For measurements (BASELINE_CASES=chaos-wrecks); add &lots=1200.',
+    profile: 'sandbox',
+    city: 'town-buildings',
+    view: 'fps',
+    prepare: chaosCity,
+    setup: (game) => startChaos(game, true),
   },
 ];
 

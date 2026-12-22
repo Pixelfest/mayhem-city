@@ -26,6 +26,7 @@ test('scenario picker: lists the scenarios and opens one; the game links back', 
     'guns-square', 'town-buildings', 'town-people', 'town-crowd', 'building-types', 'building-styles',
     'foliage', 'car-styles', 'spatial-grid', 'lod-edge', 'lod-wake', 'lod-flee', 'town-traffic', 'junction', 'bicycle-traffic', 'bicycle-hit',
     'zebra', 'sounds', 'car-damage', 'nuke', 'crowd-300',
+    'measure-buildings', 'measure-walkers', 'measure-traffic', 'measure-dense', 'measure-chaos', 'measure-wrecks',
   ]);
   await page.locator('li[data-scenario="foliage"] a', { hasText: 'Open' }).click();
   await page.waitForFunction(() => window.mc?.ready, null, { timeout: 30_000 });
