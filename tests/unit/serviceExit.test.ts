@@ -1,3 +1,4 @@
+import RAPIER from '@dimforge/rapier3d-compat';
 import { describe, expect, it } from 'vitest';
 import { BuildingsModule } from '../../src/buildings/buildingsModule';
 import { CarsModule } from '../../src/cars/carsModule';
@@ -5,6 +6,7 @@ import { buildLaneLines, minimumTurnRadius, pointAt } from '../../src/cars/lanes
 import { serviceExit, serviceStyle } from '../../src/cars/serviceExit';
 import { carLength } from '../../src/cars/settings';
 import { parseCity, type CarSpec } from '../../src/core/city';
+import { Rng } from '../../src/core/rng';
 import { World } from '../../src/core/world';
 import { FoliageModule } from '../../src/foliage/foliageModule';
 import { PeopleModule } from '../../src/people/people';
@@ -68,6 +70,41 @@ describe('the way out of a service bay', () => {
       foliage.plant({ species: 'tree', x, z, seed: 1 });
       world.step(1 / 60);
       expect(cars.servicePathClear(vehicle('fire-engine'), path)).toBe(false);
+    } finally {
+      world.dispose();
+    }
+  }, 60_000);
+});
+
+describe('a service vehicle sent to another bay on its way back', () => {
+  it('gives back the road at the first bay and gets it at the second', async () => {
+    const { world, cars, stalls } = await town(200, 1);
+    try {
+      const [van] = cars.cars.filter(({ style }) => style === 'van-ambulance');
+      const lanes = cars.lanes!;
+      const traffic = cars.traffic!;
+      const exits = stalls.filter(({ id }) => id === 'ambulance' || id === 'patrol').map((stall) => serviceExit(lanes, stall, cars.settings)!);
+      const first = exits[0];
+      const second = exits.find(({ merge }) => ![first.merge.lane, lanes.segments[first.merge.lane].reverse].includes(merge.lane))!;
+      const free = ({ merge }: typeof first) => {
+        const got = traffic.keepClear('someone-else', [{ lane: merge.lane, from: 0, to: 1 }]);
+        traffic.keepClear('someone-else', null);
+        return got;
+      };
+      const driver = traffic.add(van.id, { length: 6, width: 2, wheelbase: 3.5 }, first.merge.lane, first.merge.s - 4, new Rng(1));
+      van.driver = driver;
+      van.body = world.physics.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased());
+      const send = (to: typeof first) => {
+        Object.assign(driver, { seg: to.merge.lane, s: to.merge.s - 4, v: 0, route: [], destination: to.merge });
+        cars.headHome(van, to.path);
+        world.step(world.clock.tick());
+      };
+      send(first);
+      expect([free(first), free(second)]).toEqual([false, true]);
+      send(second);
+      expect([free(first), free(second)]).toEqual([true, false]);
+      cars.headHome(van, null);
+      expect([free(first), free(second)]).toEqual([true, true]);
     } finally {
       world.dispose();
     }

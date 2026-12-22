@@ -459,6 +459,7 @@ class Ambulance {
       return;
     }
     this.phase = 'waiting-hospital';
+    this.cars.headHome(this.car, null);
     this.cars.setEmergency(this.car, false, true);
   }
 

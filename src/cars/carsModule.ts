@@ -770,10 +770,13 @@ export class CarsModule implements GameModule {
 
   /**
    * A service vehicle drives back to the road end of `path` (its bay's way out), so the others leave
-   * it the room to back in: without it, whoever stops behind it stands in its way for good.
+   * it the room to back in: without it, whoever stops behind it stands in its way for good. Null when
+   * it has no bay to go to (for now). A change of bay gives back the room asked for at the old one.
    */
-  headHome(car: Car, path: Segment): void {
-    this.homeward.set(car, path);
+  headHome(car: Car, path: Segment | null): void {
+    if (this.homeward.get(car) !== path && !this.departures.has(car)) this.traffic?.keepClear(car.id, null);
+    if (path) this.homeward.set(car, path);
+    else this.homeward.delete(car);
   }
 
   /** What `path` (from a bay to the lane it joins) needs of the road; worked out once. */

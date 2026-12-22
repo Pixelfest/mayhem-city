@@ -45,7 +45,7 @@ const CHAOS = {
   every: 5,
   /**
    * Trees this near (m) the fire station's exit are felled. The engine no longer needs it (station
-   * exits are kept free of trees); it stays so the measured town is the same as in earlier measurements.
+   * exits are kept free of trees); it stays so the scenario is set up as in earlier measurements.
    */
   clearTrees: 12,
   /** A fleeing car that got less far than this (m) in that time is stuck: another one takes over. */

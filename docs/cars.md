@@ -155,7 +155,8 @@ later. Damage: see [Damage](#damage) below.
   nose and the vehicle blocked by the queue. After `turn` seconds at the kerb behind a jam it lets
   the others go first for as long. If a wall, tree or other solid thing blocks it, nobody waits for
   it. A returning vehicle gets the room once it is the next to arrive (`CarsModule.headHome`), so
-  no one stops right behind it where it has to back in.
+  no one stops right behind it where it has to back in; sent to another bay, it gives back the room
+  at the first.
 - The roof light bar sits at `CarDesign.barAt` (from the front bumper): over the cab on the
   ambulance and the fire engine, in the middle of the roof otherwise. The flashing box uses the same
   place. The ambulance has a cross on both sides of its load space.
