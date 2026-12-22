@@ -548,10 +548,10 @@ doel haalt (≥ 45 fps bovenaanzicht bij 800 lots).
 | ☑ | 4.3 Verkeer op afstand (zie "Stand van stap 4.3"): beslissen 1/2/4, rijden elke stap; altijd-vol-regels (hulpdiensten, vluchten, verdoofd, inhalen), naderingen bewaard tot de volgende beslissing, timers op schuldtijd, vangnet in `move`, incidentsoort `flee`; overgangstests (rij bij een kruising, zebra, vluchtende auto, wekken) | `src/cars/traffic.ts`, `src/cars/carsModule.ts`, `src/cars/settings.ts`, `src/incidents/` | Opus 5.5 (xhigh) | `cars.update` 4,5 → ~2,7 ms |
 | ☑ | 4.4 (zie "Stand van stap 4.4") Rapier: verre rijdende auto's (en fietsframes) zonder actieve body; schoten en raketten raken ze via de laag `cars` in `castShot` | `src/cars/carsModule.ts`, `src/bicycles/`, `src/weapon/cast.ts` | Opus 5.5 | Rapier −0,9 ms |
 | ☑ | 4.5 (zie "Stand van stap 4.5") Rapier: een persoon heeft alleen een body als iets hem nodig heeft (binnen `bodyRange`, gewond, bemanning, berijder, patiënt) | `src/people/`, `src/services/`, `src/bicycles/`, `src/weapon/cast.ts` | Opus 5.5 | Rapier −0,9 ms (800 lots −0,5) |
-| ☐ | 4.6 Open: na 4.5 overgeslagen (zie "Stand van stap 4.6"); de drukke meting van 4.8 laat geen 0,5 ms ruimte (zie "Stand van stap 4.8": voorstel eerst 4.9 en opnieuw meten). Wat het zou doen: mensen in `Traffic.index` bijwerken (wie bewoog) in plaats van elke stap opnieuw, met dezelfde volgorde per cel | `src/cars/traffic.ts`, `src/cars/carsModule.ts`, `src/people/pedestrians/` | Opus 5.5 | −0,4 tot −0,6 ms |
+| – | 4.6 **Vervalt** (22-12-2026): de drukke meting na 4.9 laat 1,73 ms ruimte, de grens was 0,5 ms (zie "Stand van stap 4.9"). Wat het zou doen: mensen in `Traffic.index` bijwerken (wie bewoog) in plaats van elke stap opnieuw, met dezelfde volgorde per cel | `src/cars/traffic.ts`, `src/cars/carsModule.ts`, `src/people/pedestrians/` | Opus 5.5 | −0,4 tot −0,6 ms |
 | ☑ | 4.7 Raketpiek (open deel van 1d; zie "Stand van stap 4.7"): colliders van een wrak over stappen verdeeld, dichtst bij de inslag eerst, het oude gebouw als tijdelijke vervanger | `src/buildings/partColliders.ts`, `buildingsModule.ts`, `src/weapon/cast.ts` | Opus 5.5 | raket voorbereid < 50 ms (headless; gehaald: 66,7 → 9,5) |
-| ☑ | 4.8 Afsluiten (zie "Stand van stap 4.8"): drukke meting (scenario chaos uit fase 0: branden, uitruk, vluchtende auto), `BASELINE_LOTS=all` met LOD aan en uit, referentie bijwerken | `tests/perf/`, `src/scenarios/` | Sonnet 5.5 | **doel (b) niet gehaald** |
-| ☐ | 4.9 (voorstel) De brandweer zoekt een stopplaats over stappen (nu tot 1,5 s in één stap, zie "Stand van stap 4.8"); daarna de drukke meting herhalen | `src/services/fire.ts` | Opus 5.5 | chaos 1200 lots ≤ 8 ms |
+| ☑ | 4.8 Afsluiten (zie "Stand van stap 4.8"): drukke meting (scenario chaos uit fase 0: branden, uitruk, vluchtende auto), `BASELINE_LOTS=all` met LOD aan en uit, referentie bijwerken | `tests/perf/`, `src/scenarios/` | Sonnet 5.5 | doel (b) pas na 4.9 gehaald |
+| ☑ | 4.9 (zie "Stand van stap 4.9") De brandweer zoekt een stopplaats goedkoper (niet als een andere route toch niet kan, botsingstoetsen alleen langs de geplande route) en over stappen verdeeld; daarna de drukke meting herhaald | `src/services/fire.ts`, `src/cars/clearRoutes.ts` | Opus 5.6 | chaos 1200 lots ≤ 8 ms (gehaald: 17,52 → 6,27) |
 
 Volgorde: 4.2 eerst (alles leunt op de niveaus en het ritme). Daarna 4.3 en 4.5 naast elkaar (andere
 bestanden), 4.4 na 4.3 en 4.5 (`carsModule.ts`, `cast.ts`), 4.6 na 4.3–4.5 en alleen na een nieuwe
@@ -821,7 +821,7 @@ sandbox heeft geen kazerne, bureau of ziekenhuis: een uitruk zat er niet in. De 
   om met en zonder). Dat is onder de grens van 0,2 ms: colliders per verdieping samenvoegen is niet
   nodig. Het telt wel op: zestien wrakken kosten 2,5 ms.
 
-**Stand van stap 4.8: gemeten; fase 4 is nog niet af, doel (b) is niet gehaald.**
+**Stand van stap 4.8: gemeten; doel (b) toen niet gehaald (sinds 4.9 wel, zie "Stand van stap 4.9").**
 
 - *Scenario's* (`src/scenarios/measure.ts`): `measure-buildings`, `-walkers`, `-traffic`, `-dense`,
   `-chaos` en `-wrecks`, te kiezen met `BASELINE_CASES` (zie "Meten"). Zonder die variabele meet
@@ -882,12 +882,67 @@ Metingen: seed 1, LOD aan, rustige machine aan de lader, stap gemiddeld in ms.
   meer: zonder de zoekstappen ~11 ms (één gerichte meting).
 - **Overige scenario's bij 800 lots** (één run): alleen gebouwen 0,73 ms, alleen voetgangers 2,07,
   alleen verkeer 2,35, dicht (7.990 mensen) 8,08 (p95 14,7, p99 34).
-- **Stap 4.6: nog open.** De regel (minder dan 0,5 ms ruimte onder 8 ms) is geraakt: chaos bij 1200
+- **Stap 4.6: toen nog open (besluit: zie "Stand van stap 4.9").** De regel (minder dan 0,5 ms ruimte onder 8 ms) is geraakt: chaos bij 1200
   lots laat geen ruimte. Maar niet door wat 4.6 verandert: `Traffic.index` wint 0,4–0,6 ms en doet niets aan een stap van 1,5 s. Zonder de zoekstappen
   is er ~2 ms over. **Voorstel: eerst 4.9, dan chaos opnieuw meten en dan over 4.6 beslissen.**
 - **Tests**: `npm run test:all` op db8ee52: typecheck, 348 unittests en 145 van de 146 browsertests groen; één
   `lod bodies`-test haalde onder last de laadtijd van 90 s niet en slaagde daarna los (8 s). Golden
   ongewijzigd (aan en uit), `simLodCheck` 0 overtredingen, de overgangstests groen.
+
+**Stand van stap 4.9: gebouwd; doel (b) is gehaald en fase 4 is af.**
+
+- *Oorzaak*, gemeten in chaos bij 1200 lots, seed 1 (wegwerpmeting, niet gecommit). Dat een geblokkeerde
+  wagen bij elke `retry` opnieuw zoekt en dan alle kandidaten afgaat, klopt: vier keer achter elkaar,
+  1,4–1,6 s per keer. Maar **de routes werden gewoon gevonden en daarna geweigerd**: de wagen had zijn
+  kruising al geclaimd (`committed`), en dan neemt `Traffic.assign` nooit een andere route aan. Per zoektocht:
+
+  | | Aantal | Kosten |
+  |---|---:|---:|
+  | Kandidaten (stopplaatsen) | 8, waarvan 7 met water op de brand | < 1 ms |
+  | Routes | 7, allemaal gevonden en geweigerd | ~40 ms |
+  | Toetsen van een wegdeel | 17.040 (van 2.434 verschillende) | 1.550 ms |
+  | Botsingstoetsen (één per halve meter) | ~940.000 | ~1,65 µs per stuk |
+
+  Ook de gewone uitruk in stap 0 kostte zo 438 ms, met één kandidaat.
+- *Goedkoper, zelfde antwoord*:
+  - geen zoektocht naar een stop als de wagen toch geen andere route kan krijgen (`Traffic.canAssign`, dezelfde regel als `assign`);
+  - `src/cars/clearRoutes.ts` plant eerst de route en toetst alleen de wegdelen daarop; staat er iets,
+    dan valt dat deel weg en plant hij opnieuw. Alle kandidaten van een zoektocht delen dat werk;
+  - vergeleken met de oude code (wegwerpproef): 189 zoektochten bij 800 en 1200 lots, vanuit de kazerne
+    en vanaf de weg: overal dezelfde stop en route. 27 zoektochten samen: 3,4–4,0 s → 0,1 s.
+- *Over stappen*: `fire.response.searchPerStep` (500): bekeken rijstroken, geplande wegdelen en getoetste
+  standen per stap, een aantal en geen tijd. Eén brand kost bij 1200 lots hoogstens ~6.000, dus een
+  stap of twaalf (0,2 s). Met 1000 per stap kwamen de eerste stappen van een verse pagina op 5–8 ms.
+  De zoektocht stopt als de wagen verder rijdt, zijn melding of doel verandert of hij uitvalt. Een
+  gevonden stop, het bereik van het water en de uitrit worden vlak voor vertrek nog eens getoetst; de weg
+  ertussen niet.
+- *Ander gedrag*: alleen de vertraging hierboven. De terugrit en de oefenrit gaan door dezelfde zoektocht.
+- *Ambulance en politie*: de ambulance gebruikte dezelfde dure toets, maar alleen als er omgevallen
+  fietsen liggen; die gaat nu ook via `ClearRoutes` (zelfde route), nog wel in één stap. De politie toetst
+  geen botsingen en bekijkt een vast aantal stops: niets veranderd.
+
+**Gemeten (4.9)**: seed 1, LOD aan, rustige machine, stap gemiddeld in ms.
+
+| | Vóór (4.8) | Na | Doel |
+|---|---:|---:|---:|
+| (b) chaos, 1200 lots | 17,52 (mediaan van drie) | 6,62 · 6,20 · 6,27, mediaan **6,27** | ≤ 8, **gehaald** |
+| chaos, 1200 lots, p95 | 7,3–11,4 | 8,4–9,1 | – |
+| (a) sandbox, 800 lots | 4,28 | 4,08 (één run) | ≤ 6, gehaald |
+| (a) sandbox, 1200 lots | 6,16 | 6,25 (één run) | ≤ 8, gehaald |
+
+- *Duurste stap van de brandweer*, over 3.000 stappen chaos bij 1200 lots: 4,9 ms (de uitruk op een verse
+  pagina; ervoor 1.607 ms in de eerste 2.100 stappen). Omdat de wagen daar bij een kruising vaststaat en dus niet meer zoekt, ook een
+  zwaardere proef: de wagen vastgezet op een plek waar hij wel mag zoeken, en alle stops onbereikbaar.
+  Ruim 2.200 stappen geblokkeerd en 13 zoektochten zonder resultaat: hoogstens 4,4 ms in een stap,
+  gemiddeld 1,0 ms per stap zolang hij zoekt.
+- **Besluit over 4.6: niet nodig.** Er is 1,73 ms ruimte onder 8 ms; de grens was 0,5 ms.
+- De referentie (`reference.json`) is niet bijgewerkt: deze meting had geen 200 en 400 lots.
+- *Tests*: `tests/unit/clearRoutes.test.ts` (dezelfde route als alles toetsen), `tests/unit/fireSearch.test.ts`
+  (begrensd werk, ook bij een geblokkeerde wagen zonder resultaat; stoppen; opnieuw toetsen) en één in
+  `fireDispatch.spec` (stap voor stap gelijk aan in één keer). Golden ongewijzigd. `npm run test:all` op 2c8e74c: typecheck,
+  354 unittests en 147 browsertests, alles in één keer groen.
+- *Niet opgelost, spelgedrag bij 1200 lots, seed 1*: de straatboom in de uitrit van de kazerne, de
+  patrouillewagen die achter verkeer vaststaat, en wat veel wrakken Rapier kosten.
 
 #### Ontwerp fase 4 (21-12-2026)
 
@@ -1281,6 +1336,7 @@ Fase 0 ──┬── 1a traffic.ts ──── 1b carsModule.ts (sync) ──
 | 22-12-2026 | Fase 4, batch B (4.5: wandelaars zonder body; 4.6 overgeslagen) (vóór → na, één run elk) | 5,22 → 5,05 | 8,2 → 8,4 | 8,88 → 6,79 | Rapier 1,37 → 0,78 (800) en 2,62 → 0,97 ms (1200); de run vooraf was bij 1200 lots traag (batch A: 7,60). Druk bij 1200 lots 6,7–7,1 ms. Zie "Stand van stap 4.5" en "Stand van stap 4.6" |
 | 22-12-2026 | Fase 4, batch C (4.7: colliders van een wrak over stappen) (vóór → na, één run elk, `BASELINE_BLASTS=5`) | 4,39 → 4,44 | 7,5 → 8,2 | – | raket voorbereid 66,7 → 9,5 ms (mediaan van vijf), koud 239 → 208 ms; de stap zelf binnen de ruis (gewone run erna 3,89). Zie "Stand van stap 4.7" |
 | 22-12-2026 | Fase 4, batch D (4.8: afsluitende meting; nieuwe referentie) | 4,28 | 7,4 | 6,16 | mediaan van drie; LOD uit in dezelfde run 7,23 en 10,17. Chaos bij 1200 lots 17,52 ms (doel 8, niet gehaald; zonder twee zoekstappen van de brandweer ~6). Zie "Stand van stap 4.8" |
+| 22-12-2026 | Fase 4, stap 4.9: de brandweer zoekt goedkoper en over stappen; **fase 4 af** | 4,08 | 7,2 | 6,25 | één run; chaos bij 1200 lots 17,52 → 6,27 ms (mediaan van drie, doel 8). 4.6 vervalt. Referentie niet bijgewerkt. Zie "Stand van stap 4.9" |
 
 ### Spreiding tussen seeds (800 lots)
 
