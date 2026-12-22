@@ -203,7 +203,7 @@ die met de vorige vergeleken wordt (zelfde machine, zelfde seed).
 | ☑ | Werkomgeving: `perf:compare` met referentie, `perf:profile`, meetlock, gouden snapshot, testgroepen en `test:changed` | Opus 5.5 | Zie "Opdracht per stap" |
 | ☑ | Explosiemeting robuuster: vaste doelgebouwen per grootte, ook bij 1200 lots een treffer van ≥ 4 verdiepingen, meer dan één run | Sonnet 5.5 | Kolom zonder gaten, spreiding bekend |
 | ☑ | Seeds 7 en 42 bij 800 lots ter controle van de spreiding | Haiku 5.5 | Tabel "Spreiding tussen seeds" |
-| ☐ | Scenario's voor gerichte metingen: alleen gebouwen, alleen voetgangers, alleen verkeer, dicht (8.000 mensen), chaos (explosies, branden, hulpdiensten) | Sonnet 5.5 | Te kiezen via `BASELINE_CASES`, staan in `README.md` |
+| ☑ | Scenario's voor gerichte metingen: alleen gebouwen, alleen voetgangers, alleen verkeer, dicht (8.000 mensen), chaos (branden, hulpdiensten, vluchtende auto) en chaos met wrakken (zie "Stand van stap 4.8") | Sonnet 5.5 | Te kiezen via `BASELINE_CASES`, staan in `README.md` |
 | ☑ | CPU-profiel (DevTools `Profiler`) bij 800 lots, voor een normale stap en voor een raket op een gebouw: absolute tijden per functie | Opus 5.5 | Tabel "Profiel" hieronder |
 | ☐ | **GPU op echte hardware** (gebruiker): `?scenario=sandbox&lots=800&perf=1`, first person, rondlopen en bovenaanzicht; fps, GPU-tijd en wereldsnelheid noteren | gebruiker + Haiku 5.5 | Tabel "GPU-meting" hieronder ingevuld |
 | ☐ | Lopen, draaien en uitzoomen meten (camerabeweging → `foliage.sync`, LOD-wissels) | Sonnet 5.5 | Kolom in de baseline |
@@ -550,7 +550,8 @@ doel haalt (≥ 45 fps bovenaanzicht bij 800 lots).
 | ☑ | 4.5 (zie "Stand van stap 4.5") Rapier: een persoon heeft alleen een body als iets hem nodig heeft (binnen `bodyRange`, gewond, bemanning, berijder, patiënt) | `src/people/`, `src/services/`, `src/bicycles/`, `src/weapon/cast.ts` | Opus 5.5 | Rapier −0,9 ms (800 lots −0,5) |
 | – | 4.6 Overgeslagen na de meting van 4.5 (zie "Stand van stap 4.6"; de drukke meting van 4.8 heeft het laatste woord). Alleen als het nodig is: mensen in `Traffic.index` bijwerken (wie bewoog) in plaats van elke stap opnieuw, met dezelfde volgorde per cel | `src/cars/traffic.ts`, `src/cars/carsModule.ts`, `src/people/pedestrians/` | Opus 5.5 | −0,4 tot −0,6 ms |
 | ☑ | 4.7 Raketpiek (open deel van 1d; zie "Stand van stap 4.7"): colliders van een wrak over stappen verdeeld, dichtst bij de inslag eerst, het oude gebouw als tijdelijke vervanger | `src/buildings/partColliders.ts`, `buildingsModule.ts`, `src/weapon/cast.ts` | Opus 5.5 | raket voorbereid < 50 ms (headless; gehaald: 66,7 → 9,5) |
-| ☐ | 4.8 Afsluiten: drukke meting (scenario chaos uit fase 0: branden, uitruk, vluchtende auto), `BASELINE_LOTS=all` met LOD aan en uit, referentie bijwerken | `tests/perf/`, `src/scenarios/` | Sonnet 5.5 | |
+| ☑ | 4.8 Afsluiten (zie "Stand van stap 4.8"): drukke meting (scenario chaos uit fase 0: branden, uitruk, vluchtende auto), `BASELINE_LOTS=all` met LOD aan en uit, referentie bijwerken | `tests/perf/`, `src/scenarios/` | Sonnet 5.5 | **doel (b) niet gehaald** |
+| ☐ | 4.9 De brandweer zoekt een stopplaats over stappen (nu tot 1,5 s in één stap, zie "Stand van stap 4.8"); daarna de drukke meting herhalen | `src/services/fire.ts` | Opus 5.5 | chaos 1200 lots ≤ 8 ms |
 
 Volgorde: 4.2 eerst (alles leunt op de niveaus en het ritme). Daarna 4.3 en 4.5 naast elkaar (andere
 bestanden), 4.4 na 4.3 en 4.5 (`carsModule.ts`, `cast.ts`), 4.6 na 4.3–4.5 en alleen na een nieuwe
@@ -819,6 +820,61 @@ sandbox heeft geen kazerne, bureau of ziekenhuis: een uitruk zat er niet in. De 
 - *Een rustig wrak* kost Rapier 0,16 ms per stap (16 wrakken met 26.773 colliders: 3,4 tegen 0,9 ms, om en
   om met en zonder). Dat is onder de grens van 0,2 ms: colliders per verdieping samenvoegen is niet
   nodig. Het telt wel op: zestien wrakken kosten 2,5 ms.
+
+**Stand van stap 4.8: gemeten; fase 4 is nog niet af, doel (b) is niet gehaald.**
+
+- *Scenario's* (`src/scenarios/measure.ts`): `measure-buildings`, `-walkers`, `-traffic`, `-dense`,
+  `-chaos` en `-wrecks`, te kiezen met `BASELINE_CASES` (zie "Meten"). Zonder die variabele meet
+  `perf:baseline` hetzelfde als voorheen. `perf:compare` zette bij "LOD off"-rijen de moduletijden van
+  LOD aan; dat is hersteld.
+- *Chaos*: vijf brandende geparkeerde auto's (blussen: een andere vliegt aan), gewonde wandelaars, elke
+  5 s een schot van jou en een auto die blijft vluchten. Alles met bestaande spelfuncties, geen
+  explosies. Twee dingen moest het scenario zelf regelen om voertuigen op weg te krijgen: **twee
+  ziekenhuizen** (met één kwam er in de proef bij 800 lots geen ambulance uit) en **de straatbomen
+  binnen 12 m van de uitrit van de kazerne gekapt** (bij 1200 lots, seed 1, staat er een in de bocht
+  en kan de brandweer nooit weg).
+- *Wat er tijdens de gemeten stappen gebeurde* (600 stappen): steeds vijf branden en een vluchtende auto
+  (~103 m). 800 lots: brandweer onderweg (11 m), twee ambulances (16 en 19 m), patrouillewagen (8 m).
+  1200 lots: brandweer onderweg (45 m), twee ambulances (16 en 22 m); **de patrouillewagen staat vast**
+  bij zijn uitrit achter stilstaand verkeer. De voertuigen komen door het verkeer maar langzaam vooruit.
+
+Metingen: seed 1, LOD aan, rustige machine aan de lader, stap gemiddeld in ms.
+
+| | Runs | Mediaan | Doel |
+|---|---|---:|---:|
+| (a) sandbox, 800 lots | 4,28 · 4,23 · 4,59 | **4,28** | ≤ 6, gehaald |
+| (a) sandbox, 1200 lots | 6,38 · 6,16 · 5,84 | **6,16** | ≤ 8, gehaald |
+| chaos, 800 lots | 4,78 · 4,60 · 4,11 | 4,60 | – |
+| (b) chaos, 1200 lots | 17,52 · 19,41 · 15,69 | **17,52** | ≤ 8, **niet gehaald** |
+
+- **(b) komt door twee stappen.** De p95 in die runs is 7,3–11,4 ms. In de 300 gemeten stappen zitten twee
+  stappen van 1,3–1,5 s, allebei in `fire-service.after`: de brandweer zoekt een stopplaats bij een
+  brand (`findStop`, met per kandidaat een route en een botsingstoets langs de weg). Zonder die twee
+  stappen is het gemiddelde 5,8–6,1 ms (drie herhalingen van een gerichte meting, niet gecommit). Het
+  is spelgedrag dat er al was, niet iets van het scenario; bij 800 lots komt het niet voor. Het scenario
+  en het doel zijn niet aangepast.
+- **(c) Aan tegen uit in dezelfde run** (`BASELINE_LOTS=all BASELINE_SIMLOD=both`):
+
+  | | 200 | 400 | 800 | 1200 |
+  |---|---:|---:|---:|---:|
+  | LOD aan (ms) | 1,60 | 2,67 | 4,59 | 5,84 |
+  | LOD uit (ms) | 2,87 | 3,26 | 7,23 | 10,17 |
+  | Winst | −44% | −18% | −37% | −43% |
+
+- **(d)** zie hieronder bij "Tests".
+- **Wrakken** (apart, telt niet voor (b)): chaos met 16 beschadigde gebouwen bij 1200 lots, in dezelfde
+  run als chaos zonder: 15,71 → 20,65 ms; Rapier 1,03 → 4,69 ms (36.618 colliders meer, ~0,23 ms per
+  wrak). Ook hier zitten de twee zoekstappen in beide cijfers. Met wrakken is er onder 8 ms geen ruimte
+  meer: zonder de zoekstappen ~11 ms (één gerichte meting).
+- **Overige scenario's bij 800 lots** (één run): alleen gebouwen 0,73 ms, alleen voetgangers 2,07,
+  alleen verkeer 2,35, dicht (7.990 mensen) 8,08 (p95 14,7, p99 34).
+- **Stap 4.6.** Naar de letter laat chaos bij 1200 lots geen 0,5 ms over, maar niet door wat 4.6
+  verandert: `Traffic.index` wint 0,4–0,6 ms en doet niets aan een stap van 1,5 s. Zonder de zoekstappen
+  is er ~2 ms over. **Advies: 4.6 niet bouwen; eerst 4.9, dan chaos opnieuw meten en 4.6 definitief
+  beslissen.**
+- **Tests**: `npm run test:all` op db8ee52: typecheck, 348 unittests en 145 van de 146 browsertests groen; één
+  `lod bodies`-test haalde onder last de laadtijd van 90 s niet en slaagde daarna los (8 s). Golden
+  ongewijzigd (aan en uit), `simLodCheck` 0 overtredingen, de overgangstests groen.
 
 #### Ontwerp fase 4 (21-12-2026)
 
@@ -1211,6 +1267,7 @@ Fase 0 ──┬── 1a traffic.ts ──── 1b carsModule.ts (sync) ──
 | 21-12-2026 | Fase 4, batch A (4.3 + 4.4): ver verkeer beslist 1/2/4, verre auto's zonder actieve body (vóór → na, één run elk) | 7,07 → 5,12 | 10,0 → 9,6 | 10,31 → 7,60 | `cars.update` 3,49 → 1,82 (800) en 4,97 → 2,79 ms (1200); Rapier 2,13 → 1,38 en 2,95 → 2,08 ms. Zie "Stand van stap 4.3" en "Stand van stap 4.4" |
 | 22-12-2026 | Fase 4, batch B (4.5: wandelaars zonder body; 4.6 overgeslagen) (vóór → na, één run elk) | 5,22 → 5,05 | 8,2 → 8,4 | 8,88 → 6,79 | Rapier 1,37 → 0,78 (800) en 2,62 → 0,97 ms (1200); de run vooraf was bij 1200 lots traag (batch A: 7,60). Druk bij 1200 lots 6,7–7,1 ms. Zie "Stand van stap 4.5" en "Stand van stap 4.6" |
 | 22-12-2026 | Fase 4, batch C (4.7: colliders van een wrak over stappen) (vóór → na, één run elk, `BASELINE_BLASTS=5`) | 4,39 → 4,44 | 7,5 → 8,2 | – | raket voorbereid 66,7 → 9,5 ms (mediaan van vijf), koud 239 → 208 ms; de stap zelf binnen de ruis (gewone run erna 3,89). Zie "Stand van stap 4.7" |
+| 22-12-2026 | Fase 4, batch D (4.8: afsluitende meting; nieuwe referentie) | 4,28 | 7,4 | 6,16 | mediaan van drie; LOD uit in dezelfde run 7,23 en 10,17. Chaos bij 1200 lots 17,52 ms (doel 8, niet gehaald; zonder twee zoekstappen van de brandweer ~6). Zie "Stand van stap 4.8" |
 
 ### Spreiding tussen seeds (800 lots)
 
