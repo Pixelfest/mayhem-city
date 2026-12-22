@@ -548,10 +548,10 @@ doel haalt (≥ 45 fps bovenaanzicht bij 800 lots).
 | ☑ | 4.3 Verkeer op afstand (zie "Stand van stap 4.3"): beslissen 1/2/4, rijden elke stap; altijd-vol-regels (hulpdiensten, vluchten, verdoofd, inhalen), naderingen bewaard tot de volgende beslissing, timers op schuldtijd, vangnet in `move`, incidentsoort `flee`; overgangstests (rij bij een kruising, zebra, vluchtende auto, wekken) | `src/cars/traffic.ts`, `src/cars/carsModule.ts`, `src/cars/settings.ts`, `src/incidents/` | Opus 5.5 (xhigh) | `cars.update` 4,5 → ~2,7 ms |
 | ☑ | 4.4 (zie "Stand van stap 4.4") Rapier: verre rijdende auto's (en fietsframes) zonder actieve body; schoten en raketten raken ze via de laag `cars` in `castShot` | `src/cars/carsModule.ts`, `src/bicycles/`, `src/weapon/cast.ts` | Opus 5.5 | Rapier −0,9 ms |
 | ☑ | 4.5 (zie "Stand van stap 4.5") Rapier: een persoon heeft alleen een body als iets hem nodig heeft (binnen `bodyRange`, gewond, bemanning, berijder, patiënt) | `src/people/`, `src/services/`, `src/bicycles/`, `src/weapon/cast.ts` | Opus 5.5 | Rapier −0,9 ms (800 lots −0,5) |
-| – | 4.6 Overgeslagen na de meting van 4.5 (zie "Stand van stap 4.6"; de drukke meting van 4.8 heeft het laatste woord). Alleen als het nodig is: mensen in `Traffic.index` bijwerken (wie bewoog) in plaats van elke stap opnieuw, met dezelfde volgorde per cel | `src/cars/traffic.ts`, `src/cars/carsModule.ts`, `src/people/pedestrians/` | Opus 5.5 | −0,4 tot −0,6 ms |
+| ☐ | 4.6 Open: na 4.5 overgeslagen (zie "Stand van stap 4.6"); de drukke meting van 4.8 laat geen 0,5 ms ruimte (zie "Stand van stap 4.8": voorstel eerst 4.9 en opnieuw meten). Wat het zou doen: mensen in `Traffic.index` bijwerken (wie bewoog) in plaats van elke stap opnieuw, met dezelfde volgorde per cel | `src/cars/traffic.ts`, `src/cars/carsModule.ts`, `src/people/pedestrians/` | Opus 5.5 | −0,4 tot −0,6 ms |
 | ☑ | 4.7 Raketpiek (open deel van 1d; zie "Stand van stap 4.7"): colliders van een wrak over stappen verdeeld, dichtst bij de inslag eerst, het oude gebouw als tijdelijke vervanger | `src/buildings/partColliders.ts`, `buildingsModule.ts`, `src/weapon/cast.ts` | Opus 5.5 | raket voorbereid < 50 ms (headless; gehaald: 66,7 → 9,5) |
 | ☑ | 4.8 Afsluiten (zie "Stand van stap 4.8"): drukke meting (scenario chaos uit fase 0: branden, uitruk, vluchtende auto), `BASELINE_LOTS=all` met LOD aan en uit, referentie bijwerken | `tests/perf/`, `src/scenarios/` | Sonnet 5.5 | **doel (b) niet gehaald** |
-| ☐ | 4.9 De brandweer zoekt een stopplaats over stappen (nu tot 1,5 s in één stap, zie "Stand van stap 4.8"); daarna de drukke meting herhalen | `src/services/fire.ts` | Opus 5.5 | chaos 1200 lots ≤ 8 ms |
+| ☐ | 4.9 (voorstel) De brandweer zoekt een stopplaats over stappen (nu tot 1,5 s in één stap, zie "Stand van stap 4.8"); daarna de drukke meting herhalen | `src/services/fire.ts` | Opus 5.5 | chaos 1200 lots ≤ 8 ms |
 
 Volgorde: 4.2 eerst (alles leunt op de niveaus en het ritme). Daarna 4.3 en 4.5 naast elkaar (andere
 bestanden), 4.4 na 4.3 en 4.5 (`carsModule.ts`, `cast.ts`), 4.6 na 4.3–4.5 en alleen na een nieuwe
@@ -847,12 +847,26 @@ Metingen: seed 1, LOD aan, rustige machine aan de lader, stap gemiddeld in ms.
 | chaos, 800 lots | 4,78 · 4,60 · 4,11 | 4,60 | – |
 | (b) chaos, 1200 lots | 17,52 · 19,41 · 15,69 | **17,52** | ≤ 8, **niet gehaald** |
 
+  Wat de modules in chaos bij 1200 lots kosten (ms per stap, mediaan van de drie runs):
+
+  | `cars.update` | `pedestrians.update` | Rapier | `people.update` | `blast.after` |
+  |---:|---:|---:|---:|---:|
+  | 3,45 | 1,66 | 1,08 | 0,21 | 0,13 |
+
+  Samen ~6,5 ms, en `fire-service.after` staat er niet bij (ook niet in `reference.json`): de meting
+  neemt het gemiddelde over de gemeten stappen 1–300 zonder probe en de verdeling per module over
+  stappen 301–600. Beide lange stappen vielen in het eerste blok.
+
 - **(b) komt door twee stappen.** De p95 in die runs is 7,3–11,4 ms. In de 300 gemeten stappen zitten twee
   stappen van 1,3–1,5 s, allebei in `fire-service.after`: de brandweer zoekt een stopplaats bij een
   brand (`findStop`, met per kandidaat een route en een botsingstoets langs de weg). Zonder die twee
   stappen is het gemiddelde 5,8–6,1 ms (drie herhalingen van een gerichte meting, niet gecommit). Het
   is spelgedrag dat er al was, niet iets van het scenario; bij 800 lots komt het niet voor. Het scenario
   en het doel zijn niet aangepast.
+  Waarschijnlijk keert het terug zolang de wagen vastzit (afgeleid uit de code en de tijden, niet
+  apart gemeten): de twee stappen liggen 45 stappen uit elkaar, precies `response.retry` (0,75 s), en
+  een geblokkeerde brandweerwagen zoekt elke keer opnieuw; een zoektocht zonder resultaat gaat alle
+  kandidaten af. "Twee" is wat in het venster viel.
 - **(c) Aan tegen uit in dezelfde run** (`BASELINE_LOTS=all BASELINE_SIMLOD=both`):
 
   | | 200 | 400 | 800 | 1200 |
@@ -868,10 +882,9 @@ Metingen: seed 1, LOD aan, rustige machine aan de lader, stap gemiddeld in ms.
   meer: zonder de zoekstappen ~11 ms (één gerichte meting).
 - **Overige scenario's bij 800 lots** (één run): alleen gebouwen 0,73 ms, alleen voetgangers 2,07,
   alleen verkeer 2,35, dicht (7.990 mensen) 8,08 (p95 14,7, p99 34).
-- **Stap 4.6.** Naar de letter laat chaos bij 1200 lots geen 0,5 ms over, maar niet door wat 4.6
-  verandert: `Traffic.index` wint 0,4–0,6 ms en doet niets aan een stap van 1,5 s. Zonder de zoekstappen
-  is er ~2 ms over. **Advies: 4.6 niet bouwen; eerst 4.9, dan chaos opnieuw meten en 4.6 definitief
-  beslissen.**
+- **Stap 4.6: nog open.** De regel (minder dan 0,5 ms ruimte onder 8 ms) is geraakt: chaos bij 1200
+  lots laat geen ruimte. Maar niet door wat 4.6 verandert: `Traffic.index` wint 0,4–0,6 ms en doet niets aan een stap van 1,5 s. Zonder de zoekstappen
+  is er ~2 ms over. **Voorstel: eerst 4.9, dan chaos opnieuw meten en dan over 4.6 beslissen.**
 - **Tests**: `npm run test:all` op db8ee52: typecheck, 348 unittests en 145 van de 146 browsertests groen; één
   `lod bodies`-test haalde onder last de laadtijd van 90 s niet en slaagde daarna los (8 s). Golden
   ongewijzigd (aan en uit), `simLodCheck` 0 overtredingen, de overgangstests groen.

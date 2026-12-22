@@ -158,6 +158,8 @@ all over it; add `&lots=800&seed=1` for the size the measurements use:
 a fire station and two hospitals with their vehicles out, a car that keeps fleeing; press V for the
 top view) and [`measure-wrecks`](./?scenario=measure-wrecks&seed=1&lots=1200) (the same with 16
 damaged buildings).
+`BASELINE_CASES` names them `sandbox` (the default), `buildings`, `walkers`, `traffic`, `dense`,
+`chaos` and `chaos-wrecks` (`measure-wrecks`), comma-separated.
 `&lod=<metres>` sets how far away people are drawn as simple boxes (`0`: everyone, `10000`: nobody).
 
 ## Controls
