@@ -1,5 +1,5 @@
 {
-  "$comment": "Browser test groups: each spec in tests/e2e belongs to exactly one group (playwright.config.ts checks). GitHub Actions runs each group as a job of its own (.github/workflows/test.yml); locally, run specs by name (AGENTS.md).",
+  "$comment": "Browser test groups: each spec in tests/e2e belongs to exactly one group (playwright.config.ts checks). Run specs by name (AGENTS.md), or a whole group with --project=<group>.",
   "groups": {
     "smoke": { "specs": ["empty", "scenarios", "startMenu", "enter", "models", "golden"] },
     "vehicles": { "specs": ["traffic", "cars", "car-damage", "bicycleHit", "ambulance", "fireDispatch", "fireResponse", "fireStation", "fireStationFire", "policeStation", "serviceExits", "sandboxServices", "incidents", "lod"] },

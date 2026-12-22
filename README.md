@@ -231,7 +231,7 @@ the picture and its shadows are.
 npm run typecheck
 npm test            # unit tests (vitest), no browser
 npm run test:e2e    # browser tests (Playwright), starts its own dev server
-npm run test:all    # all three (~11 min; GitHub Actions runs it on every push to main and pull request)
+npm run test:all    # all three (11 to 16 min)
 npm run perf        # step, crowd and nuke times (not part of test:all)
 npm run perf:baseline      # the sandbox at 800 lots, per module (BASELINE_LOTS=all: 200-1200; BASELINE_BLASTS=5: rockets; BASELINE_CASES=chaos,dense: the measuring scenarios)
 npm run perf:compare       # the last baseline beside tests/perf/reference.json

@@ -22,8 +22,7 @@ npm run perf                       # speed measurements, see docs/plans/PERFORMA
 
 ## Testing
 
-Testing locally is **light**; GitHub Actions runs the full suite on every push to `main` and every pull
-request (`.github/workflows/test.yml`).
+Testing is **light**: only what the change touches.
 
 - **Browser tests: once per piece of work, by name.** Run `golden` when the simulation can have changed,
   plus the one or few specs that cover the change (`tests/e2e/`). After a failure, rerun only that test.
@@ -31,7 +30,7 @@ request (`.github/workflows/test.yml`).
   changed). While building, run at most the one test file you are working on.
 - **Documentation and comments need no tests. Measure** (`npm run perf`) only when speed is
   the point of the change.
-- **The full suite locally** (`npm run test:all`, ~11 min) only when the user asks for it.
+- **The full suite** (`npm run test:all`, 11 to 16 min) only when the user asks for it.
 - Tests, measurements and commits wait for each other through one lock (`scripts/machine-lock.mjs`), so
   a run that says it is waiting is fine: let it wait.
 - Every new spec goes into one group in `tests/e2e/groups.json`. Screenshots go to `test-results/`.

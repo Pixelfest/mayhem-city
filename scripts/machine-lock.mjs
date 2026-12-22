@@ -3,7 +3,7 @@
  * One heavy run at a time on this machine, from any checkout: browser tests, speed measurements and the
  * commit hook's unit tests share the CPU, so two at once time out or measure wrong. Whoever comes second
  * waits for its turn. The lock is a file in the temp folder that names the run holding it; a lock whose
- * process is gone is taken over. GitHub Actions (`CI`) has a machine per job and takes no lock.
+ * process is gone is taken over.
  *
  * As Playwright's `globalSetup` (both configs), or round a command: `node scripts/machine-lock.mjs "<command>"`.
  */
@@ -38,7 +38,6 @@ function alive(pid) {
 
 /** Waits for the lock, takes it, and returns how to give it back. */
 export default async function takeLock() {
-  if (process.env.CI) return () => {};
   const until = Date.now() + MAX_WAIT_MINUTES * 60_000;
   let told = false;
   let unreadable = 0;

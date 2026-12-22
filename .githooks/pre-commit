@@ -1,6 +1,6 @@
 #!/bin/sh
 # Typecheck and unit tests before every commit (about 20 s), one heavy run at a time on this machine
-# (scripts/machine-lock.mjs). Skipped when only documentation changed. The browser tests run on GitHub.
+# (scripts/machine-lock.mjs). Skipped when only documentation changed. Browser tests: see AGENTS.md.
 # Installed by `npm install` (the `prepare` script sets core.hooksPath to .githooks).
 if ! git diff --cached --name-only | grep -qvE '\.md$'; then
   echo "Only documentation changed: no tests."
