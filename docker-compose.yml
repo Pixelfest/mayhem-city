@@ -1,0 +1,27 @@
+# Mayhem City: static files on nginx:alpine-slim, on this machine only. A front proxy can add TLS
+# and pass requests to http://127.0.0.1:8102.
+name: mayhem-city
+services:
+  mayhem-city:
+    container_name: mayhem-city
+    image: mayhem-city
+    build: .
+    restart: unless-stopped
+    ports:
+      - '127.0.0.1:8102:80'
+    # Nothing in the container changes at runtime; nginx only writes its pid and temp files.
+    read_only: true
+    tmpfs:
+      - /var/cache/nginx
+      - /run
+    mem_limit: 32m
+    cpus: 0.25
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ['CMD', 'wget', '-q', '--spider', 'http://127.0.0.1/']
+      interval: 1m
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+      start_interval: 1s

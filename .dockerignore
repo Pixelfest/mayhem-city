@@ -1,0 +1,21 @@
+# What the image build does not need or must not get. `tests/` stays: the build typechecks it.
+.git
+.githooks
+.claude
+.vscode
+.idea
+node_modules
+dist
+docs
+prompts
+prototypes
+test-results
+playwright-report
+blob-report
+coverage
+perf-results
+.env*
+.private-terms
+*.log
+Dockerfile
+docker-compose.yml

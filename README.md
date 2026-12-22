@@ -13,6 +13,20 @@ npx playwright install chromium   # once, for the browser tests
 npm run dev                        # http://localhost:5173
 ```
 
+### Run in Docker
+
+```bash
+npm run deploy                     # build and (re)start: http://localhost:8102
+docker compose down                # stop and remove the container
+```
+
+This builds the game in a container and serves the static files with nginx. Run it again after a
+change to put the new version up. The container starts again together with Docker. Port 8102 is
+open on this machine only (`127.0.0.1` in `docker-compose.yml`); put a proxy in front of it to reach
+the game from elsewhere.
+
+### Start playing
+
 Open [Mayhem City](http://localhost:5173/) to choose **Play**, **Missions**, **Test**,
 **Options** or **Cheats**. **Play** creates a sandbox with the seed, lots, people, cars and
 starting camera you choose. **Options** saves a graphics preset and individual rendering
