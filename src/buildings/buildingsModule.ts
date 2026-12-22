@@ -15,6 +15,7 @@ import { chunkOf, Debris, pieceFromTriangles, pieceOf, type Block, type Floor, t
 import { near, WALL, type Part } from './fracture';
 import { Fracturer } from './fracturer';
 import { GlassDebris, type ShatterOptions, type ShatterPane } from './glass';
+import { PartColliders, projectOnPart } from './partColliders';
 import { Wreck } from './wreck';
 import type { Clearance, PlantSpot } from '../foliage/placement';
 import type { RoadsModule } from '../world/roads/roadsModule';
@@ -64,7 +65,7 @@ function paneDistance(pane: PaneRef, at: THREE.Vector3, d: THREE.Vector3): numbe
 interface Built {
   plan: BuildingPlan;
   panes: PaneRef[];
-  /** Its colliders while whole. */
+  /** Its colliders while whole; once hit they stand in until its parts have theirs (`partColliders.ts`). */
   colliders: number[];
   /** Around it, up to its top. */
   box: THREE.Box3;
@@ -196,6 +197,8 @@ export class BuildingsModule implements GameModule {
   private readonly wrecks: Wreck[] = [];
   /** Which building part a collider is. */
   private readonly partOf = new Map<number, { built: Built; i: number }>();
+  /** Gives the parts of a building that was hit their colliders, a number per step. */
+  private raising: PartColliders | null = null;
   private readonly groundCache = new Map<string, number>();
   /** Panes of broken-up buildings, by the part they sit on. */
   private readonly panesOn = new Map<object, PaneRef[]>();
@@ -224,6 +227,19 @@ export class BuildingsModule implements GameModule {
     }
     this.ground = ROAD_SETTINGS.kerbHeight;
     this.world = world;
+    this.raising = new PartColliders(
+      world.physics,
+      (wreck, i, handle) => {
+        const built = this.byId.get(wreck.plan.id)!;
+        this.byCollider.set(handle, built);
+        this.partOf.set(handle, { built, i });
+      },
+      (wreck, handle) => {
+        const built = this.byId.get(wreck.plan.id)!;
+        this.byCollider.delete(handle);
+        built.colliders = built.colliders.filter((c) => c !== handle);
+      },
+    );
     const city = world.city;
     const protectedPoints = [...(city.pickups ?? []), ...(city.food ?? []), ...(city.plants ?? []), ...(city.cars ?? []), city.player, ...(city.pickupStart ? [city.pickupStart] : [])];
     const layout = planTownLayout(town, this.settings, zoneSettings(city), world.seed, city.buildings, city.publicSites,
@@ -415,7 +431,7 @@ export class BuildingsModule implements GameModule {
       if (!p.broken) this.breakPane(p, point, direction);
       return { target: built.plan.id, part: 'glass', pane: i };
     }
-    return { target: built.plan.id, part: this.partOf.has(collider) ? 'part' : 'wall' };
+    return { target: built.plan.id, part: this.partOf.has(collider) || this.raising?.isStandIn(collider) ? 'part' : 'wall' };
   }
 
   /** Breaks one pane: it goes dark (the room behind) and its glass comes down (glass.ts). */
@@ -465,13 +481,29 @@ export class BuildingsModule implements GameModule {
     return found;
   }
 
+  /** Rays leave the stand-ins of a building that was just hit out (`IdleTargets`): `castIdle` tests its parts. */
+  isIdle(collider: number): boolean {
+    return this.raising?.isStandIn(collider) ?? false;
+  }
+
+  /** The first standing part along a ray that Rapier does not find yet (`partColliders.ts`). */
+  castIdle(from: THREE.Vector3, direction: THREE.Vector3, length: number, shot = false): { toi: number; normal: RAPIER.Vector; collider: number } | null {
+    return this.raising?.cast(from, direction, length, true, shot) ?? null;
+  }
+
+  /** A collider that is a building's own: whole, or a part (not a stand-in). */
+  private isBuilding(collider: number): boolean {
+    return this.byCollider.has(collider) && !this.isIdle(collider);
+  }
+
   /** Is a building between these two points? */
   blocks(world: World, from: THREE.Vector3, to: THREE.Vector3): boolean {
     const way = to.clone().sub(from);
     const length = way.length();
     if (length < 1e-3) return false;
-    return world.physics.castRay(new RAPIER.Ray(from, way.divideScalar(length)), length, false, undefined, undefined, undefined, undefined,
-      (c) => this.byCollider.has(c.handle) || !!this.publicSites?.has(c.handle)) !== null;
+    way.divideScalar(length);
+    return world.physics.castRay(new RAPIER.Ray(from, way), length, false, undefined, undefined, undefined, undefined,
+      (c) => this.isBuilding(c.handle) || !!this.publicSites?.has(c.handle)) !== null || !!this.raising?.cast(from, way, length, false);
   }
 
   /** How far along the way from `from` to `to` a building is, or null when none is in it. */
@@ -479,8 +511,10 @@ export class BuildingsModule implements GameModule {
     const way = to.clone().sub(from);
     const length = way.length();
     if (length < 1e-3) return null;
-    const hit = world.physics.castRay(new RAPIER.Ray(from, way.divideScalar(length)), length, false, undefined, undefined, undefined, undefined, (c) => this.byCollider.has(c.handle));
-    return hit ? hit.timeOfImpact : null;
+    way.divideScalar(length);
+    const hit = world.physics.castRay(new RAPIER.Ray(from, way), length, false, undefined, undefined, undefined, undefined, (c) => this.isBuilding(c.handle));
+    const reach = hit ? hit.timeOfImpact : length;
+    return this.raising?.cast(from, way, reach, false)?.toi ?? hit?.timeOfImpact ?? null;
   }
 
   /** A rocket is on its way to this collider (or you aim at it): break its building up ahead, off the page's thread. */
@@ -539,7 +573,7 @@ export class BuildingsModule implements GameModule {
       if (off > reach) continue;
       // A building only cracking stays whole until something actually breaks off it.
       if (!built.wreck && off > d.radius * 1.25) continue;
-      const wreck = built.wreck ?? this.convert(built);
+      const wreck = built.wreck ?? this.convert(built, d.point);
       const box = new THREE.Box3();
       const centre = new THREE.Vector3();
       const removedBefore = removed.length;
@@ -591,8 +625,9 @@ export class BuildingsModule implements GameModule {
   }
 
   private stationFirePosition(wreck: Wreck, index: number, probe: THREE.Vector3) {
-    const collider = this.world.physics.getCollider(wreck.colliders[index]);
-    return collider?.projectPoint(probe, false)?.point ?? new THREE.Vector3(...wreck.f.parts[index].centre);
+    // (On the part itself: its collider may not be made yet.)
+    const part = wreck.f.parts[index];
+    return projectOnPart(part, probe)?.point ?? new THREE.Vector3(...part.centre);
   }
 
   private heatStation(dt: number): void {
@@ -738,6 +773,7 @@ export class BuildingsModule implements GameModule {
     this.clearStationFire(built);
     this.publicSites?.strip(built.plan.id);
     this.outOfChunk(built);
+    if (built.wreck) this.raising!.forget(built.wreck);
     for (const handle of built.colliders) {
       this.world.physics.removeCollider(this.world.physics.getCollider(handle), false);
       this.byCollider.delete(handle);
@@ -868,11 +904,10 @@ export class BuildingsModule implements GameModule {
   }
 
   /**
-   * A building is hit for the first time: from now on it is its parts. `stays`: only parts it says
-   * yes to get a collider (the rest are about to go).
+   * A building is hit for the first time, at `at`: from now on it is its parts. They get their
+   * colliders in the steps after this one, its own stand in until then (`partColliders.ts`).
    */
-  private convert(built: Built, stays: (part: Wreck['f']['parts'][number]) => boolean = () => true): Wreck {
-    const world = this.world;
+  private convert(built: Built, at: THREE.Vector3): Wreck {
     const f = this.fracturer!.take(built.plan);
     this.outOfChunk(built);
     const wreck = new Wreck(built.plan, f, this.group, this.material, this.settings.damage);
@@ -901,21 +936,8 @@ export class BuildingsModule implements GameModule {
         }
       for (const i of on) (this.panesOn.get(f.parts[i]) ?? this.panesOn.set(f.parts[i], []).get(f.parts[i])!).push(p);
     }
-    for (const handle of built.colliders) {
-      world.physics.removeCollider(world.physics.getCollider(handle), false);
-      this.byCollider.delete(handle);
-    }
-    built.colliders = [];
-    f.parts.forEach((part, i) => {
-      if (!stays(part)) return;
-      const desc = RAPIER.ColliderDesc.convexMesh(part.hull, prismFaces(part.hull)) ?? RAPIER.ColliderDesc.convexHull(part.hull);
-      if (!desc) return;
-      const handle = world.physics.createCollider(desc).handle;
-      wreck.colliders[i] = handle;
-      this.byCollider.set(handle, built);
-      this.partOf.set(handle, { built, i });
-    });
     built.wreck = wreck;
+    this.raising!.start(wreck, built.colliders, at);
     this.wrecks.push(wreck);
     return wreck;
   }
@@ -1123,15 +1145,19 @@ export class BuildingsModule implements GameModule {
     const length = way.length();
     if (length < 1e-4) return null;
     way.divideScalar(length);
-    const hit = this.world.physics.castRayAndGetNormal(new RAPIER.Ray(from, way), length, true, undefined, undefined, undefined, undefined, (c) => (c.parent()?.isFixed() ?? true) && !c.isSensor());
+    const hit = this.world.physics.castRayAndGetNormal(new RAPIER.Ray(from, way), length, true, undefined, undefined, undefined, undefined, (c) => (c.parent()?.isFixed() ?? true) && !c.isSensor() && !this.isIdle(c.handle));
+    const part = this.raising?.cast(from, way, hit ? hit.timeOfImpact : length, true);
+    if (part && (!hit || part.toi < hit.timeOfImpact)) return { point: from.clone().addScaledVector(way, part.toi), normal: new THREE.Vector3(part.normal.x, part.normal.y, part.normal.z) };
     if (!hit) return null;
     return { point: from.clone().addScaledVector(way, hit.timeOfImpact), normal: new THREE.Vector3(hit.normal.x, hit.normal.y, hit.normal.z) };
   }
 
   /** How far to move a point that is inside a building (whole, or a standing part) to get it out, sideways. */
   private outOf(at: THREE.Vector3): THREE.Vector3 {
-    const p = this.world.physics.projectPoint(at, false, undefined, undefined, undefined, undefined,
-      (c) => this.byCollider.has(c.handle) || !!this.publicSites?.has(c.handle));
+    const found = this.world.physics.projectPoint(at, false, undefined, undefined, undefined, undefined,
+      (c) => this.isBuilding(c.handle) || !!this.publicSites?.has(c.handle));
+    const reach = found ? Math.hypot(found.point.x - at.x, found.point.y - at.y, found.point.z - at.z) : Infinity;
+    const p = this.raising?.project(at, reach) ?? found;
     if (!p || !p.isInside) return new THREE.Vector3();
     const out = new THREE.Vector3(p.point.x - at.x, 0, p.point.z - at.z);
     const d = out.length();
@@ -1163,9 +1189,11 @@ export class BuildingsModule implements GameModule {
 
   update(dt: number): void {
     this.publicSites?.update(dt);
+    this.raising?.update(this.settings.damage.collidersPerStep);
   }
 
   afterPhysics(dt: number): void {
+    this.raising?.afterPhysics();
     this.shatteredNow = 0;
     this.glass?.update(dt);
     this.heatStation(dt);
@@ -1333,36 +1361,6 @@ export class BuildingsModule implements GameModule {
     this.material.dispose();
     this.glassMaterial.dispose();
   }
-}
-
-/**
- * The faces of a part's prism (n front corners, then the n back ones), turned outwards: Rapier then
- * need not work out the hull itself. Which way the front goes round depends on the plate.
- */
-const faces = new Map<string, Uint32Array>();
-function prismFaces(hull: Float32Array): Uint32Array {
-  const n = hull.length / 6;
-  const c = (i: number) => new THREE.Vector3(hull[i * 3], hull[i * 3 + 1], hull[i * 3 + 2]);
-  const front = c(1).sub(c(0)).cross(c(2).sub(c(0)));
-  const out = c(0).sub(c(n));
-  const turned = front.dot(out) < 0;
-  const key = `${n}${turned}`;
-  const known = faces.get(key);
-  if (known) return known;
-  const list: number[] = [];
-  const tri = (a: number, b: number, d: number) => (turned ? list.push(a, d, b) : list.push(a, b, d));
-  for (let i = 1; i < n - 1; i++) {
-    tri(0, i, i + 1);
-    tri(n, n + i + 1, n + i);
-  }
-  for (let i = 0; i < n; i++) {
-    const j = (i + 1) % n;
-    tri(i, n + j, j);
-    tri(i, n + i, n + j);
-  }
-  const array = new Uint32Array(list);
-  faces.set(key, array);
-  return array;
 }
 
 function append(to: Mesher, from: Mesher): void {

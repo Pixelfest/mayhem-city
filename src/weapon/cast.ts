@@ -16,18 +16,19 @@ export interface Target {
 /**
  * A module whose things far away have their Rapier body off (simulation LOD: the cars and the
  * bicycles' frames), so Rapier's queries do not find them: it casts at them itself, where their
- * colliders stood at the last physics step, as Rapier would with their bodies on.
+ * colliders stood at the last physics step, as Rapier would with their bodies on. The buildings do
+ * the same for the parts of one that was just hit, which have no collider yet (`partColliders.ts`).
  */
 export interface IdleTargets {
-  /** The first of them along the ray within `length`, and its collider (for the module's `resolve`). */
-  castIdle(from: THREE.Vector3, direction: THREE.Vector3, length: number): { toi: number; normal: RAPIER.Vector; collider: number } | null;
+  /** The first of them along the ray within `length`, and its collider (for the module's `resolve`). `shot`: a bullet or rocket, or the aim of one. */
+  castIdle(from: THREE.Vector3, direction: THREE.Vector3, length: number, shot?: boolean): { toi: number; normal: RAPIER.Vector; collider: number } | null;
   /** Whether Rapier's queries must leave this collider out (`castIdle` tests it instead). */
   isIdle(collider: number): boolean;
 }
 
-const IDLE_MODULES = ['cars', 'bicycles'];
+const IDLE_MODULES = ['cars', 'bicycles', 'buildings'];
 
-/** The modules whose far things may have their body off. */
+/** The modules with things Rapier's queries may not find. */
 function idleTargets(world: World): IdleTargets[] {
   const idle: IdleTargets[] = [];
   for (const id of IDLE_MODULES) {
@@ -70,7 +71,7 @@ export function castShot(world: World, player: PlayerModule, people: PeopleModul
   let reach = solid ? solid.timeOfImpact : length;
   let far: ReturnType<IdleTargets['castIdle']> = null;
   for (const m of idle) {
-    const hit = m.castIdle(from, direction, reach);
+    const hit = m.castIdle(from, direction, reach, true);
     if (hit && hit.toi < reach) {
       far = hit;
       reach = hit.toi;

@@ -304,9 +304,27 @@ passes a bigger radius. Numbers in `BUILDING_SETTINGS.damage` (`settings.buildin
   again took most of a nuke's flash step.
 - **Hit** (`buildingsModule.ts`): the building leaves its chunk's meshes and its panes; it is drawn as its parts, one mesh per storey
   (`wreck.ts`), and each part gets its own collider (its prism's faces, so Rapier need not work out
-  a hull). Shots and rockets go in through holes. Parts within the radius (give or take a quarter)
+  a hull), spread over the next steps (below). Shots and rockets go in through holes. Parts within the radius (give or take a quarter)
   fly off; parts out to `crack` × the radius crack (a cracked part holds up `crackedHolds` of what
   it did). A building that would only crack stays whole.
+- **Colliders over steps** (`partColliders.ts`): making 1,200 to 1,900 colliders took most of the
+  step of the hit. `collidersPerStep` (100) are made per step, over all buildings together: the
+  building hit first goes first, and in it the parts nearest the first impact (then by index). So one
+  building takes 12–20 steps, four at once four times that. A part that falls before its turn gets
+  none, and a second hit does not change the order. It is a count, never a time, so the same seed and
+  steps give the same city.
+  - Until its last part has its collider, the colliders of the whole building stay as *stand-ins*, for
+    whoever walks into it or stands on its roof (the character controllers and overlap tests). They go
+    right after the physics step from which Rapier finds the last new ones, so there is never a gap.
+  - Rays do not use the stand-ins: those are a solid block, without the hole and with the rubble
+    inside. `castShot`, `castSolid` (`castIdle` / `isIdle`, as for far cars), `blocks`, `wallAlong` and
+    the rays of the debris leave them out and meet the waiting parts with Rapier's own shape test. So a
+    bullet hits the real part, the next rocket goes in through the hole, and a blast does the same to
+    people as with all colliders made at once. In the step of the hit itself only shots meet the parts;
+    the rubble and the people of that blast do not see that building yet, as before.
+  - A ray that asks Rapier directly (`world.physics.castRay`) for more than fixed ground does meet the
+    stand-ins, for a fraction of a second: use `castShot` or `castSolid` when the hole matters.
+  - `strip` and `cutDown` end it: nothing more is made for that building.
 - **What gives way** (`wreck.ts`), looked at every `wave` s while things change:
   - *Support:* a part stands when it hangs together with the ground through standing parts, its
     cheapest way down is at most `span` (2 m; `floorSpan` 1 m for a floor, which rests on walls)
@@ -364,4 +382,4 @@ passes a bigger radius. Numbers in `BUILDING_SETTINGS.damage` (`settings.buildin
   an 8-storey apartment block 6; one rocket never does. In `rocket-range` the three-storey block's
   front now comes down after 3 and the whole block after 1–3 more along its side.
 - **Not built:** sections that tip over on a hinge, rubble you can climb (lying parts have no
-  colliders), fire. Tests: `tests/unit/fracture.test.ts`, the collapse test in `tests/e2e/rocket.spec.ts`.
+  colliders), fire. Tests: `tests/unit/fracture.test.ts`, `tests/unit/partColliders.test.ts`, the collapse and collider tests in `tests/e2e/rocket.spec.ts`.

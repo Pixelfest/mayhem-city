@@ -243,3 +243,80 @@ test('hundreds blown apart do not cost more draw calls', async ({ page }) => {
   await page.screenshot({ path: 'test-results/rocket-crowd.png' });
   expect(errors).toEqual([]);
 });
+
+test('the parts of a wreck get their colliders over steps: the roof holds, and one step at a time gives the same', async ({ page }) => {
+  const errors = await boot(page);
+  const run = (single: boolean) =>
+    page.evaluate((single) => {
+      const mc = window.mc!;
+      const b = mc.buildings().find((x) => x.type === 'small-apartments')!;
+      const xs = b.outline.map(([x]) => x);
+      const zs = b.outline.map(([, z]) => z);
+      const [west, east, south, north] = [Math.min(...xs), Math.max(...xs), Math.max(...zs), Math.min(...zs)];
+      const on = (n: number) => { if (single) for (let i = 0; i < n; i++) mc.step(1); else mc.step(n); };
+      // You stand on the roof, at the back.
+      const { player } = mc.game;
+      const roof = { x: (west + east) / 2, y: b.height + 1.2, z: north + 1.5 };
+      player.rigidBody.setTranslation(roof, true);
+      player.rigidBody.setNextKinematicTranslation(roof);
+      on(60);
+      const before = player.rigidBody.translation().y;
+      const colliders = () => mc.snapshot().physics.colliders;
+      const whole = colliders();
+      mc.blast((west + east) / 2, 1.5, south + 0.05, [0, 0, 1]);
+      on(2);
+      const early = colliders();
+      // A second one, while the colliders of the first are still being made.
+      mc.blast(west + 1, 1.5, south + 0.05, [0, 0, 1]);
+      on(3);
+      const during = colliders();
+      const heights: number[] = [];
+      for (let i = 0; i < 6; i++) { on(5); heights.push(player.rigidBody.translation().y); }
+      on(300);
+      const w = mc.wreck(b.id)!;
+      return { before, heights, grew: [early - whole, during - early], late: colliders() - whole, wreck: w, snapshot: JSON.stringify(mc.snapshot()) };
+    }, single);
+  const once = await run(false);
+  await boot(page);
+  const oneByOne = await run(true);
+  expect(oneByOne).toEqual(once);
+  // 100 a step, and no more.
+  // (The second hit takes a few that had theirs already.)
+  expect(once.grew[0]).toBe(200);
+  expect(once.grew[1]).toBeLessThanOrEqual(300);
+  expect(once.grew[1]).toBeGreaterThan(200);
+  expect(once.wreck.parts).toBeGreaterThan(once.wreck.standing);
+  expect(Math.min(...once.heights)).toBeGreaterThan(once.before - 1.5);
+  expect(errors).toEqual([]);
+});
+
+test('shots while a wreck gets its colliders hit its real parts and go in through the hole', async ({ page }) => {
+  const errors = await boot(page);
+  const wall = await front(page);
+  const x = (wall.west + wall.east) / 2;
+  await page.evaluate(([x, z]) => {
+    window.mc!.weapon('pistol');
+    window.mc!.teleport(x, z + 14, 0);
+    // Slowly, so all of this happens before it is done.
+    window.mc!.game.buildings.settings.damage.collidersPerStep = 2;
+    window.mc!.step(1);
+    window.mc!.blast(x, 1.5, z + 0.05, [0, 0, 1]);
+    window.mc!.step(5);
+  }, [x, wall.z]);
+  const shoot = async (tx: number, ty: number) => {
+    await aimAt(page, tx, ty, wall.z);
+    return page.evaluate(() => {
+      window.mc!.fire();
+      window.mc!.step(30);
+      return (window.mc!.snapshot() as WorldSnapshot).pistol.hits.at(-1)!;
+    });
+  };
+  // Beside the hole: a part of the wall, where the wall is.
+  const beside = await shoot(wall.west + 0.4, 1.2);
+  expect(beside.part).toBe('part');
+  expect(Math.abs(beside.z - wall.z)).toBeLessThan(0.4);
+  // In the hole: whatever is behind it, never the old wall.
+  const inside = await shoot(x, 1.5);
+  expect(inside.z).toBeLessThan(wall.z - 0.5);
+  expect(errors).toEqual([]);
+});

@@ -371,6 +371,12 @@ export const BUILDING_SETTINGS = {
     slabFactor: 1.5,
     /** A building is never cut into more than this many parts (× detail): big ones get bigger parts. */
     maxParts: 2000,
+    /**
+     * A building that was hit gets the colliders of its parts over the next steps: this many per
+     * step, over all buildings together (the whole building's stand in until then). More is sooner
+     * done, but dearer steps. A count, never a time: the same on every machine.
+     */
+    collidersPerStep: 100,
     /** How far a seed may stray from its grid point, as a share of the part size. */
     jitter: 0.45,
     /** Thickness of outer walls and of floors. */
