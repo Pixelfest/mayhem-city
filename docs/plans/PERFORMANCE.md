@@ -774,12 +774,14 @@ sandbox heeft geen kazerne, bureau of ziekenhuis: een uitruk zat er niet in. De 
 - *Dezelfde gevolgen*, vergeleken met de code van ervoor (wegwerpproef, niet gecommit):
   - de explosierun van `spatial.spec`: gebouwen, ruiten, puin en brokken gelijk, en voor alle 801 mensen
     dezelfde afloop. 16 vluchters staan aan het eind ergens anders (vooral wie tegen een ander botst) en
-    2 auto's ook. De oude code met 200 losse colliders erbij geeft precies hetzelfde aantal en dezelfde
+    2 auto's ~1 cm (geen schade anders). De oude code met 200 losse colliders erbij geeft precies hetzelfde aantal en dezelfde
     mensen: het is Rapiers nummering, zie "Stand van stap 4.5";
   - negen gebouwen elk in een verse stad, twee inslagen vlak na elkaar: overal dezelfde afloop;
   - vijf gebouwen na elkaar in één stad: 2 van de 800 mensen lopen anders af (een ander lichaamsdeel
-    kwijt, een aanrijding meer). Waarschijnlijk doordat een vluchter die vastloopt een extra getal uit de
-    gedeelde toevalsreeks van de mensen trekt; dat is niet apart bewezen.
+    kwijt, een aanrijding meer), bij 20 en bij 100 per stap dezelfde twee. De oude code met 200 losse
+    colliders heeft dat hier niet. De oorzaak is niet bewezen: een vluchter die vastloopt trekt een extra
+    getal uit de gedeelde toevalsreeks van de mensen, en dat kan door de nummering komen of doordat hij
+    even tegen een vervanger loopt waar al een gat zit (dat laatste volgt uit het ontwerp).
 - *Tests*: `tests/unit/partColliders.test.ts` (aantal en volgorde, schot tijdens de wissel, tweede
   inslag, twee gebouwen, `strip`/`cutDown`, dak, zelfde puin bij 15 en 100.000 per stap) en twee in
   `rocket.spec` (stap voor stap gelijk aan in één keer, met jou op het dak; schoten tijdens de wissel).

@@ -288,7 +288,7 @@ passes a bigger radius. Numbers in `BUILDING_SETTINGS.damage` (`settings.buildin
   usually ready; if not, the same function runs on the spot (a big building: 60 to 300 ms in one
   step). The result is the same either way, so the game stays repeatable; only the wait differs.
   Four rockets into the 400-lot town (live, this laptop): every building ready, worst frame 70 ms
-  (the step the rocket hits: colliders and meshes), where it was 330 ms.
+  (the step the rocket hits: colliders and meshes; before the colliders were spread over steps), where it was 330 ms.
 - **From far off** (a nuke, [The nuke](nuke.md)): no building is turned into a wreck.
   `triangles(id)` gives a whole building's triangles in the world with their colours, `parts(id)`
   its parts (made by the workers if `partsReady(id)`, else on the spot) without changing it: the
