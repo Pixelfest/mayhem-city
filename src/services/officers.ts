@@ -56,7 +56,7 @@ export class Officers {
     }
     for (const person of crew) {
       if (person.away || person.gone || person.wounded) continue;
-      const at = person.body.translation();
+      const at = person.body!.translation();
       person.mesh.position.set(at.x, at.y - person.look.height / 2, at.z);
       const state = this.states.get(person) ?? { aim: 0, route: [], retry: 0,
         magazine: new Magazine(this.automatic ? this.settings.rifleMagazine : this.settings.patrolMagazine) };
@@ -136,11 +136,11 @@ export class Officers {
     if (distance <= margin) return false;
     const step = Math.min(distance - margin, this.settings.walkSpeed * dt) / distance;
     person.mesh.rotation.y = Math.atan2(-dx, -dz);
-    const collider = person.body.collider(0);
+    const collider = person.body!.collider(0);
     this.controller.computeColliderMovement(collider, { x: dx * step, y: -dt, z: dz * step });
     const moved = this.controller.computedMovement();
-    const at = person.body.translation();
-    person.body.setNextKinematicTranslation({ x: at.x + moved.x, y: at.y + moved.y, z: at.z + moved.z });
+    const at = person.body!.translation();
+    person.body!.setNextKinematicTranslation({ x: at.x + moved.x, y: at.y + moved.y, z: at.z + moved.z });
     return Math.hypot(moved.x, moved.z) > 0.001;
   }
 

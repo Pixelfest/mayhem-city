@@ -17,11 +17,11 @@ for (const detail of ['low', 'high']) {
         mc.wait(0.25);
         const state = read();
         phases.add(state.phase);
-        if (state.phase === 'aboard') transported = patient.away && !patient.body.isEnabled();
+        if (state.phase === 'aboard') transported = patient.away && !patient.body!.isEnabled();
         if (state.delivered) break;
       }
       mc.wait(2);
-      return { start, phases: [...phases], transported, end: read(), active: patient.body.isEnabled(),
+      return { start, phases: [...phases], transported, end: read(), active: patient.body!.isEnabled(),
         patient: mc.target('patient'), car: mc.cars().find(c => c.id === start.vehicle) };
     }, detail);
     expect(result.start.calls).toEqual(['patient']);
@@ -95,7 +95,7 @@ for (const [phase, alternate] of [['aboard', false], ['aboard', true], ['parking
       const before = read();
       mc.game.buildings.strip(before.destination);
       mc.wait(150);
-      return { before, end: read(), active: mc.game.people.byId('patient').body.isEnabled() };
+      return { before, end: read(), active: mc.game.people.byId('patient').body!.isEnabled() };
     }, phase);
     expect(result.before.phase).toBe(phase);
     expect(result.active).toBe(false);
@@ -148,7 +148,7 @@ for (const loss of ['vehicle', 'carrier', 'stretcher']) {
       mc.step(2);
       const patient = mc.game.people.byId('patient');
       return { before: before.phase, state: unit.snapshot(), end: service.snapshot(), bed: bed?.isValid(),
-        patient: mc.target('patient'), enabled: patient.body.isEnabled() };
+        patient: mc.target('patient'), enabled: patient.body!.isEnabled() };
     }, loss);
     expect(result.before).toBe(loss === 'vehicle' ? 'aboard' : 'stretcher');
     expect(result.state).toMatchObject({ phase: 'out-of-service', patientId: null, stretcher: false });

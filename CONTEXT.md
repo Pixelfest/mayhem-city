@@ -155,7 +155,8 @@ since their last (`incidents/rhythm.ts`); `?simLod=0` puts everyone back on ever
 
 Rapier (`@dimforge/rapier3d-compat`, WebAssembly). The player is a kinematic capsule moved by
 Rapier's character controller (walks, collides, steps up, jumps); other people are fixed
-capsules, except walkers (see [Walkers](docs/walkers.md)). A driving car or bicycle frame on level 2
+capsules, except walkers, who have no body at all (`person.body` is null) unless they are within
+`bodyRange` of you or were hit (see [Walkers](docs/walkers.md)). A driving car or bicycle frame on level 2
 of simulation LOD has its kinematic body switched off (not moved, not in Rapier's queries): a ray
 that must meet it goes through `castShot` or `castSolid` (`weapon/cast.ts`), see
 [Cars](docs/cars.md#cars-in-a-town). The ground is a fixed slab with walls at the edges of the field. What you see of it is one

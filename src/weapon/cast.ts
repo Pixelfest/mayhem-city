@@ -65,7 +65,7 @@ export function castShot(world: World, player: PlayerModule, people: PeopleModul
   const idle = idleTargets(world);
   // People's capsules are only for bumping into; their models are what is hit. Cars and frames
   // whose body is off (or was at the last physics step) are cast at on their own.
-  const solid = world.physics.castRayAndGetNormal(new RAPIER.Ray(from, direction), length, true, undefined, undefined, undefined, shooter?.body ?? player.rigidBody,
+  const solid = world.physics.castRayAndGetNormal(new RAPIER.Ray(from, direction), length, true, undefined, undefined, undefined, shooter ? shooter.body! : player.rigidBody,
     (c) => !people.isPersonBody(c.parent()?.handle ?? -1) && !idle.some((m) => m.isIdle(c.handle)));
   let reach = solid ? solid.timeOfImpact : length;
   let far: ReturnType<IdleTargets['castIdle']> = null;

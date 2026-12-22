@@ -142,6 +142,8 @@ export class Casualties {
   private maxWounds = 200;
   /** Bodies that are not ground: people and the player. */
   isBody: (handle: number) => boolean = () => false;
+  /** Someone's body, switched on with its middle at `centre` (a far walker has none until then). */
+  giveBody!: (person: Person, centre: RAPIER.Vector) => RAPIER.RigidBody;
 
   init(world: World): void {
     this.world = world;
@@ -346,7 +348,7 @@ export class Casualties {
     c.action = 'gone';
     c.shove = null;
     person.gone = true;
-    person.body.setEnabled(false);
+    person.body!.setEnabled(false);
     const { position } = person.mesh;
     this.world.sound.emit('splat', position.x, position.y + 1, position.z, 2);
     this.gore?.pool(position.x, this.groundAt(position.x, position.y + 1, position.z), position.z, 0.7);
@@ -407,7 +409,8 @@ export class Casualties {
   /** Done running: an ordinary standing person again. */
   private release(c: Casualty): void {
     const { person } = c;
-    const { mesh, body, look } = person;
+    const { mesh, look } = person;
+    const body = person.body!;
     this.all.delete(person);
     person.pose = 'standing';
     person.wounded = false;
@@ -485,10 +488,9 @@ export class Casualties {
     if (c) return c;
     const p = person.mesh.position;
     // Someone walking about may not have been posed (drawn as boxes), and their body may lag
-    // behind or be switched off: bring both to how and where they are now.
+    // behind, be switched off or not be there: bring both to how and where they are now.
     if (person.pose === 'walking') applyWalk(person.mesh, person.phase);
-    person.body.setEnabled(true);
-    person.body.setTranslation({ x: p.x, y: p.y + person.look.height / 2, z: p.z }, true);
+    const body = this.giveBody(person, { x: p.x, y: p.y + person.look.height / 2, z: p.z });
     c = {
       person,
       health: healthy(),
@@ -518,10 +520,10 @@ export class Casualties {
     person.wounded = true;
     this.taken++;
     // From standing furniture to someone who moves.
-    person.body.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, true);
-    const t = person.body.translation();
-    person.body.setTranslation({ x: t.x, y: t.y + 0.02, z: t.z }, true);
-    person.body.setNextKinematicTranslation({ x: t.x, y: t.y + 0.02, z: t.z });
+    body.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, true);
+    const t = body.translation();
+    body.setTranslation({ x: t.x, y: t.y + 0.02, z: t.z }, true);
+    body.setNextKinematicTranslation({ x: t.x, y: t.y + 0.02, z: t.z });
     return c;
   }
 
@@ -532,7 +534,7 @@ export class Casualties {
     c.time = 0;
     c.from = capture(c.person.mesh);
     // Down on the ground you no longer stand in anyone's way.
-    if (action === 'fall' || action === 'die') c.person.body.setEnabled(false);
+    if (action === 'fall' || action === 'die') c.person.body!.setEnabled(false);
   }
 
   /** A sound from someone's mouth. */
@@ -579,7 +581,7 @@ export class Casualties {
   }
 
   private run(c: Casualty, dt: number): void {
-    const { body } = c.person;
+    const body = c.person.body!;
     const yaw = this.turn(c, dt);
     const top = c.health.torsoHits ? WOUNDED_SPEED : RUN_SPEED;
     // Turn round first: nobody runs towards the gun to get away from it.
@@ -631,7 +633,8 @@ export class Casualties {
   afterPhysics(dt: number): void {
     for (const c of this.all.values()) {
       const { person, action, time } = c;
-      const { mesh, look, body } = person;
+      const { mesh, look } = person;
+      const body = person.body!;
       if (person.inCare || action === 'gone') continue;
       if (person.cycling) {
         this.bleed(c, dt);

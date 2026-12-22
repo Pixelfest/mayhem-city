@@ -201,7 +201,7 @@ class Ambulance {
     this.crew = [1, 2].map(index => {
       const medic = this.people.spawn(world, { id: car.id + '-medic-' + index, x: car.x, z: car.z,
         facing: car.facing, hair: 'cap', pose: 'walking' }, settings.uniform);
-      medic.body.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, false);
+      medic.body!.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, false);
       return medic;
     });
     this.board();
@@ -341,7 +341,7 @@ class Ambulance {
     this.hideBed();
     for (const medic of this.crew) {
       medic.away = true;
-      medic.body.setEnabled(false);
+      medic.body!.setEnabled(false);
       medic.revision++;
     }
   }
@@ -367,9 +367,9 @@ class Ambulance {
       const pos = medic.mesh.position.set(x + Math.sin(yaw) * offset, 0, z - Math.cos(yaw) * offset);
       medic.mesh.rotation.y = -yaw;
       const body = { x: pos.x, y: personCapsule(medic.look.height).centerY, z: pos.z };
-      medic.body.setEnabled(true);
-      medic.body.setTranslation(body, false);
-      medic.body.setNextKinematicTranslation(body);
+      medic.body!.setEnabled(true);
+      medic.body!.setTranslation(body, false);
+      medic.body!.setNextKinematicTranslation(body);
       medic.away = false;
       medic.revision++;
     }
@@ -379,7 +379,7 @@ class Ambulance {
   private carry(person: Person): void {
     if (!person.inCare) {
       person.away = person.inCare = true;
-      person.body.setEnabled(false);
+      person.body!.setEnabled(false);
       blend(person.mesh, capture(person.mesh), { tip: 0, y: 0, z: 0 }, 1);
       person.mesh.rotation.order = 'YXZ';
     }
@@ -400,9 +400,9 @@ class Ambulance {
     person.away = person.inCare = false;
     person.mesh.position.set(point[0], 0, point[1]);
     const body = { x: point[0], y: personCapsule(person.look.height).centerY, z: point[1] };
-    person.body.setTranslation(body, false);
-    person.body.setNextKinematicTranslation(body);
-    person.body.setEnabled(true);
+    person.body!.setTranslation(body, false);
+    person.body!.setNextKinematicTranslation(body);
+    person.body!.setEnabled(true);
     person.revision++;
   }
 

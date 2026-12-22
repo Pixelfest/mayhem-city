@@ -12,7 +12,7 @@ test('bicycle hit: seed 1 puts the injured rider beside a single fallen frame', 
     const mc = window.mc!;
     mc.step();
     const rider = mc.game.people.byId('hit-rider');
-    const riderCollider = rider.body.collider(0);
+    const riderCollider = rider.body!.collider(0);
     const { physics } = mc.game.world;
     const colliders: ReturnType<typeof physics.getCollider>[] = [];
     physics.forEachCollider(collider => {
@@ -26,7 +26,7 @@ test('bicycle hit: seed 1 puts the injured rider beside a single fallen frame', 
     mc.game.world.scene.traverse(object => { if (object.name === 'bicycle:hit-rider') frames++; });
     return { bicycles, people: people.filter(p => p.id === rider.id), hit: pistol.hits.at(-1), frames,
       sameRider: rider === mc.game.people.byId(rider.id),
-      sameRiderCollider: rider.body.numColliders() === 1 && rider.body.collider(0).handle === riderCollider.handle,
+      sameRiderCollider: rider.body!.numColliders() === 1 && rider.body!.collider(0).handle === riderCollider.handle,
       frameColliders: colliders.map(c => ({ valid: c.isValid(), sensor: c.isSensor() })) };
   });
   expect(result.hit).toMatchObject({ target: 'hit-rider', zone: 'torso' });
@@ -148,7 +148,7 @@ test('bicycle hit: the ambulance collects the original injured rider and leaves 
     for (let i = 0; i < 400; i++) {
       mc.wait(0.75);
       const service = mc.snapshot().ambulance!;
-      aboard = service.phase === 'aboard' && service.patientId === rider.id && rider.away && !rider.body.isEnabled();
+      aboard = service.phase === 'aboard' && service.patientId === rider.id && rider.away && !rider.body!.isEnabled();
       if (aboard) break;
     }
     return { start, aboard, end: mc.snapshot(),
@@ -187,7 +187,7 @@ for (const effect of ['explosion', 'nuke']) {
       else mc.blast(x, 0.4, z);
       mc.wait(3);
       return { snapshot: mc.snapshot(), scene: !!world.scene.getObjectByName('bicycle:hit-rider'),
-        colliders: colliders.map(c => c.isValid()), riderEnabled: rider.body.isEnabled(),
+        colliders: colliders.map(c => c.isValid()), riderEnabled: rider.body!.isEnabled(),
         wrecks: cars.bicycleWrecks.size, active: cars.traffic!.drivers.some(d => d.id === 'bicycle:hit-rider' && !d.gone) };
     }, effect);
     expect(state.snapshot.bicycles).toEqual([expect.objectContaining({ state: 'gone', riderId: 'hit-rider', health: 0 })]);

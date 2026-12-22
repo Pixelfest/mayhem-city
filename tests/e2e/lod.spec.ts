@@ -379,3 +379,107 @@ test('lod bodies: a far bicycle frame has no active body, and a shot at it hits 
   expect(off.shots).toBe(on.shots);
   expect(off.violations).toMatchObject({ total: 0 });
 });
+
+test('lod bodies: a walker only has a body near you or once hit, and a shot and a blast do the same as with one', async ({ browser }) => {
+  test.setTimeout(240_000);
+  // Twice the same town and steps, once with everyone's body made and only switched off.
+  const run = async (remove: boolean) => {
+    const page = await browser.newPage();
+    await open(page, 'scenario=lod-edge');
+    const r = await page.evaluate((remove) => {
+      const mc = window.mc!;
+      const { people, player, world } = mc.game;
+      const range = 12;
+      if (!remove) {
+        people.removeBodies = false;
+        for (const p of people.people) {
+          if (p.body) continue;
+          people.giveBody(p, { x: p.mesh.position.x, y: p.look.height / 2, z: p.mesh.position.z });
+          people.dropBody(p);
+        }
+        // A body switched on elsewhere leaves its collider at the old spot until the next physics step,
+        // so someone who ran in that same step took their first one from there. A new body has no old spot.
+        const give = people.giveBody.bind(people);
+        people.giveBody = (p, centre) => {
+          const body = give(p, centre);
+          world.physics.propagateModifiedBodyPositionsToColliders();
+          return body;
+        };
+      }
+      mc.step(120);
+      const walkers = people.people.filter((p) => p.id.startsWith('walker-'));
+      /** Bodies that should not be there, those missing, and how many there are. */
+      const count = () => {
+        const wrong = { extra: 0, missing: 0, on: 0, all: 0 };
+        for (const p of walkers) {
+          if (p.wounded || p.gone) continue;
+          const d = Math.max(Math.abs(p.mesh.position.x - player.position.x), Math.abs(p.mesh.position.z - player.position.z));
+          if (p.body) wrong.all++;
+          if (p.body?.isEnabled()) wrong.on++;
+          // Half a metre of doubt: you and they moved after the bodies were done.
+          if (p.body && (p.away || d > range + 0.5)) wrong.extra++;
+          if (!p.body?.isEnabled() && !p.away && d < range - 0.5) wrong.missing++;
+        }
+        return wrong;
+      };
+      const start = count();
+      const bodies = world.physics.bodies.len();
+      // People who jostle each other are left out of it: Rapier settles that in the order of its own
+      // numbering of the bodies, so any other body in the world can turn it out differently.
+      const room = (p: (typeof walkers)[number]) => Math.min(...walkers.filter((o) => o !== p && !o.away).map((o) => o.mesh.position.distanceTo(p.mesh.position)));
+      // Someone far away on their own: you appear 16 m from them, further than a body reaches, until a shot meets them.
+      const far = mc.walkers().filter((w) => w.level === 2 && !w.indoors).map((w) => people.byId(w.id)).filter((p) => (p.kind === 'male' || p.kind === 'female') && room(p) > 8);
+      let target: (typeof far)[number] | null = null;
+      let hadBody: boolean | null = null;
+      for (const p of far.slice(0, 40)) {
+        const yaw = p.mesh.rotation.y;
+        mc.teleport(p.mesh.position.x + Math.sin(yaw) * 16, p.mesh.position.z + Math.cos(yaw) * 16);
+        mc.step(1);
+        if (p.away || p.wounded) continue;
+        hadBody = !!p.body;
+        mc.shoot(p.id, 'torso');
+        mc.step(6); // the bullet flies there
+        if (!p.wounded) continue;
+        target = p;
+        break;
+      }
+      if (!target) return { found: false as const };
+      const near = count();
+      const hasBody = !!target.body?.isEnabled();
+      const from = target.mesh.position.clone();
+      const way: unknown[] = [];
+      for (let i = 0; i < 12; i++) {
+        mc.step(10);
+        way.push(mc.target(target.id));
+      }
+      const ran = target.mesh.position.distanceTo(from);
+      // And a blast in the middle of others far from you.
+      const other = mc.walkers().filter((w) => w.level === 2 && !w.indoors).map((w) => people.byId(w.id)).find((p) => !p.wounded)!;
+      mc.blast(other.mesh.position.x + 2, 0.5, other.mesh.position.z);
+      mc.step(20);
+      const hurt = people.people.filter((p) => p.wounded || p.gone).length;
+      return {
+        found: true as const, start, near, bodies, hadBody, hasBody, ran, hurt, id: target.id,
+        way: JSON.stringify(way), after: JSON.stringify(people.snapshot()), end: count(), violations: mc.snapshot().lod.check.violations,
+      };
+    }, remove);
+    await page.close();
+    return r;
+  };
+  const [off, on] = await Promise.all([run(true), run(false)]);
+  if (!off.found || !on.found) throw new Error('no far walker was hit');
+  for (const c of [off.start, off.near, off.end]) expect(c).toMatchObject({ extra: 0, missing: 0 });
+  expect(off.near.on, 'bodies near you').toBe(off.near.all);
+  expect(on.start.all, 'the other run has everyone switched off instead').toBeGreaterThan(off.start.all + 100);
+  expect(on.bodies - off.bodies).toBe(on.start.all - off.start.all);
+  expect(off.hadBody, 'out of reach: no body').toBe(false);
+  expect(on.hadBody).toBe(true);
+  expect(off.hasBody, 'hit: a body').toBe(true);
+  expect(off.ran, 'and they ran').toBeGreaterThan(2);
+  expect(off.id).toBe(on.id);
+  expect(off.way).toBe(on.way);
+  expect(off.hurt, 'the blast hurt or scared others').toBeGreaterThan(1);
+  expect(off.hurt).toBe(on.hurt);
+  expect(off.after).toBe(on.after);
+  expect(off.violations).toMatchObject({ total: 0 });
+});

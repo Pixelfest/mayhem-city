@@ -5,7 +5,6 @@
  * The people themselves belong to the people module, which draws them and takes over anyone who is
  * hit or frightened; from then on they are no longer ours.
  */
-import RAPIER from '@dimforge/rapier3d-compat';
 import type { Point } from '../../core/geometry2d';
 import type { BodyKind } from '../../core/city';
 import { round, yawToFacing } from '../../core/math';
@@ -382,7 +381,7 @@ export class PedestriansModule implements GameModule {
       this.trailEnds(group);
       const yaw = Math.atan2(-at.dx, -at.dz);
       members.forEach(({ id, kind }, i) => {
-        const person = this.people.spawn(world, { id, kind, x: at.x, z: at.z, facing: yawToFacing(yaw), pose: 'standing' });
+        const person = this.people.spawn(world, { id, kind, x: at.x, z: at.z, facing: yawToFacing(yaw), pose: 'standing' }, undefined, false);
         const rig = rigOf(person.mesh)!;
         // A stride cycle covers four times the leg's reach forward, at the shared cadence.
         const pace = 4 * personDims(person.look).legH * Math.sin(rig.gait.hip) * WALK_CADENCE;
@@ -394,9 +393,6 @@ export class PedestriansModule implements GameModule {
         const to = i > 0 ? this.target(group, walker) : at;
         this.goal(walker, to.x, to.z, to.middle);
         this.moveTo(walker, this.gx, at.y, this.gz);
-        // Moved from step to step, and only there to bump into when you are close.
-        person.body.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, false);
-        person.body.setEnabled(false);
         group.members.push(walker);
         this.all.push(walker);
       });
@@ -903,7 +899,7 @@ export class PedestriansModule implements GameModule {
   private vanish(w: Walker): void {
     this.rest(w);
     w.person.away = w.away = true;
-    w.person.body.setEnabled(false);
+    this.people.dropBody(w.person);
     w.solid = false;
     this.touch(w);
   }
@@ -1108,7 +1104,7 @@ export class PedestriansModule implements GameModule {
     }
   }
 
-  /** Bodies only near you, who is the only one to bump into them. */
+  /** Bodies only near you, who is the only one to bump into them: made when someone comes close, removed when they are not. */
   private bodies(): void {
     const you = this.player.position;
     const range = this.settings.bodyRange;
@@ -1121,14 +1117,9 @@ export class PedestriansModule implements GameModule {
         if (person.wounded) continue;
         const p = w;
         const near = close && !person.away;
-        const { body } = person;
         const centre = { x: p.x, y: p.y + person.look.height / 2, z: p.z };
-        if (!near) body.setEnabled(false);
-        else if (!w.solid) {
-          body.setEnabled(true);
-          body.setTranslation(centre, false);
-        }
-        if (near) body.setNextKinematicTranslation(centre);
+        if (near) (w.solid ? person.body! : this.people.giveBody(person, centre)).setNextKinematicTranslation(centre);
+        else this.people.dropBody(person);
         w.solid = near;
       }
     }

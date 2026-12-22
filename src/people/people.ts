@@ -24,7 +24,15 @@ export interface Person {
   pose: Pose;
   look: PersonLook;
   mesh: THREE.Group;
-  body: RigidBody;
+  /**
+   * Their capsule, there to be bumped into. Null for a walker nobody can bump into (further than
+   * `bodyRange` from you, or indoors): Rapier pays for every body each step, also a disabled one.
+   * Whoever is hit or frightened gets one (`giveBody`) and keeps it; everyone who is not a walker
+   * (placed people, crews, riders) has theirs from `spawn` on.
+   */
+  body: RigidBody | null;
+  /** The way the capsule is turned (yaw): theirs when they were made. */
+  readonly bodyYaw: number;
   /** Where in the stride a walking person is, in radians. */
   phase: number;
   /** Hit or frightened: posed and moved by casualties.ts from then on. */
@@ -122,6 +130,10 @@ export class PeopleModule implements GameModule {
   readonly batches = new PeopleBatches();
   readonly casualties = new Casualties();
   private readonly bodies = new Set<number>();
+  /** Whose body was switched off in this step: removed after physics, in this order (`dropBody`). */
+  private readonly dropped: Person[] = [];
+  /** Off: a dropped body is only switched off, not removed (a test compares the two). */
+  removeBodies = true;
   private children: Person[] = [];
   private missionTarget: string | null = null;
   /** The `people` layer of the spatial index: everyone's feet, sorted on the first query of a step. */
@@ -145,6 +157,7 @@ export class PeopleModule implements GameModule {
     this.casualties.changed = (person) => this.batches.refit(person);
     this.casualties.redraw = (person) => this.batches.redraw(person);
     this.casualties.isBody = (handle) => this.bodies.has(handle);
+    this.casualties.giveBody = (person, centre) => this.giveBody(person, centre);
     // Before anyone is spawned: each spawn widens the layer's reach to a tall person's head.
     this.layer = world.spatial.register('people', new MovingGrid(world.spatial.bounds, this.layerSource(), {
       tick: () => world.clock.frame,
@@ -174,7 +187,8 @@ export class PeopleModule implements GameModule {
     this.layer?.invalidate();
   }
 
-  spawn(world: World, spec: PersonSpec, uniform?: Pick<PersonLook, 'shirt' | 'pants' | 'cap'>): Person {
+  /** `solid` false: without a body, until `giveBody` (the town's walkers). */
+  spawn(world: World, spec: PersonSpec, uniform?: Pick<PersonLook, 'shirt' | 'pants' | 'cap'>, solid = true): Person {
     const rng = spec.seed !== undefined ? new Rng(spec.seed) : world.rng.fork(`person:${spec.id}`);
     const kind = spec.kind ?? 'male';
     const pose = spec.pose ?? 'standing';
@@ -195,22 +209,62 @@ export class PeopleModule implements GameModule {
     mesh.position.set(spec.x, 0, spec.z);
     mesh.rotation.y = yaw;
 
-    const cap = personCapsule(look.height);
+    const person: Person = { id: spec.id, kind, pose, look, mesh, body: null, bodyYaw: yaw, phase, wounded: false, revision: 0, away: false, gone: false };
     // Fixed while nobody moves: thousands of movable bodies cost time every step even standing
     // still. Whatever moves someone (walking about, being hit) changes the body's type then.
-    const body = world.physics.createRigidBody(
-      RAPIER.RigidBodyDesc.fixed()
-        .setTranslation(spec.x, cap.centerY, spec.z)
-        .setRotation(new THREE.Quaternion().setFromEuler(new THREE.Euler(0, yaw, 0))),
-    );
-    world.physics.createCollider(RAPIER.ColliderDesc.capsule(cap.halfHeight, cap.radius), body);
-    const person: Person = { id: spec.id, kind, pose, look, mesh, body, phase, wounded: false, revision: 0, away: false, gone: false };
-    this.bodies.add(body.handle);
+    if (solid) this.makeBody(world, person, RAPIER.RigidBodyDesc.fixed(), { x: spec.x, y: personCapsule(look.height).centerY, z: spec.z });
     if (!canBeWounded(kind)) this.children.push(person);
     this.people.push(person);
     this.layer?.widen(look.height);
     this.batches.add(person);
     return person;
+  }
+
+  private makeBody(world: World, person: Person, desc: RAPIER.RigidBodyDesc, centre: RAPIER.Vector): RigidBody {
+    const cap = personCapsule(person.look.height);
+    const body = world.physics.createRigidBody(
+      desc.setTranslation(centre.x, centre.y, centre.z).setRotation(new THREE.Quaternion().setFromEuler(new THREE.Euler(0, person.bodyYaw, 0))),
+    );
+    world.physics.createCollider(RAPIER.ColliderDesc.capsule(cap.halfHeight, cap.radius), body);
+    this.bodies.add(body.handle);
+    person.body = body;
+    return body;
+  }
+
+  /**
+   * Their body switched on at `centre` (the middle of the capsule), a new kinematic one when they
+   * have none. Rapier's queries see it from the next physics step on, made or switched on alike.
+   */
+  giveBody(person: Person, centre: RAPIER.Vector): RigidBody {
+    const { body } = person;
+    if (!body) return this.makeBody(this.world!, person, RAPIER.RigidBodyDesc.kinematicPositionBased(), centre);
+    body.setEnabled(true);
+    body.setTranslation(centre, true);
+    return body;
+  }
+
+  /**
+   * Nobody can bump into this walker any more. Switched off now and removed after the physics
+   * step: until then Rapier's queries still meet a body that was only switched off, but not one
+   * that is gone, and what they meet must not depend on this. Being hit or coming near again in the
+   * same step keeps it.
+   */
+  dropBody(person: Person): void {
+    if (!person.body) return;
+    person.body.setEnabled(false);
+    if (this.removeBodies) this.dropped.push(person);
+  }
+
+  private removeDropped(): void {
+    if (!this.dropped.length) return;
+    for (const person of this.dropped) {
+      const { body } = person;
+      if (!body || body.isEnabled() || person.wounded) continue;
+      this.bodies.delete(body.handle);
+      this.world!.physics.removeRigidBody(body);
+      person.body = null;
+    }
+    this.dropped.length = 0;
   }
 
   update(dt: number): void {
@@ -225,6 +279,7 @@ export class PeopleModule implements GameModule {
 
   afterPhysics(dt: number): void {
     this.casualties.afterPhysics(dt);
+    this.removeDropped();
   }
 
   /** Is this physics body a person's? Bullets test people by their model, not their capsule. */

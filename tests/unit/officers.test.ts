@@ -30,7 +30,7 @@ describe('officer response', () => {
       const people = await world.add(new PeopleModule());
       const player = await world.add(new PlayerModule());
       const officer = people.spawn(world, { id: 'officer', x: 0, z: 0, facing: 0 });
-      officer.body.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, false);
+      officer.body!.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, false);
       const wall = world.physics.createCollider(RAPIER.ColliderDesc.cuboid(5, 2, 0.3).setTranslation(0, 2, -4));
       const officers = new Officers(world, people, player, POLICE_SETTINGS, true);
       const reported: string[] = [];

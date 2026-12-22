@@ -125,7 +125,7 @@ describe('police station', () => {
       expect(car.emergency).toMatchObject({ siren: true, light: true });
       expect([car.x, car.z]).toEqual(stall.at);
       expect(police.snapshot()!.crew).toHaveLength(2);
-      expect(people.people.every(({ body, away }) => away && !body.isEnabled())).toBe(true);
+      expect(people.people.every(({ body, away }) => away && !body!.isEnabled())).toBe(true);
       world.physics.removeCollider(blocker, false);
       const traversed: number[] = [];
       const phases = new Set<string>();
@@ -143,7 +143,7 @@ describe('police station', () => {
       expect([car.x, car.z]).toEqual(result.destination);
       expect(result.crew.every(({ aboard, x, z }) => !aboard && Math.hypot(x - car.x, z - car.z) < 4)).toBe(true);
       expect(people.people.filter(({ id }) => id.startsWith(car.id)).every(({ body }) =>
-        body.isEnabled() && body.numColliders() === 1)).toBe(true);
+        body!.isEnabled() && body!.numColliders() === 1)).toBe(true);
       expect(car.driver?.v).toBe(0);
       expect(car.emergency).toMatchObject({ siren: false, light: true });
 

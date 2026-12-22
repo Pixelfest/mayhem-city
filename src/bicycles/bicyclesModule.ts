@@ -111,14 +111,14 @@ export class BicyclesModule implements GameModule {
       rider.pose = 'standing';
       rider.cycling = true;
       rider.mountedHit = forced => this.react(bike, forced);
-      rider.body.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, false);
+      rider.body!.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, false);
       this.bikes.push(bike);
       this.byCollider.set(collider.handle, bike);
       this.place(rider, driver, model);
       this.moveFrame(bike);
       body.setTranslation(model.root.position, false);
       body.setRotation(model.root.quaternion, false);
-      rider.body.setTranslation(rider.body.nextTranslation(), false);
+      rider.body!.setTranslation(rider.body!.nextTranslation(), false);
       bike.rest = { position: model.root.position.clone(), quaternion: model.root.quaternion.clone(), idle: false };
     }
   }
@@ -324,7 +324,7 @@ export class BicyclesModule implements GameModule {
         position.set(driver.x - dz * dismountRoom + dx * along, ground, driver.z + dx * dismountRoom + dz * along);
         position.y = this.people.casualties.groundAt(position.x, position.y, position.z);
         centre.copy(position).y += cap.centerY + 0.02;
-        if (this.world.physics.intersectionWithShape(centre, rotation, shape, undefined, undefined, undefined, rider.body,
+        if (this.world.physics.intersectionWithShape(centre, rotation, shape, undefined, undefined, undefined, rider.body!,
           c => c.parent()?.handle !== body.handle && !c.isSensor())) continue;
         // A far car has no active body: Rapier does not see it, so test it at its rest pose.
         if (this.cars.idleOverlap(null, centre, rotation, shape, cap.radius + cap.halfHeight)) continue;
@@ -336,8 +336,8 @@ export class BicyclesModule implements GameModule {
     // Set down a few metres off: not a walk, so the people index sorts them anew.
     this.people.moved();
     centre.copy(chosen).y += cap.centerY;
-    rider.body.setTranslation(centre, false);
-    rider.body.setNextKinematicTranslation(centre);
+    rider.body!.setTranslation(centre, false);
+    rider.body!.setNextKinematicTranslation(centre);
   }
 
   private removeFrame(bike: Bicycle): void {
@@ -400,7 +400,7 @@ export class BicyclesModule implements GameModule {
     rig.shoulderL.rotation.x = rig.shoulderR.rotation.x = s.shoulder;
     rig.elbowL.rotation.x = rig.elbowR.rotation.x = s.elbow;
     const { x, y, z } = rider.mesh.position;
-    rider.body.setNextKinematicTranslation({ x, y: y + personCapsule(rider.look.height).centerY, z });
+    rider.body!.setNextKinematicTranslation({ x, y: y + personCapsule(rider.look.height).centerY, z });
     rider.revision++;
     this.people.batches.redraw(rider);
   }

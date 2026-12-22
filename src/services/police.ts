@@ -79,7 +79,7 @@ export class PoliceService implements GameModule {
         { id: `${car.id}-officer-${index + 1}`, x: car.x, z: car.z, facing: car.facing, hair: 'cap' },
         response ? this.settings.responseUniform : this.settings.patrolUniform);
       person.away = true;
-      person.body.setEnabled(false);
+      person.body!.setEnabled(false);
       return person;
     });
     if (!response) {
@@ -254,7 +254,7 @@ export class PoliceService implements GameModule {
     for (const person of this.crew) {
       if (person.gone || person.wounded) continue;
       person.away = true;
-      person.body.setEnabled(false);
+      person.body!.setEnabled(false);
       person.revision++;
     }
     this.phase = 'returning';
@@ -275,10 +275,10 @@ export class PoliceService implements GameModule {
           Math.hypot(other.mesh.position.x - x, other.mesh.position.z - z) < cap.radius * 2)) return;
     this.boarding.set(person, [x, z]);
     person.mesh.position.set(x, foot, z);
-    person.body.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, false);
-    person.body.setTranslation(position, false);
-    person.body.setNextKinematicTranslation(position);
-    person.body.setEnabled(true);
+    person.body!.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, false);
+    person.body!.setTranslation(position, false);
+    person.body!.setNextKinematicTranslation(position);
+    person.body!.setEnabled(true);
     person.away = false;
     person.revision++;
   }

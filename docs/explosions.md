@@ -144,7 +144,7 @@ Something reported far away is level 0 from the step after the report on; in its
 on its targets directly. Who uses it: the walkers (`stepEvery`, [Walkers](walkers.md)) and the
 drivers (`decideEvery`: they decide less often but drive every step, [Cars](cars.md#cars-in-a-town)),
 and the Rapier bodies of driving cars and bicycle frames (off on level 2; every report switches on
-those within its reach at once, `onReport`); people's bodies follow in a later step of phase 4. `levels.on: false` or `&simLod=0`: every cell is
+those within its reach at once, `onReport`); walkers only have a body within 12 m of you or once hit ([Walkers](walkers.md)), whatever the level. `levels.on: false` or `&simLod=0`: every cell is
 level 0, everyone acts every step, bit for bit as without LOD.
 
 **Checking the rules.** `&simLodCheck=1` (`incidents/lodCheck.ts`, counts in `World.lodAudit` and

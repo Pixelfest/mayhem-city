@@ -29,8 +29,13 @@ module (ids `walker-0`…), so drawing, bullets and damage work as for anyone el
   beside someone and stepping aside add up otherwise), so no one ends up in a shopfront.
 - **No pushing physics:** they step aside for each other, tree trunks and you (a flat grid of 2 m
   cells over the walk network, brought up to date every step with only those who moved or went
-  indoors, and filled anew after anyone was hit). Their capsules are kinematic and only enabled
-  within `bodyRange` of you.
+  indoors, and filled anew after anyone was hit). They only have a body (a
+  kinematic capsule, `person.body`) within `bodyRange` of you: made when they come that close
+  (`people.giveBody`), removed when they are not or go indoors (`dropBody`), because Rapier pays
+  for every body each step, also for a disabled one (~0.2 µs). A dropped body is switched off at
+  once and removed after the physics step, so queries later in that step still meet it. Whoever is
+  hit or frightened gets a body where they stand and keeps it. A shot needs none: it hits the model
+  (`people.cast`).
 - **Far from you** a group steps less often (simulation LOD, phase 4 of the
   [performance plan](plans/PERFORMANCE.md)): by the level of its leader's 32 m cell
   (`world.get('incidents').level`, see [Incidents](explosions.md#incidents)) it steps every
