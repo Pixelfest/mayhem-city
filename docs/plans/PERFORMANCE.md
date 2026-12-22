@@ -537,8 +537,8 @@ doel haalt (≥ 45 fps bovenaanzicht bij 800 lots).
 | ☑ | 4.2 Niveaus en ritme (zie "Stand van stap 4.2"): niveau per cel in het register, beurten op de stapteller met schuldtijd, instellingen, `simLod=0`, `simLodCheck=1`, `mc.snapshot().lod`, golden aan en uit, overgangsscenario's; wandelaars erop (1/2/8 in plaats van `rateTiers`) | `src/incidents/`, `src/people/pedestrians/`, `src/people/settings.ts`, `src/api/testApi.ts`, `src/scenarios/`, `tests/e2e/golden.spec.ts` | Opus 5.5 (xhigh) | `pedestrians.update` 2,0 → ~1,4 ms |
 | ☑ | 4.3 Verkeer op afstand (zie "Stand van stap 4.3"): beslissen 1/2/4, rijden elke stap; altijd-vol-regels (hulpdiensten, vluchten, verdoofd, inhalen), naderingen bewaard tot de volgende beslissing, timers op schuldtijd, vangnet in `move`, incidentsoort `flee`; overgangstests (rij bij een kruising, zebra, vluchtende auto, wekken) | `src/cars/traffic.ts`, `src/cars/carsModule.ts`, `src/cars/settings.ts`, `src/incidents/` | Opus 5.5 (xhigh) | `cars.update` 4,5 → ~2,7 ms |
 | ☑ | 4.4 (zie "Stand van stap 4.4") Rapier: verre rijdende auto's (en fietsframes) zonder actieve body; schoten en raketten raken ze via de laag `cars` in `castShot` | `src/cars/carsModule.ts`, `src/bicycles/`, `src/weapon/cast.ts` | Opus 5.5 | Rapier −0,9 ms |
-| ☐ | 4.5 Rapier: een persoon heeft alleen een body als iets hem nodig heeft (binnen `bodyRange`, gewond, bemanning, berijder, patiënt) | `src/people/`, `src/services/`, `src/bicycles/`, `src/weapon/cast.ts` | Opus 5.5 | Rapier −0,9 ms (800 lots −0,5) |
-| ☐ | 4.6 Alleen als het na 4.5 nodig is: mensen in `Traffic.index` bijwerken (wie bewoog) in plaats van elke stap opnieuw, met dezelfde volgorde per cel | `src/cars/traffic.ts`, `src/cars/carsModule.ts`, `src/people/pedestrians/` | Opus 5.5 | −0,4 tot −0,6 ms |
+| ☑ | 4.5 (zie "Stand van stap 4.5") Rapier: een persoon heeft alleen een body als iets hem nodig heeft (binnen `bodyRange`, gewond, bemanning, berijder, patiënt) | `src/people/`, `src/services/`, `src/bicycles/`, `src/weapon/cast.ts` | Opus 5.5 | Rapier −0,9 ms (800 lots −0,5) |
+| – | 4.6 Overgeslagen na de meting van 4.5 (zie "Stand van stap 4.6"; de drukke meting van 4.8 heeft het laatste woord). Alleen als het nodig is: mensen in `Traffic.index` bijwerken (wie bewoog) in plaats van elke stap opnieuw, met dezelfde volgorde per cel | `src/cars/traffic.ts`, `src/cars/carsModule.ts`, `src/people/pedestrians/` | Opus 5.5 | −0,4 tot −0,6 ms |
 | ☐ | 4.7 Raketpiek (open deel van 1d): colliders van een wrak over stappen verdeeld, dichtst bij de inslag eerst, het oude gebouw als tijdelijke vervanger | `src/buildings/buildingsModule.ts` | Opus 5.5 | raket voorbereid < 50 ms (headless) |
 | ☐ | 4.8 Afsluiten: drukke meting (scenario chaos uit fase 0: branden, uitruk, vluchtende auto), `BASELINE_LOTS=all` met LOD aan en uit, referentie bijwerken | `tests/perf/`, `src/scenarios/` | Sonnet 5.5 | |
 
@@ -695,6 +695,63 @@ het "klaar als" (mediaan van drie, de drukke meting) hoort bij 4.8.
   aan (`CarsModule.idleBodies = false`, alleen voor de vergelijking). Verre auto's hebben hun body uit
   (en geen nabije); drie schoten op een verre auto (deur en ruit, pistool en AK) geven dezelfde
   treffers (deel, punt), gaten, ruiten en schade als met body. Zonder `castIdle` faalt hij.
+
+**Stand van stap 4.5.** Gebouwd volgens punt 2 (Rapier, b) van het ontwerp:
+
+- *Geen body*: `person.body` is `null` voor een wandelaar die verder dan `bodyRange` (12 m) van de
+  speler is of binnen is. `PeopleModule.giveBody` maakt er een (kinematisch) als hij dichtbij komt, of
+  via `Casualties.of` als hij geraakt wordt of schrikt; daarna houdt hij hem. `dropBody` zet hem uit.
+- *Pas weg na de physics-stap*: Rapiers stralen en overlaptoetsen zien een uitgezette body die stap
+  nog wel, een verwijderde niet. `dropBody` verzamelt daarom en `PeopleModule.afterPhysics` verwijdert,
+  in de volgorde van het uitzetten; wie in dezelfde stap weer dichtbij komt of geraakt wordt, houdt zijn
+  body. Een nieuwe body is, net als een aangezette, pas na de volgende physics-stap te zien. Zo is een
+  body er precies wanneer hij eerst aan stond, en ziet elke vraag aan Rapier hetzelfde als voorheen.
+- **Afwijking: alleen wandelaars.** Geplaatste mensen (het stadsbestand, scenario's) houden hun vaste
+  body, ook ver weg. In een gewone stad zijn wandelaars op een handvol na iedereen (800 lots: 409 bodies
+  over van 3.601), en een geplaatst persoon staat nu overal in de weg: weghalen verandert wat
+  onderstaande vragen vinden. Bemanning, berijders, patiënten en doden houden de hunne ook (uit waar hij
+  nu uit is).
+- *De vragen aan Rapier*:
+  - laten mensen al weg: `castShot` (mensen via `people.cast`, het model en de index), `castSolid` in
+    `casualties.ts`, de looproutes van agenten en ambulance, `groundHeight` van de speler,
+    `servicePathClear` en de stralen op gebouwen. Daarom is er aan `cast.ts` niets nodig;
+  - aanrijden (`runOver`) en explosies lezen de plek van het model, niet Rapier;
+  - zien wel mensen: `exitBlocked`, de waterstraal, uitstappen van politie en fietser, `freeSpot`, de
+    pickups en de character controllers van speler, vluchters en agenten. Een verre wandelaar was daar
+    al onzichtbaar (body uit).
+- *Golden*: nieuw, want het aantal staat in de hash. **Bewijs dat alleen dat verandert**: de staat na 600
+  stappen van `lod-on` en `lod-off` zonder `physics.bodies` (905 → 109) en `physics.colliders`
+  (1.919 → 1.123) is byte voor byte gelijk aan die van ervoor.
+- *Twee verschillen buiten golden*, beide met een proef vastgesteld:
+  - Een kind dat schrok en in dezelfde stap wegrende, zette zijn eerste stap vanaf de oude plek van zijn
+    collider: een verplaatste body neemt die pas bij de physics-stap mee. Een nieuwe body staat meteen
+    goed (gemeten verschil: ~9 cm).
+  - Vluchters die tegen elkaar botsen, kunnen anders uitkomen. Rapier lost dat op in de volgorde van
+    zijn eigen nummering: 200 losse bodies elders in de wereld veranderen de uitkomst net zo. Dezelfde
+    seed en stappen geven nog steeds hetzelfde. Wie alleen vlucht, komt exact gelijk uit.
+- *Tests*: `tests/unit/personBodies.test.ts` (geven, zien vanaf de volgende stap, weghalen na physics,
+  houden als hij in dezelfde stap nodig is, body bij een treffer) en `lod.spec` (`lod bodies: a walker
+  only has a body …`): twee keer dezelfde stad, één keer met alle bodies uitgezet in plaats van weg
+  (`PeopleModule.removeBodies = false`, alleen voor de vergelijking). Een schot op een verre wandelaar
+  geeft dezelfde wond en dezelfde vlucht, een explosie dezelfde gevolgen voor alle 240 mensen.
+
+**Gemeten (4.5)**: `BASELINE_LOTS=800,1200`, seed 1, LOD aan, één run vooraf en één na 4.5. De ruis is
+~5–10%; de run vooraf was bij 1200 lots trager dan de laatste van batch A (8,88 tegen 7,60 ms), in alle
+modules evenveel, dus de machine. Vergelijk daar ook met batch A. Vóór → na:
+
+| | 800 lots | 1200 lots | 1200 lots, batch A |
+|---|---:|---:|---:|
+| Bodies | 3.601 → 409 | 5.401 → 609 | 5.401 |
+| Rapier (ms) | 1,37 → 0,78 (verwacht −0,5: −0,59) | 2,62 → 0,97 | 2,08 (verwacht −0,9: −1,1) |
+| Stap gemiddeld (ms) | 5,22 → 5,05 | 8,88 → 6,79 | 7,60 |
+| Stap p95 (ms) | 8,2 → 8,4 | 12,3 → 10,5 | 11,6 |
+
+**Stand van stap 4.6: overgeslagen.** De grens was minder dan 0,5 ms ruimte onder de doelen. Rustig is
+er 0,95 ms over bij 800 lots en 1,21 ms bij 1200. Druk is één keer gericht gemeten (wegwerpmeting, niet
+gecommit): de sandbox met 1200 lots, vijf brandende auto's verspreid over de stad en één tot vijf
+vluchtende auto's, zes blokken van 300 stappen: gemiddeld 6,7–7,1 ms per blok, dus 0,9–1,3 ms ruimte. De
+sandbox heeft geen kazerne, bureau of ziekenhuis: een uitruk zat er niet in. De drukke meting van batch D
+(4.8) heeft daarom het laatste woord: blijft daar minder dan 0,5 ms over, bouw 4.6 dan alsnog.
 
 #### Ontwerp fase 4 (21-12-2026)
 
@@ -1084,6 +1141,7 @@ Fase 0 ──┬── 1a traffic.ts ──── 1b carsModule.ts (sync) ──
 | 21-12-2026 | Fase 2, alle stappen af: nieuwe referentie (`reference.json`, `BASELINE_LOTS=all`) | 7,22 | 10,2 | 11,05 | seed 1; 200 lots 1,91, 400 lots 3,55 ms. De "klaar als" van `people.cast`, `runOver` en `cars.blast` staat nog open (fase 4, zie "Stand van stap 3") |
 | 21-12-2026 | Fase 4, stap 4.2: niveaus en ritme, wandelaars 1/2/8 (vóór → na, mediaan van drie) | 7,08 → 6,97 | 9,9 → 9,9 | 10,75 → 10,09 | `pedestrians.update` 1,45 → 1,20 (800) en 2,20 → 1,76 ms (1200); aan tegen uit in één run 1,10/2,16 en 1,71/3,56 ms. Verwacht ~1,4 bij 1200: niveau 0 reikt verder dan de oude 80 m, zie "Stand van stap 4.2" |
 | 21-12-2026 | Fase 4, batch A (4.3 + 4.4): ver verkeer beslist 1/2/4, verre auto's zonder actieve body (vóór → na, één run elk) | 7,07 → 5,12 | 10,0 → 9,6 | 10,31 → 7,60 | `cars.update` 3,49 → 1,82 (800) en 4,97 → 2,79 ms (1200); Rapier 2,13 → 1,38 en 2,95 → 2,08 ms. Zie "Stand van stap 4.3" en "Stand van stap 4.4" |
+| 22-12-2026 | Fase 4, batch B (4.5: wandelaars zonder body; 4.6 overgeslagen) (vóór → na, één run elk) | 5,22 → 5,05 | 8,2 → 8,4 | 8,88 → 6,79 | Rapier 1,37 → 0,78 (800) en 2,62 → 0,97 ms (1200); de run vooraf was bij 1200 lots traag (batch A: 7,60). Druk bij 1200 lots 6,7–7,1 ms. Zie "Stand van stap 4.5" en "Stand van stap 4.6" |
 
 ### Spreiding tussen seeds (800 lots)
 

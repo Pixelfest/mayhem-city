@@ -97,7 +97,9 @@ Also:
   material's colour; its material otherwise (only the face map) comes from the batch.
 - `swing.ts` patches two lines of three.js shader chunks; a unit test fails if an update moves them.
 - Standing people have **fixed** physics bodies (thousands of movable ones cost milliseconds a step
-  even at rest). Change the body's type for anyone who starts moving.
+  even at rest). Change the body's type for anyone who starts moving. The town's
+  walkers have no body (`person.body` is null) unless they are near you or were hit
+  ([Walkers](walkers.md)).
 - `mc.drawing()` gives `{ full, simple, hidden, drawCalls, triangles }`.
 - The player is still ordinary meshes.
 
