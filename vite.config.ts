@@ -11,7 +11,7 @@ export default defineConfig({
   test: {
     include: ['tests/unit/**/*.test.ts'],
     environment: 'node',
-    // One worker per core slows the heavy tests past their time limit; 6 is also faster overall.
+    // One worker per core slows the heavy tests past their time limit.
     maxWorkers: 6,
   },
 });
