@@ -20,7 +20,7 @@ const HAIR = 1e-6;
 
 /**
  * `?simLodCheck=1`: at the end of every step, the rules simulation LOD must keep (phase 4 of
- * docs/plans/PERFORMANCE.md), counted in `world.lodAudit` (`mc.snapshot().lod`). Like the spatial
+ * docs/plans/archive/PERFORMANCE-LOG.md), counted in `world.lodAudit` (`mc.snapshot().lod`). Like the spatial
  * audit it only reads: nothing the world does depends on it, and off it costs nothing.
  *
  * - `overlap`: two drivers on one segment overlap, unless one of them passes or overtakes (they

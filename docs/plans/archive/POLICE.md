@@ -1,6 +1,6 @@
 # POLICE — patrouille en ME
 
-Lees [gedeelde uitruk](README.md), [publieke gebouwen](PUBLICBUILDINGS.md), [verkeer](../cars.md), [wapens](../combat.md) en [geluid](../sound.md). Deze stap eindigt met zichtbaar politievuur. De koppeling aan levenspunten volgt in [HEALTH](HEALTH.md).
+Lees [gedeelde uitruk](README.md), [publieke gebouwen](PUBLICBUILDINGS.md), [verkeer](../../cars.md), [wapens](../../combat.md) en [geluid](../../sound.md). Deze stap eindigt met zichtbaar politievuur. De koppeling aan levenspunten volgt in [HEALTH](HEALTH.md).
 
 In `police-station` staan het bureau, de garage, de patrouilleauto en de ME-bus. In
 `police-response` houdt de speler de eerste uitruk tegen totdat het pad vrij is. De patrouille

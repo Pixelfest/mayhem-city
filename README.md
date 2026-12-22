@@ -77,6 +77,8 @@ See [Player health](docs/game.md#player-health) and try `?scenario=health-food`,
 `?scenario=health-sources` or `?scenario=health-mission`.
 
 **Public buildings.** The sandbox reserves lots for a town hall, a library, a church, a mosque, a fuel station, a windmill, a furniture store, a corner grill, a terrace and two freestanding sculptures.
+It also has a police station, a fire station and a hospital wherever they fit (all three from about 60 lots; a town of 20 has none).
+Fire a gun and a patrol car comes, wound someone and an ambulance comes after about 15 seconds (not for the dead), and a fire brings the fire engine. Press V for the top view to find them.
 Open `/?scenario=civic-showcase` for all of them plus police station, fire station and hospital at once. Open `/?scenario=public-buildings` to start opposite the hall, or `/?scenario=public-town` to see
 automatic placement in a generated town. Open `/?scenario=public-library` to start opposite the
 library and shoot the canopy beneath the book sign. Shoot the sculptures' supports or use the launcher to
@@ -229,8 +231,7 @@ the picture and its shadows are.
 npm run typecheck
 npm test            # unit tests (vitest), no browser
 npm run test:e2e    # browser tests (Playwright), starts its own dev server
-npm run test:all    # all three
-npm run test:changed       # typecheck, and the unit and browser tests for what changed since main
+npm run test:all    # all three (~11 min; GitHub Actions runs it on every push to main and pull request)
 npm run perf        # step, crowd and nuke times (not part of test:all)
 npm run perf:baseline      # the sandbox at 800 lots, per module (BASELINE_LOTS=all: 200-1200; BASELINE_BLASTS=5: rockets; BASELINE_CASES=chaos,dense: the measuring scenarios)
 npm run perf:compare       # the last baseline beside tests/perf/reference.json

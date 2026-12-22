@@ -15,7 +15,7 @@
  *   step widen by `slack`, how far anything moves in a step.
  *
  * Layers are registered by name in a `SpatialLayers` (one per world), so a blast can ask for
- * `people` without knowing the module that has them. See docs/plans/PERFORMANCE.md ("Ontwerp fase 2").
+ * `people` without knowing the module that has them. See docs/plans/archive/PERFORMANCE-LOG.md ("Ontwerp fase 2").
  */
 
 /**

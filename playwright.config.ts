@@ -28,6 +28,8 @@ const projects = Object.entries(groups.groups).map(([name, g]) => ({ name, testM
 
 export default defineConfig({
   testDir: 'tests/e2e',
+  // One heavy run at a time on this machine: waits for other tests, measurements and commits.
+  globalSetup: './scripts/machine-lock.mjs',
   timeout: TIMEOUT,
   fullyParallel: false,
   workers: WORKERS,

@@ -1,6 +1,6 @@
 # AMBULANCE — gewonden ophalen
 
-Lees [gedeelde uitruk](README.md), [publieke gebouwen](PUBLICBUILDINGS.md), [mensen](../people.md), [letsels](../combat.md) en [wandelaars](../walkers.md).
+Lees [gedeelde uitruk](README.md), [publieke gebouwen](PUBLICBUILDINGS.md), [mensen](../../people.md), [letsels](../../combat.md) en [wandelaars](../../walkers.md).
 
 ## Bouwstappen
 
@@ -21,4 +21,4 @@ Lees [gedeelde uitruk](README.md), [publieke gebouwen](PUBLICBUILDINGS.md), [men
 De vaste rit staat in `ambulance-pickup`. Gebruik `ambulance-traffic` voor de twee wagens,
 de lopende en kruipende gewonde, de geschrokken omstander en bezette oversteekplaatsen.
 Met `ambulance-diversion` kan een tweede ziekenhuis de patiënt overnemen. Zie
-[ambulancevervoer](../game.md#ambulance-pickup) voor de toestanden en test-API.
+[ambulancevervoer](../../game.md#ambulance-pickup) voor de toestanden en test-API.

@@ -248,11 +248,12 @@ export class BuildingsModule implements GameModule {
     const layout = planTownLayout(town, this.settings, zoneSettings(city), world.seed, city.buildings, city.publicSites,
       protectedPoints.map(({ x, z }) => [x, z]), city.policeStation, city.fireStation, city.hospital, city.secondHospital,
       (stall) => this.exitOf(stall) !== null);
-    if (city.hospital && layout.skipped.includes('hospital'))
+    const required = !city.servicesIfRoom;
+    if (required && city.hospital && layout.skipped.includes('hospital'))
       throw new Error('Invalid city file: hospital needs room for two emergency bays');
-    if (city.fireStation && layout.skipped.includes('fire-station'))
+    if (required && city.fireStation && layout.skipped.includes('fire-station'))
       throw new Error('Invalid city file: fireStation requires a free lot with room for its garage and apron');
-    if (city.policeStation && layout.skipped.includes('police-station'))
+    if (required && city.policeStation && layout.skipped.includes('police-station'))
       throw new Error('Invalid city file: policeStation requires a free lot with room for both garage bays');
     this.lots = layout.lots;
     this.skippedPublicSites = layout.skipped;

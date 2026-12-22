@@ -37,7 +37,7 @@ module (ids `walker-0`…), so drawing, bullets and damage work as for anyone el
   hit or frightened gets a body where they stand and keeps it. A shot needs none: it hits the model
   (`people.cast`).
 - **Far from you** a group steps less often (simulation LOD, phase 4 of the
-  [performance plan](plans/PERFORMANCE.md)): by the level of its leader's 32 m cell
+  [performance plan](plans/archive/PERFORMANCE-LOG.md)): by the level of its leader's 32 m cell
   (`world.get('incidents').level`, see [Incidents](explosions.md#incidents)) it steps every
   `stepEvery` [1, 2, 8] simulation steps. Level 0 is round you (96 m) and round anything going on
   (a fire, a blast, shots, a crash, a service run): everyone there steps every step (60 a second).

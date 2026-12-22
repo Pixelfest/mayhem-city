@@ -1,6 +1,6 @@
 # FIREDEPARTMENT — blijvende brand en bluswerk
 
-Lees [gedeelde uitruk](README.md), [gebouwen](../buildings.md), [auto's](../cars.md), [explosies](../explosions.md), [groen](../foliage.md) en [nuke](../nuke.md).
+Lees [gedeelde uitruk](README.md), [gebouwen](../../buildings.md), [auto's](../../cars.md), [explosies](../../explosions.md), [groen](../../foliage.md) en [nuke](../../nuke.md).
 
 ## Bouwstappen
 

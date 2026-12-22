@@ -127,6 +127,10 @@ rear wings where the lot permits, and two covered bays. Each intake door depends
 wall anchor. The ambulance service checks the door, canopy and main entrance before admission.
 `secondHospital: true` requires a second suitable lot. See [Ambulance pickup](game.md#ambulance-pickup).
 
+A city that asks for a police station, fire station or hospital that fits on no lot is refused.
+With `servicesIfRoom: true` the missing one is left out and reported as skipped instead. The
+sandbox asks for all three this way, because a player can pick a town as small as 20 lots.
+
 With `fireStation: true`, the civic planner reserves a fire station with a tall, single
 bay and a broad paved forecourt. The access reservation keeps parked civilian cars away
 from the engine's exit. The raised door, roof and supports use normal fixture damage.

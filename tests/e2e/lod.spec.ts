@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 
 /**
- * Simulation LOD (phase 4 of docs/plans/PERFORMANCE.md): the levels of the cells, the rhythm of the
+ * Simulation LOD (phase 4 of docs/plans/archive/PERFORMANCE-LOG.md): the levels of the cells, the rhythm of the
  * walkers, and the rules `?simLodCheck=1` counts. Paused and seeded, driven with `mc.step`.
  */
 

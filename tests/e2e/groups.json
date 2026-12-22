@@ -1,43 +1,10 @@
 {
-  "$comment": "Browser test groups: each spec in tests/e2e belongs to exactly one group (playwright.config.ts checks). `src` lists the paths whose changes run the group in `npm run test:changed`; a changed path that no group lists, or one in `all`, runs every group. smoke always runs.",
-  "all": [
-    "src/core/",
-    "src/api/",
-    "src/scenarios/",
-    "src/game/game.ts",
-    "src/game/loop.ts",
-    "src/main.ts",
-    "src/play.ts",
-    "public/cities/",
-    "tests/e2e/fixtures/",
-    "tests/e2e/groups.json",
-    "index.html",
-    "package.json",
-    "package-lock.json",
-    "playwright.config.ts",
-    "vite.config.ts",
-    "tsconfig.json"
-  ],
+  "$comment": "Browser test groups: each spec in tests/e2e belongs to exactly one group (playwright.config.ts checks). GitHub Actions runs each group as a job of its own (.github/workflows/test.yml); locally, run specs by name (AGENTS.md).",
   "groups": {
-    "smoke": {
-      "specs": ["empty", "scenarios", "startMenu", "enter", "models", "golden"],
-      "src": ["src/startMenu.ts", "src/startMenu.css", "src/menu.ts", "src/scenarioPicker.ts", "scenarios.html", "src/style.css", "src/game/input.ts", "src/game/preferences.ts", "src/game/cameraRig.ts"]
-    },
-    "vehicles": {
-      "specs": ["traffic", "cars", "car-damage", "bicycleHit", "ambulance", "fireDispatch", "fireResponse", "fireStation", "fireStationFire", "policeStation", "serviceExits", "incidents", "lod"],
-      "src": ["src/cars/", "src/bicycles/", "src/services/", "src/fire/", "src/incidents/"]
-    },
-    "buildings": {
-      "specs": ["buildings", "publicBuildings", "rocket", "nuke", "groundFires", "spatial", "spatialView"],
-      "src": ["src/buildings/", "src/blast/", "src/nuke/", "src/fuel/", "src/foliage/", "src/world/", "src/weapon/launcher.ts", "src/weapon/launcherModel.ts", "src/weapon/cast.ts", "src/game/nukePanel.ts", "src/game/spatialView.ts", "src/game/shockRipple.ts"]
-    },
-    "people": {
-      "specs": ["pedestrians", "health", "wounds", "deaths", "shooting", "rifle", "mission01", "pickups"],
-      "src": ["src/people/", "src/player/", "src/weapon/", "src/pickups/", "src/missions/", "src/game/inventory.ts", "src/game/viewModel.ts", "src/game/hud.ts"]
-    },
-    "render": {
-      "specs": ["shadows", "town", "sound", "perf"],
-      "src": ["src/audio/", "src/game/renderer.ts", "src/game/shadows.ts", "src/game/ambientOcclusion.ts", "src/game/soundscape.ts", "src/game/perfMeter.ts"]
-    }
+    "smoke": { "specs": ["empty", "scenarios", "startMenu", "enter", "models", "golden"] },
+    "vehicles": { "specs": ["traffic", "cars", "car-damage", "bicycleHit", "ambulance", "fireDispatch", "fireResponse", "fireStation", "fireStationFire", "policeStation", "serviceExits", "sandboxServices", "incidents", "lod"] },
+    "buildings": { "specs": ["buildings", "publicBuildings", "rocket", "nuke", "groundFires", "spatial", "spatialView"] },
+    "people": { "specs": ["pedestrians", "health", "wounds", "deaths", "shooting", "rifle", "mission01", "pickups"] },
+    "render": { "specs": ["shadows", "town", "sound", "perf"] }
   }
 }

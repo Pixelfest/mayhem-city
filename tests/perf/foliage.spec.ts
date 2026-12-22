@@ -3,7 +3,7 @@ import { test } from '@playwright/test';
 /**
  * What `FoliageModule.sync` costs while the camera moves (the baseline draws with a still camera,
  * where sync has nothing to do): 800 lots, a fixed sweep of camera positions seen from above and
- * at eye height. Prints a table, asserts nothing. See docs/plans/PERFORMANCE.md (step 1f).
+ * at eye height. Prints a table, asserts nothing. See docs/plans/archive/PERFORMANCE-LOG.md (step 1f).
  */
 const LOTS = Number(process.env.FOLIAGE_LOTS ?? 800);
 

@@ -1,6 +1,6 @@
 # BYCYCLE — fietsen in gemengd verkeer
 
-De opdracht-ID blijft BYCYCLE. Gebruik bicycle en cyclist in Engelse code. Lees [werkafspraken](README.md), [stad](../town.md), [auto's](../cars.md), [wandelaars](../walkers.md), [mensen](../people.md) en [letsels](../combat.md).
+De opdracht-ID blijft BYCYCLE. Gebruik bicycle en cyclist in Engelse code. Lees [werkafspraken](README.md), [stad](../../town.md), [auto's](../../cars.md), [wandelaars](../../walkers.md), [mensen](../../people.md) en [letsels](../../combat.md).
 
 In `bicycle-traffic` komen een gewone straat en een hoofdader met afgescheiden rode fietspaden
 samen. De browserproeven controleren wachten voor een bezet zebrapad, volgafstand, een

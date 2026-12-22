@@ -1,6 +1,6 @@
 # GUNS — wapens vinden
 
-Lees [werkafspraken](README.md), [stad](../town.md), [wapens](../combat.md) en [explosies](../explosions.md). Doel voor sandbox is een lege hand bij de start, dan het gewone pistool op het centrale plein, daarna de AK-47 en de raketwerper verderop.
+Lees [werkafspraken](README.md), [stad](../../town.md), [wapens](../../combat.md) en [explosies](../../explosions.md). Doel voor sandbox is een lege hand bij de start, dan het gewone pistool op het centrale plein, daarna de AK-47 en de raketwerper verderop.
 
 ## Bouwstappen
 

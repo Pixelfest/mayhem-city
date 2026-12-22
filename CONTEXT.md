@@ -8,8 +8,8 @@ made-up data only, no real addresses or names.
 - **Low-poly** everything, flat shading, shared materials.
 - **Everything can be destroyed**, in more than one way, and it must look good: pieces, debris,
   dust. People, cars, buildings and props alike.
-- **Smooth at scale**: the target is 200 buildings, 200 cars and 4000 people on a mid-range
-  laptop. Lighter machines use a lower detail level (`src/core/detail.ts`).
+- **Smooth at scale**: the target is a town of 800 lots (about 3200 people, 800 cars) at 60 fps in
+  first person on a gaming laptop; 1200 lots stays playable ([performance plan](docs/plans/PERFORMANCE.md)). Lighter machines use a lower detail level (`src/core/detail.ts`).
 - **One clock**: everything runs on the simulation clock, so pausing, slow motion and repeatable
   tests work for all of it.
 - **Variation**: people, cars and buildings are generated from a seed, so the city looks alive
@@ -52,16 +52,18 @@ Read the page in the last column before changing what its row names.
 
 | Path | What | Read first |
 |---|---|---|
-| `src/core/` | No DOM. `clock.ts` (simulation clock), `rng.ts` (seeded random), `city.ts` (city file format + validation), `citySource.ts` (where city files come from), `detail.ts` (detail levels and budgets), `layers.ts` (three.js layers: what casts the town shadow), `module.ts` (the module interface), `world.ts` (clock + rng + Rapier + scene + modules). `spatial.ts` (the shared spatial index: static and moving layers, queries by radius, box, line and nearest; each module registers its layer in `world.spatial`: `people`, `cars`, `drivers`, `bicycles`, `buildings`, `plants`; `SpatialCells` is its grid of cells, also used for the incidents' active cells; see [Finding what is near](docs/explosions.md#finding-what-is-near) and [phase 2](docs/plans/PERFORMANCE.md)). `roads.ts` (the road graph). | `roads.ts`: [Streets, blocks and lots](docs/town.md) |
+| `src/core/` | No DOM. `clock.ts` (simulation clock), `rng.ts` (seeded random), `city.ts` (city file format + validation), `citySource.ts` (where city files come from), `detail.ts` (detail levels and budgets), `layers.ts` (three.js layers: what casts the town shadow), `module.ts` (the module interface), `world.ts` (clock + rng + Rapier + scene + modules). `spatial.ts` (the shared spatial index: static and moving layers, queries by radius, box, line and nearest; each module registers its layer in `world.spatial`: `people`, `cars`, `drivers`, `bicycles`, `buildings`, `plants`; `SpatialCells` is its grid of cells, also used for the incidents' active cells; see [Finding what is near](docs/explosions.md#finding-what-is-near) and [phase 2](docs/plans/archive/PERFORMANCE-LOG.md)). `roads.ts` (the road graph). | `roads.ts`: [Streets, blocks and lots](docs/town.md) |
 | `src/core/settings.ts` | `mergeSettings` / `checkSettings`: a city file's `settings` override merged over a module's defaults. | |
 | `src/world/` | Modules: ground and roads (`world/roads/`). `palette.ts` (the colours), `zones.ts` (core, inner ring, outskirts). | [Streets, blocks and lots](docs/town.md) |
 | `src/buildings/` | Buildings and lot contents: `settings.ts`, `styles.ts` (how each style looks, part of the settings), `plan.ts` (what stands on each lot, no three.js), `model.ts` (plan to triangles and glass panes), `buildingsModule.ts` (chunks, colliders, breaking glass, `damage()`). Damage: `fracture.ts` (breaking a building into irregular parts, pure), `fractureWorker.ts` + `fracturer.ts` (doing that in a Web Worker ahead of a hit), `wreck.ts` (a hit building: what stands, the collapse rules), `partColliders.ts` (its parts get their colliders over a number of steps; until then the whole building's stand in, and rays test the waiting parts), `debris.ts` (falling sections and parts, the heap). | [Buildings and lots](docs/buildings.md), [Damage to buildings](docs/buildings.md#damage-to-buildings) |
 | `src/fire/` | Fire numbers (`settings.ts`), grouping fires into calls (`dispatch.ts`), ruin fires and the water stream. Session profiles control the car explosion timer. | [Car damage](docs/cars.md#damage) |
-| `src/incidents/` | The per-world register of incidents (`world.get('incidents')`): fires (car, foliage, rubble, ruin, building; their owners report lifecycle changes), explosions, shots, crashes, emergency vehicles on a call and fleeing cars; at the end of each step the active cells of the spatial grid round the player and every incident, and from them a level per cell for simulation LOD (0 full, 1 edge, 2 far). `rhythm.ts`: when an agent on a level acts and the time its turn covers (the step counter, a phase of its own, owed time). `lodCheck.ts`: `?simLodCheck=1`, the rules LOD must keep, counted in `World.lodAudit`. | [Incidents](docs/explosions.md#incidents), [phase 4](docs/plans/PERFORMANCE.md) |
+| `src/incidents/` | The per-world register of incidents (`world.get('incidents')`): fires (car, foliage, rubble, ruin, building; their owners report lifecycle changes), explosions, shots, crashes, emergency vehicles on a call and fleeing cars; at the end of each step the active cells of the spatial grid round the player and every incident, and from them a level per cell for simulation LOD (0 full, 1 edge, 2 far). `rhythm.ts`: when an agent on a level acts and the time its turn covers (the step counter, a phase of its own, owed time). `lodCheck.ts`: `?simLodCheck=1`, the rules LOD must keep, counted in `World.lodAudit`. | [Incidents](docs/explosions.md#incidents), [phase 4](docs/plans/archive/PERFORMANCE-LOG.md) |
+| `src/buildings/publicSites.ts` | The fixtures of civic buildings and their colliders; their lots are reserved in `plan.ts` before the ordinary mix. | [Public sites](docs/buildings.md#public-sites) |
 | `src/foliage/` | The plant library: `settings.ts`, `species.ts` (tree and bush shapes), `placement.ts` (parks, street trees, no three.js), `foliageModule.ts` (planting, instanced drawing, trunk colliders, burning), `fell.ts` (breaking a tree up, pure). | [Foliage](docs/foliage.md) |
 | `src/cars/` | Cars: `settings.ts` (each model's measurements, the real ranges per class, the mix, colours and traffic numbers), `model.ts` (a design to named low-poly parts, pure), `lanes.ts` (the lane graph from the road graph: lanes, junction links, conflicts, crossings; pure), `serviceExit.ts` (how a service vehicle gets from its bay onto the street, and the ground and lanes that takes; pure), `clearRoutes.ts` (the shortest route a big vehicle fits through, planned first and then tested for collisions only along itself, in pieces that can be spread over steps; pure), `traffic.ts` (the drivers and the traffic rules; pure; far drivers decide less often but drive every step, `TrafficRhythm`), `carsModule.ts` (town and city-file cars: owners, parking, instanced drawing, colliders, lights; damage: bullet holes, broken windows, fire, blowing up, running people over). | [Cars](docs/cars.md) |
 | `src/bicycles/` | Bicycles: drivers on shared lanes and arterial tracks, rider poses and distance-driven wheel and pedal rotation. The lane graph owns the protected junction links and merges. | [Bicycles in traffic](docs/cars.md#bicycles-in-traffic), [Drawing many people](docs/people.md#drawing-many-people) |
-| `src/people/`, `src/player/` | Other people, the player character, swept capsule checks and player health. `people/batches.ts` draws the crowd. | [People](docs/people.md), [Looking around](docs/game.md#looking-around) |
+| `src/services/` | Police (`police.ts`, `officers.ts`), fire engine (`fire.ts`) and ambulances (`ambulance.ts`): calls, crews, response phases. `garage.ts` plans the trips of police and ambulances, `footRoute.ts` the medics' walk (it needs the pedestrian network, also in a city without walkers). Stations are reserved first in `buildings/plan.ts`, on a lot whose bays all have a way out (`cars/serviceExit.ts`). The sandbox asks for all three with `servicesIfRoom`; other cities opt in per field. | [Fire station, police, ambulance](docs/game.md#fire-station), [Service exits](docs/cars.md#service-exits) |
+| `src/people/`, `src/player/` | Other people, the player character, swept capsule checks and player health (`player/health.ts`: damage is queued by whatever causes it and resolved last in a step, before food and missions). `people/batches.ts` draws the crowd. | [People](docs/people.md), [Looking around](docs/game.md#looking-around) |
 | `src/people/pedestrians/`, `src/people/settings.ts` | The town's walkers and their settings. | [Walkers](docs/walkers.md) |
 | `src/fuel/` | A shot fuel pump burns and blows up, the fire runs along the pumps, and the tanks explode in a huge fireball (`fuelModule.ts`, numbers in `fuel/settings.ts`). Uses `BlastModule.explode({ scale })`. | [Burning fuel station](docs/buildings.md#burning-fuel-station) |
 | `src/weapon/launcher.ts`, `launcherModel.ts`, `cast.ts`, `weapon/settings.ts`, `src/blast/` | The rocket launcher (loading and rockets, its model, what a shot meets first: `castShot`, which also finds far cars and bicycle frames whose body is off and parts of a building that was just hit, and `castSolid` for other rays that need them) and explosions: what they do to people and surroundings (`blastModule.ts`), the fireball (`fireball.ts`), fire and smoke (`particles.ts`), thrown pieces that stay (`scatter.ts`), numbers (`blast/settings.ts`). Buildings take the damage themselves (`BuildingsModule.damage`). | [Rocket launcher and explosions](docs/explosions.md) |
@@ -76,43 +78,10 @@ Read the page in the last column before changing what its row names.
 | `src/api/testApi.ts` | `window.mc`, the API tests and agents drive the game with. | [Test targets](docs/people.md#test-targets) |
 | `public/cities/*.json` | City files. | |
 | `Dockerfile`, `docker-compose.yml`, `deploy/nginx.conf` | The container on port 8102 (`npm run deploy`): Vite build, served by nginx. `.dockerignore` keeps `tests/` because the build typechecks it. | [Run in Docker](README.md#run-in-docker) |
-| `tests/unit/` | vitest, no browser. `tests/e2e/`: Playwright against the dev server, in groups (`groups.json`, one Playwright project each); `golden.spec.ts` checks that a whole town ends in the same state. `tests/perf/`: speed measurements, one at a time per machine (`lock.ts`): the crowd and a step, a big nuke, `baseline.spec.ts` (per module; `BASELINE_CASES` measures the `measure-*` scenarios of `src/scenarios/measure.ts` too), `profile.spec.ts` (per function), `local.spec.ts` (local events per city size) and `spatial.spec.ts` (the spatial index per cell size); `scripts/perf-compare.mjs` compares with `reference.json`. | [Performance plan](docs/plans/PERFORMANCE.md) |
+| `tests/unit/` | vitest, no browser. `tests/e2e/`: Playwright against the dev server, in groups (`groups.json`, one Playwright project each); `golden.spec.ts` checks that a whole town ends in the same state. `tests/perf/`: speed measurements, one at a time per machine (`scripts/machine-lock.mjs`): the crowd and a step, a big nuke, `baseline.spec.ts` (per module; `BASELINE_CASES` measures the `measure-*` scenarios of `src/scenarios/measure.ts` too), `profile.spec.ts` (per function), `local.spec.ts` (local events per city size) and `spatial.spec.ts` (the spatial index per cell size); `scripts/perf-compare.mjs` compares with `reference.json`. | [Performance plan](docs/plans/PERFORMANCE.md) |
 
 Code anywhere that moves, poses, loops over or reads the parts of people first needs
 [Drawing many people](docs/people.md#drawing-many-people).
-
-Drivers in `src/cars/traffic.ts` reserve a shared street during a bicycle overtake. The same
-clearance and abort checks apply to ordinary and service traffic.
-The bicycle module owns frame damage and dismounts. People keep their own hit zones, health
-and casualty events while mounted. Blast waves resolve the rider's injuries before removing
-the bicycle. Ambulance routes account for fallen frames.
-
-The optional police station reserves a base before other civic lots and exposes service bays to
-`src/services/police.ts`, which handles assignments, crew and response phases (see [Police station](docs/game.md#police-response)).
-
-Every service bay leaves through one exit, `src/cars/serviceExit.ts`: the station planner only takes a
-lot whose bays all have one, no street tree stands on it, and traffic keeps its stretch of road
-clear while a vehicle uses it (see [Service exits](docs/cars.md#service-exits)).
-Hospitals use the same garage route planner as police (`src/services/garage.ts`).
-`src/services/ambulance.ts` assigns injury calls to two vans, reserves intake bays and handles
-patient transport, stretcher damage and diversion. Medics use `src/services/footRoute.ts`
-and the pedestrian network even in cities without civilian walkers.
-Read [Ambulance pickup](docs/game.md#ambulance-pickup) before changing this service.
-
-An optional fire station reserves a taller bay and clear approach for a truck.
-`src/services/fire.ts` groups nearby fires, plans departures and alternate stops with bend-radius
-and full-vehicle clearance checks (a search spread over steps, `fire.response.searchPerStep`), traces the monitor's water against simulation colliders,
-and routes the engine back into its original bay after a call. A fire at the station can
-damage supports through the normal building fracture and collapse rules.
-See [Fire station](docs/game.md#fire-station).
-
-Civic lots include the town hall, library, church, mosque, fuel station, windmill, furniture store, grill, terrace and sculptures. Reservation runs in `src/buildings/plan.ts` before the ordinary lot mix.
-`src/buildings/publicSites.ts` draws civic fixtures and owns their colliders within BuildingsModule.
-Read [Public sites](docs/buildings.md#public-sites) before changing either.
-
-Player damage is queued by its producers and resolved in the final player-health module before
-food collection and mission evaluation. Structural hits use logical falling sections independent
-of Debris mesh lifetimes. See [Player health](docs/game.md#player-health).
 
 ## Rules
 
@@ -172,32 +141,17 @@ Pitfall: while grounded, never ask the character controller for a purely vertica
 Rapier lets it sink through the ground. Leave staying on the ground to snap-to-ground.
 For debugging, `window.mc.game` is the live `Game` (scene, physics, modules).
 
-## Plans for scale and destruction (not all built)
+## Performance and destruction
 
-- **Many things**: people are instanced already ([People](docs/people.md)). Cars and repeated props should follow the
-  same way. With thousands of people their state should move to flat typed arrays, and asleep or
-  far-away things should have no awake physics body.
-- **Built for explosions:** thrown pieces get no physics bodies; they fly a worked-out arc, then
-  lie still in one InstancedMesh ([explosions](docs/explosions.md)). Prefer that to Rapier bodies
-  for anything that only has to fall.
-- **Destruction**: when an object is hit hard enough, its instance is swapped for pieces, and
-  those become Rapier bodies. How it breaks depends on the object and on where and how hard it
-  was hit: fracture patterns around the impact point (several variants per object), loose parts
-  (doors, wheels, roofs), dents for small hits, ragdolls for people. Pieces sleep, go static
-  and fade within the detail level's budget. People are already built from named parts
-  (`personModel.ts`) for this: a person who is hit leaves `batches` and gets real meshes.
+- **Many things** are instanced ([People](docs/people.md#drawing-many-people), [Cars](docs/cars.md));
+  far-away and idle things have no awake physics body.
+- **Thrown pieces** get no physics bodies: they fly a worked-out arc and then lie still in one
+  InstancedMesh ([explosions](docs/explosions.md)).
+- **Destruction** swaps an instance for its pieces when it is hit; how it breaks depends on the
+  object and on where and how hard it was hit.
 
 ## Testing
 
-```bash
-npm run test:changed  # typecheck + the unit and browser tests for what changed
-npm run test:all      # typecheck + unit tests + all browser tests
-npm run perf          # speed measurements, printed as tables
-```
-
-Each checkout's browser tests start their own dev server on a port of its own
-(`playwright.config.ts`), beside any `npm run dev`. If something else holds that port the run fails:
-set `E2E_PORT` to another. Four spec files run at once (`E2E_WORKERS` changes that).
-
-Keep it to a few runs. Then ask the user to try it themselves (`npm run dev`) and say exactly
-what to do and what they should see.
+How much to test, and when: [AGENTS.md](AGENTS.md#testing). Each checkout's browser tests start their
+own dev server on a port of its own (`playwright.config.ts`), beside any `npm run dev`; if that port is
+taken, set `E2E_PORT`. Four spec files run at once (`E2E_WORKERS`).

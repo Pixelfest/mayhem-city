@@ -112,7 +112,7 @@ alone, without those of the page or of test calls between steps. Tests:
 ## Incidents
 
 What is going on where, so the simulation wakes the town up round it (simulation LOD, phase 4 of
-the [performance plan](plans/PERFORMANCE.md)). One register per world,
+the [performance plan](plans/archive/PERFORMANCE-LOG.md)). One register per world,
 `world.get('incidents')` (`src/incidents/registry.ts`, numbers in `incidents/settings.ts`, a city
 file changes them under `settings.incidents`). It also holds the fires (their strength and the fire
 engine reserved for them, see [Car damage](cars.md#damage)). Each incident has an id from one counter

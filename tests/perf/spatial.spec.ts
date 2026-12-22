@@ -5,7 +5,7 @@ import { test } from '@playwright/test';
  * real people, cars, buildings and plants of the sandbox (`SPATIAL_LOTS`, default 1200), timed per
  * cell size (`SPATIAL_CELLS`, default 8,16,32) for sorting the people into cells and for the queries
  * the game will ask, next to a scan of the whole list. µs per call, averaged over fixed points where
- * people are. Prints a table, asserts nothing. See docs/plans/PERFORMANCE.md ("Ontwerp fase 2").
+ * people are. Prints a table, asserts nothing. See docs/plans/archive/PERFORMANCE-LOG.md ("Ontwerp fase 2").
  */
 const LOTS = Number(process.env.SPATIAL_LOTS ?? 1200);
 const CELLS = (process.env.SPATIAL_CELLS ?? '8,16,32').split(',').map(Number);

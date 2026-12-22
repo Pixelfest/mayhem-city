@@ -6,7 +6,7 @@ import { test } from '@playwright/test';
  * `LOCAL_REPEAT` calls (four rounds) at fixed points over the town, in ms per call. The blasts are
  * high in the air (nothing in reach), so what they cost is only finding what is near. `soundscape`
  * is the look round the listener that runs every drawn frame. Prints a table, asserts nothing.
- * `LOCAL_LOTS=400,1200` (default) picks the sizes. See docs/plans/PERFORMANCE.md (phase 2).
+ * `LOCAL_LOTS=400,1200` (default) picks the sizes. See docs/plans/archive/PERFORMANCE-LOG.md (phase 2).
  *
  * The page is thrown away after: `traffic.blast` looks only at (x, z), so the blasts in the air still
  * stop the cars under them, and the fleeing car may knock people down. `expectNear` and

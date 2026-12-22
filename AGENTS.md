@@ -16,22 +16,32 @@ Its layout table names the page in `docs/` to read for the part you are changing
 npm install
 npx playwright install chromium   # once, for the browser tests
 npm run dev                        # http://localhost:5173, scenario picker at /scenarios.html
-npm run test:changed               # typecheck + unit and browser tests for what changed since main
-npm run test:all                   # everything: typecheck + vitest + all browser tests (~11 min)
-npx playwright test --project=vehicles   # one browser test group (tests/e2e/groups.json)
+npx playwright test golden <spec>  # the golden run plus the browser tests of what you changed
 npm run perf                       # speed measurements, see docs/plans/PERFORMANCE.md
 ```
 
-**Keep testing light.** While working, run the unit tests (`npx vitest run`), `npx playwright test
-golden`, and only the browser test group(s) of the area you changed (`npx playwright test
---project=<group>`, see `tests/e2e/groups.json`). `npm run test:changed` runs every group as soon as
-`src/core/` or another shared path changes, so it is not the loop to repeat. Run `npm run test:all`
-(~11 min) once, at the end of a piece of work that will be merged, not per small step. Never run
-browser tests or measurements while another session does: they share the machine, and the commit
-hook's unit tests time out on a loaded machine. A commit runs typecheck and unit tests itself
-(`.githooks/pre-commit`). Every new spec in `tests/e2e/`
-goes into one group in `tests/e2e/groups.json`. Browser tests start their own dev server (each
-checkout on its own port), and their screenshots go to `test-results/` (git-ignored).
+## Testing
+
+Testing locally is **light**; GitHub Actions runs the full suite on every push to `main` and every pull
+request (`.github/workflows/test.yml`).
+
+- **Browser tests: once per piece of work, by name.** Run `golden` when the simulation can have changed,
+  plus the one or few specs that cover the change (`tests/e2e/`). After a failure, rerun only that test.
+- **Unit tests: leave them to the commit hook** (typecheck + vitest; skipped when only documentation
+  changed). While building, run at most the one test file you are working on.
+- **Documentation and comments need no tests. Measure** (`npm run perf`) only when speed is
+  the point of the change.
+- **The full suite locally** (`npm run test:all`, ~11 min) only when the user asks for it.
+- Tests, measurements and commits wait for each other through one lock (`scripts/machine-lock.mjs`), so
+  a run that says it is waiting is fine: let it wait.
+- Every new spec goes into one group in `tests/e2e/groups.json`. Screenshots go to `test-results/`.
+
+### How to test
+
+Use the scenarios (`?scenario=…`, see `src/scenarios/`) and the `window.mc` test API
+(`src/api/testApi.ts`): seeded and on the simulation clock, so the same steps give the same result. Wait
+in game time. Need a new setup? Add a scenario rather than a one-off harness. Leave looks and feel to
+the user: ask them to try it in their browser, saying exactly what to do and what they should see.
 
 ## Privacy rules (treat this repository as public)
 
@@ -46,15 +56,6 @@ be personal information. This applies to every file, commit message, pull reques
 - If something private was given to you (in a prompt, an uploaded file, a log or a screenshot), use
   it only to do the work; don't copy it into the repo, a commit message or a PR. If you find private
   data already committed, stop and tell the user (it has to be removed from history too).
-
-## Testing
-
-Test with the scenarios (`?scenario=…`, see `src/scenarios/`) and the `window.mc` test API
-(`src/api/testApi.ts`): they are seeded and run on the simulation clock, so the same steps give the
-same result. Wait in game time, not wall-clock time. Need a new setup? Add a scenario rather than a
-one-off harness. Keep it to a few runs; don't fine-tune looks or feel through endless screenshot
-rounds. Then ask the user to try it in their browser, saying exactly what to do and what they should
-see.
 
 ## Conventions
 

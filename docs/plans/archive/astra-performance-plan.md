@@ -57,7 +57,7 @@ We hoeven dus niet vanaf nul te beginnen. Vooral de manier waarop deze optimalis
 
 ### Een belangrijk bestaand meetresultaat
 
-In [docs/game.md](D:/Github/mayhem-city/docs/game.md) staat een eerdere meting met 400 lots en 4000 voetgangers.
+In [docs/game.md](../../game.md) staat een eerdere meting met 400 lots en 4000 voetgangers.
 
 - Ongeveer **12 ms per simulatiestap**.
 - Na invoering van het step budget ongeveer **58 fps**.
@@ -77,9 +77,9 @@ Voor 60 fps hebben we slechts **16,67 ms per frame** beschikbaar. Als de simulat
 
 Relevante bestanden:
 
-- [carsModule.ts](D:/Github/mayhem-city/src/cars/carsModule.ts)
-- [traffic.ts](D:/Github/mayhem-city/src/cars/traffic.ts)
-- [pedestriansModule.ts](D:/Github/mayhem-city/src/people/pedestrians/pedestriansModule.ts)
+- [carsModule.ts](../../../src/cars/carsModule.ts)
+- [traffic.ts](../../../src/cars/traffic.ts)
+- [pedestriansModule.ts](../../../src/people/pedestrians/pedestriansModule.ts)
 
 De voetgangers hebben al een systeem waarbij groepen verder weg minder vaak worden bijgewerkt. Dit principe is nog niet consequent doorgevoerd naar alle andere systemen.
 
@@ -134,9 +134,9 @@ Vooral het laatste verdient aandacht vanwege de bestaande deterministische tests
 
 Relevante bestanden:
 
-- [buildingsModule.ts](D:/Github/mayhem-city/src/buildings/buildingsModule.ts)
-- [model.ts](D:/Github/mayhem-city/src/buildings/model.ts)
-- [buildings.md](D:/Github/mayhem-city/docs/buildings.md)
+- [buildingsModule.ts](../../../src/buildings/buildingsModule.ts)
+- [model.ts](../../../src/buildings/model.ts)
+- [buildings.md](../../buildings.md)
 
 Gebouwen worden momenteel samengevoegd in chunks van 100 meter. Er is een basislaag en een detaillaag.
 
@@ -210,7 +210,7 @@ Dit zou ik als een van de belangrijkste structurele verbeteringen zien.
 
 Op dit moment hebben gebouwen, voetgangers en verkeer ieder hun eigen ruimtelijke indeling of zoekstructuur. Andere onderdelen lopen nog regelmatig door complete verzamelingen heen.
 
-Een concreet voorbeeld is `panesWithin()` in [buildingsModule.ts](D:/Github/mayhem-city/src/buildings/buildingsModule.ts#L417).
+Een concreet voorbeeld is `panesWithin()` in [buildingsModule.ts](../../../src/buildings/buildingsModule.ts#L417).
 
 Wanneer een explosie plaatsvindt, loopt deze functie door alle gebouwen en hun ramen. Vervolgens wordt per raam gecontroleerd of de betreffende chunk dichtbij genoeg is.
 
@@ -280,7 +280,7 @@ De bestaande gespecialiseerde grids voor verkeer en voetgangers zou ik behouden 
 
 ## 🟠 D. Vegetatie is een interessante snelle winst
 
-Relevante code: [foliageModule.ts](D:/Github/mayhem-city/src/foliage/foliageModule.ts#L216)
+Relevante code: [foliageModule.ts](../../../src/foliage/foliageModule.ts#L216)
 
 De vegetatie heeft al instancing, afstandsafhankelijke modellen en frustum culling.
 
@@ -309,7 +309,7 @@ Dit lijkt me een goede eerste optimalisatie omdat het relatief geïsoleerd kan w
 
 ## 🟠 E. Auto's goedkoper tekenen en simuleren
 
-Relevante code: [carsModule.ts](D:/Github/mayhem-city/src/cars/carsModule.ts#L1353)
+Relevante code: [carsModule.ts](../../../src/cars/carsModule.ts#L1353)
 
 Een auto bestaat in de huidige rendering uit een carrosserie en vier afzonderlijke wielinstanties.
 
@@ -344,7 +344,7 @@ Vooral het onderscheid tussen simulatie en visuele synchronisatie is hier intere
 
 ## 🟠 F. Minder geheugenallocaties en garbage collection
 
-In onder andere [traffic.ts](D:/Github/mayhem-city/src/cars/traffic.ts#L212) worden regelmatig tijdelijke arrays, objecten en maps aangemaakt.
+In onder andere [traffic.ts](../../../src/cars/traffic.ts#L212) worden regelmatig tijdelijke arrays, objecten en maps aangemaakt.
 
 Een voorbeeld uit de huidige verkeerssimulatie:
 
@@ -448,7 +448,7 @@ Ik zou daarvoor nu al een aantal technische uitgangspunten vastleggen.
 
 ## A. Een centraal effectenbudget
 
-Momenteel staan er al diverse limieten in [detail.ts](D:/Github/mayhem-city/src/core/detail.ts). Dit kunnen we verder uitbreiden.
+Momenteel staan er al diverse limieten in [detail.ts](../../../src/core/detail.ts). Dit kunnen we verder uitbreiden.
 
 Iedere visuele effectsoort krijgt een budget en een prioriteit.
 
@@ -467,7 +467,7 @@ De werkelijke brand, schade en verspreiding blijven doorlopen.
 
 ## B. Meer effecten op de GPU uitvoeren
 
-De nuke gebruikt al GPU-gebaseerde effecten in [bits.ts](D:/Github/mayhem-city/src/nuke/bits.ts). Dat principe is interessant voor andere effecten.
+De nuke gebruikt al GPU-gebaseerde effecten in [bits.ts](../../../src/nuke/bits.ts). Dat principe is interessant voor andere effecten.
 
 Geschikte kandidaten:
 
@@ -564,7 +564,7 @@ Ik zou dit opsplitsen in afzonderlijke fases die we steeds kunnen meten en teste
 
 **Geschatte inspanning: 1–2 ontwikkeldagen**
 
-Eerst uitbreiden wat er al beschikbaar is in [tests/perf](D:/Github/mayhem-city/tests/perf).
+Eerst uitbreiden wat er al beschikbaar is in [tests/perf](../../../tests/perf).
 
 De huidige reguliere performancetest meet maximaal 400 lots en richt zich hoofdzakelijk op de CPU-tijd van de simulatie en de crowd-update. De browser gebruikt daarbij software-rendering. Voor een volledig beeld hebben we ook metingen op een echte GPU nodig.
 

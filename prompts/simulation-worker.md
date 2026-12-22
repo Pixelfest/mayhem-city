@@ -2,7 +2,7 @@
 
 Read `AGENTS.md`, `CONTEXT.md`, `docs/people.md`, `docs/walkers.md` and `docs/cars.md` first. Follow
 their rules: the clock rule, seeded variation, modules, detail budgets, scenarios + e2e tests,
-keeping docs current, and `npm run test:all` before calling it done.
+keeping docs current, and testing as `AGENTS.md` says.
 
 ## Goal
 Keep the main thread for what needs to respond at once or touch three.js:
@@ -89,7 +89,7 @@ use the overlay for numbers.)
    - how events go between threads;
    - how repeatability is kept and tested;
    - the risks.
-2. Then build it on a branch, one step at a time, keeping the game playable and `npm run test:all`
+2. Then build it on a branch, one step at a time, keeping the game playable and the tests that `AGENTS.md` asks for
    green after each step.
 3. After each step, report the main-thread frame time and the CPU and GPU use for:
    - `?scenario=town-buildings&people=10&lots=400`

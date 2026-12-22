@@ -1,6 +1,6 @@
 # MENU — startscherm, tests, opties en cheats
 
-Lees [werkafspraken](README.md), [GUNS](GUNS.md), [HEALTH](HEALTH.md), [MISSIE01](MISSIE01.md), [weergave](../game.md) en de huidige src/main.ts, src/menu.ts, scenarios.html en src/core/detail.ts.
+Lees [werkafspraken](README.md), [GUNS](GUNS.md), [HEALTH](HEALTH.md), [MISSIE01](MISSIE01.md), [weergave](../../game.md) en de huidige src/main.ts, src/menu.ts, scenarios.html en src/core/detail.ts.
 
 ## 1. Navigatie en beeld
 

@@ -68,7 +68,7 @@ export class AmbulanceService implements GameModule {
         this.units.push(bay.owner);
       }
     }
-    if (!this.units.length) throw new Error('Hospital needs a usable lane connection');
+    if (!this.units.length && !world.city.servicesIfRoom) throw new Error('Hospital needs a usable lane connection');
   }
 
   exercisePoint(): Point {

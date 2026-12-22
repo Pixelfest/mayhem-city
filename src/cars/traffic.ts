@@ -93,7 +93,7 @@ export interface Driver {
 }
 
 /**
- * Simulation LOD for traffic (phase 4 of docs/plans/PERFORMANCE.md): the clock's step and time, the
+ * Simulation LOD for traffic (phase 4 of docs/plans/archive/PERFORMANCE-LOG.md): the clock's step and time, the
  * level of a place (0 full, 1 edge, 2 far) and how often a driver there decides (`decideEvery`).
  * Everyone drives every step; only deciding (`decide`) is less often further away. Without one
  * (`step` in the unit tests) everyone decides every step.

@@ -1,6 +1,6 @@
 # MISSIE01 — één groen doelwit
 
-Lees [werkafspraken](README.md), [GUNS](GUNS.md), [mensen](../people.md), [wandelaars](../walkers.md) en [schade](../combat.md). De speler begint met uitsluitend het gewone pistool. Eén volwassen voetganger heeft een duidelijk groene huid. De speler moet die persoon vinden en met het pistool doden.
+Lees [werkafspraken](README.md), [GUNS](GUNS.md), [mensen](../../people.md), [wandelaars](../../walkers.md) en [schade](../../combat.md). De speler begint met uitsluitend het gewone pistool. Eén volwassen voetganger heeft een duidelijk groene huid. De speler moet die persoon vinden en met het pistool doden.
 
 ## Bouwstappen
 

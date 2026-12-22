@@ -470,11 +470,11 @@ export const SCENARIOS: Scenario[] = [
   {
     id: 'sandbox',
     title: 'Sandbox',
-    description: 'Start empty-handed at the town square. Walk up to the pistol, then look for the AK-47 and launcher around town.',
+    description: 'Start empty-handed at the town square. Walk up to the pistol, then look for the AK-47 and launcher around town. Police, ambulances and the fire engine answer what you do.',
     profile: 'sandbox',
     city: 'town-buildings',
     view: 'fps',
-    prepare: (city) => ({ ...city, publicSites: true }),
+    prepare: (city) => ({ ...city, publicSites: true, policeStation: true, fireStation: true, hospital: true, servicesIfRoom: true }),
     setup: (game) => {
       game.ground.grid.visible = false;
     },

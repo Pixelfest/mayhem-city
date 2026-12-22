@@ -305,11 +305,15 @@ export class PeopleModule implements GameModule {
     // The people whose feet are within reach of the line (the index), in list order.
     const end = from.clone().addScaledVector(direction, length);
     const ids = this.layer!.querySegment(from.x, from.z, end.x, end.z, 0, this.found);
-    if (this.world?.spatialAudit.on)
+    if (this.world?.spatialAudit.on) {
+      // The line stops at `end`: someone in line but beyond it cannot be hit, and the index leaves them out.
+      const line = new THREE.Line3(from, end);
       this.world.checkSpatial(ids, this.people.length, (id) => {
         const person = this.people[id];
-        return person !== shooter && !person.away && !person.gone && canBeWounded(person.kind) && inLine(person);
+        return person !== shooter && !person.away && !person.gone && canBeWounded(person.kind) && inLine(person) &&
+          line.closestPointToPoint(centre, true, along).distanceTo(centre) <= roomy(person);
       });
+    }
     let best: PersonHit | null = null;
     for (const id of ids) {
       const person = this.people[id];

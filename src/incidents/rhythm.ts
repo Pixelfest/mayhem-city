@@ -1,5 +1,5 @@
 /**
- * The rhythm of simulation LOD (phase 4 of docs/plans/PERFORMANCE.md): when an agent on a level acts,
+ * The rhythm of simulation LOD (phase 4 of docs/plans/archive/PERFORMANCE-LOG.md): when an agent on a level acts,
  * and how much time it then covers. Pure: no world, only the step counter and the clock's time.
  *
  * - An agent with period p acts in step N when (N + phase) mod p = 0, N = `world.clock.frame` and

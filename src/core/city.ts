@@ -176,6 +176,8 @@ export interface CityData {
   hospital?: boolean;
   /** Reserve a second receiving hospital with free emergency bays. */
   secondHospital?: boolean;
+  /** Leave out a requested station or hospital that fits on no lot (a small town), instead of refusing the city. */
+  servicesIfRoom?: boolean;
   plants?: PlantSpec[];
   /** Fixed positions override generated locations for these weapons. */
   pickups?: WeaponPickupSpec[];
@@ -289,6 +291,8 @@ export function validateCity(data: unknown): string[] {
     errors.push('fireStation: expected true or false');
   if (data.fireStation === true && data.publicSites !== true)
     errors.push('fireStation: requires publicSites');
+  if (data.servicesIfRoom !== undefined && typeof data.servicesIfRoom !== 'boolean')
+    errors.push('servicesIfRoom: expected true or false');
   if (data.publicSites !== undefined && typeof data.publicSites !== 'boolean')
     errors.push('publicSites: expected true or false');
   if (data.publicSites === true && ((!data.roads && !data.town) || (isObj(data.town) && data.town.buildings === false)))

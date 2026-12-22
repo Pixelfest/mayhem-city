@@ -1,7 +1,7 @@
 /**
  * The incident register (`registry.ts`): how far around each incident, and around the player, the
  * town counts as active, and how long an incident without an owner to close it lasts. Starting
- * values: the design of phase 4 (simulation LOD, docs/plans/PERFORMANCE.md) tunes them.
+ * values: the design of phase 4 (simulation LOD, docs/plans/archive/PERFORMANCE-LOG.md) tunes them.
  */
 export const INCIDENT_SETTINGS = {
   /** Cells within this distance (m) of the player are active. */

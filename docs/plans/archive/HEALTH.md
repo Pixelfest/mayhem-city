@@ -1,6 +1,6 @@
 # HEALTH — gezondheid, voedsel en sterven
 
-Lees [werkafspraken](README.md), [GUNS](GUNS.md), [POLICE](POLICE.md), [missie](MISSIE01.md), [camera](../game.md), [auto's](../cars.md), [explosies](../explosions.md) en [puin](../buildings.md).
+Lees [werkafspraken](README.md), [GUNS](GUNS.md), [POLICE](POLICE.md), [missie](MISSIE01.md), [camera](../../game.md), [auto's](../../cars.md), [explosies](../../explosions.md) en [puin](../../buildings.md).
 
 ## Bouwstappen
 

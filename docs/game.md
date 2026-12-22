@@ -252,8 +252,8 @@ first contact point and whether the water reached the fire.
 
 ## Police response
 
-The `police-station` scenario shows an opt-in police base with a public entrance and two garage
-bays. In `police-response`, the player's collider initially blocks the patrol's garage apron.
+The sandbox has a police station when the town has room for one. The `police-station` scenario
+shows the base with its public entrance and two garage bays. In `police-response`, the player's collider initially blocks the patrol's garage apron.
 Step to the side and watch the same sedan drive out, merge, pass the first bend and stop. The
 crew steps onto a clear part of the sidewalk and the sedan later returns to its own garage bay.
 
