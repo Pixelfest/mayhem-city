@@ -149,6 +149,8 @@ export const BUILDING_SETTINGS = {
     policeStation: { centralShare: 1, frontage: 24, front: 12, edge: 1.5, width: [18, 22] as [number, number] },
     /** Hospital frontage, forecourt and main wing width (m). */
     hospital: { centralShare: 1, frontage: 24, front: 12, edge: 1.5, width: [20, 23] as [number, number] },
+    /** No street tree within this distance of the ground a service vehicle drives over between its bay and the road (m, to the trunk's middle). */
+    exitTreeRoom: 0.7,
     /** Covered bays with a stretcher aisle and receiving doors (m). */
     emergency: { firstBay: 3.7, bayWidth: 4.1, depth: 8.5, height: 3.5, post: 0.3,
       lintel: 0.52, shutter: 0.25, stallDepth: 7, stallInset: 0.9, marking: 0.12,

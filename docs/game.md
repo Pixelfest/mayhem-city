@@ -211,7 +211,8 @@ roll and effective graphics settings appear in `mc.snapshot()`.
 In `fire-station`, the player starts on the apron and blocks the fire engine. Move sideways
 with **A** or **D**. The engine follows the shared traffic rules to its exercise stop. The
 route planner checks bend radii and samples the truck's oriented clearance against fixed
-scenery. The departure checks for people and vehicles, too.
+scenery. The departure checks for people and vehicles, too. It waits at the kerb until the road
+is free, and the traffic leaves it room ([Service exits](cars.md#service-exits)).
 In `fire-dispatch`, the engine combines nearby fire sources into one call and reserves
 the sources for that engine. It chooses a clear road stop within the monitor's reach.
 Once stopped, it aims the monitor and shows the stream and splashes at the first contact.
@@ -258,7 +259,8 @@ crew steps onto a clear part of the sidewalk and the sedan later returns to its 
 
 The police module plans legal directed road routes by travel time. The apron uses the vehicle's
 full-width collision shape when leaving or backing in. On the road, drivers use normal traffic
-spacing and junction rules. Street trees are kept clear of each garage exit. A stopped service
+spacing and junction rules. Street trees are kept clear of each garage exit, and other drivers
+leave a vehicle room to come out or back in ([Service exits](cars.md#service-exits)). A stopped service
 car remains a traffic obstacle. A lost garage
 blocks departure, and a lost vehicle stops its assignment and lets its crew out where possible.
 
@@ -282,7 +284,8 @@ person ID. It chooses the shortest offered drive, breaking ties by vehicle ID. A
 updates the same person's condition. A scare alone produces no call. Death cancels the call.
 
 The vehicles share the garage planner, lane traffic, emergency lights, siren and reverse
-parking with other services. Only one van leaves the forecourt at a time. Medics check
+parking with other services. A bay close to a junction may lead into the far lane
+([Service exits](cars.md#service-exits)). Only one van leaves the forecourt at a time. Medics check
 clearance, use sidewalk routes for longer walks, wait for traffic at crossings and replan
 as the patient moves.
 

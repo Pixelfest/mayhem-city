@@ -18,7 +18,7 @@ import type { WalkNetwork } from '../people/pedestrians/network';
 import type { PedestriansModule } from '../people/pedestrians/pedestriansModule';
 import { DEATHS } from '../people/deaths';
 import { deriveTown, KERB_OFFSET } from '../world/roads/derive';
-import { chaosCity, densePerLot, measureCity, startChaos } from './measure';
+import { chaosCity, densePerLot, measureCity, serviceTown, startChaos } from './measure';
 import { generateTown } from '../world/roads/voronoi';
 import type { Projection, ViewMode } from '../game/cameraRig';
 
@@ -939,6 +939,16 @@ export const SCENARIOS: Scenario[] = [
     view: 'fps',
     prepare: (city) => measureCity(city, densePerLot(city)),
     setup: (game) => { game.ground.grid.visible = false; },
+  },
+  {
+    id: 'service-exits',
+    title: 'Emergency vehicles leave their stations',
+    description: 'A busy town with a police station, a fire station and one hospital, and calls for all three from the start: the vehicles leave their bays, wait at the kerb for a gap in the traffic and drive off. Add &lots=800 or &lots=1200 for a large town; V for the top view.',
+    profile: 'sandbox',
+    city: 'town-buildings',
+    view: 'fps',
+    prepare: serviceTown,
+    setup: (game) => startChaos(game, false, false),
   },
   {
     id: 'measure-chaos',

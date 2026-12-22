@@ -699,7 +699,8 @@ export function planTown(town: Town, s: BuildingSettings, zones: ZoneSettings, s
   return planTownLayout(town, s, zones, seed, specs).lots;
 }
 
-export function planTownLayout(town: Town, s: BuildingSettings, zones: ZoneSettings, seed: number, specs: BuildingSpec[] = [], publicSites = false, protectedPoints: Point[] = [], policeStation = false, fireStation = false, hospital = false, secondHospital = false) {
+export function planTownLayout(town: Town, s: BuildingSettings, zones: ZoneSettings, seed: number, specs: BuildingSpec[] = [], publicSites = false, protectedPoints: Point[] = [], policeStation = false, fireStation = false, hospital = false, secondHospital = false,
+  reachesRoad: (stall: ServiceStall) => boolean = () => true) {
   const byLot = new Map<string, BuildingSpec>();
   for (const spec of specs) {
     const lot = spec.lot !== undefined ? town.lots.find((l) => l.id === spec.lot) : town.lots.find((l) => contains(l.points, [spec.at!.x, spec.at!.z]));
@@ -709,7 +710,7 @@ export function planTownLayout(town: Town, s: BuildingSettings, zones: ZoneSetti
     byLot.set(lot.id, spec);
   }
   const { reserved, skipped } = publicSites
-    ? reservePublicLots(town, s, zones, seed, byLot, protectedPoints, policeStation, fireStation, hospital, secondHospital)
+    ? reservePublicLots(town, s, zones, seed, byLot, protectedPoints, policeStation, fireStation, hospital, secondHospital, reachesRoad)
     : { reserved: new Map<string, LotPlan>(), skipped: [] };
   const lots = town.lots.map((lot) => {
     const spec = byLot.get(lot.id);
@@ -761,7 +762,8 @@ function terraceFurniture(frame: Frame, centre: Point, settings: BuildingSetting
   return result;
 }
 
-function reservePublicLots(town: Town, s: BuildingSettings, zones: ZoneSettings, seed: number, manual: ReadonlyMap<string, BuildingSpec>, protectedPoints: Point[], policeStation: boolean, fireStation: boolean, hospital: boolean, secondHospital: boolean) {
+function reservePublicLots(town: Town, s: BuildingSettings, zones: ZoneSettings, seed: number, manual: ReadonlyMap<string, BuildingSpec>, protectedPoints: Point[], policeStation: boolean, fireStation: boolean, hospital: boolean, secondHospital: boolean,
+  reachesRoad: (stall: ServiceStall) => boolean) {
   const settings = s.publicSites;
   const squares = town.blocks.filter((block) => block.use === 'square').map((block) => centroid(block.inner));
   const candidates = town.lots.filter((lot) => !manual.has(lot.id) && !protectedPoints.some((q) => contains(lot.points, q)))
@@ -881,6 +883,8 @@ function reservePublicLots(town: Town, s: BuildingSettings, zones: ZoneSettings,
             marks.push(line(toWorld(frame, x, depth - p.stallInset), toWorld(frame, x, depth - p.stallInset - p.stallDepth), p.marking));
           }
         }
+        // On a very short street a vehicle has no room to join the traffic: another lot then.
+        if (!serviceStalls.every(reachesRoad)) continue;
         box(kind === 'hospital' ? 'hospital-sign' : kind === 'fire-station' ? 'fire-sign' : 'station-sign', 0, -p.signDepth / 2, p.signWidth, p.signDepth, p.signBottom, p.signBottom + p.signHeight,
           building.colors.accent, { wall: [at[0], p.signBottom, at[1]] });
         const frontWidth = rect.s1 - rect.s0;

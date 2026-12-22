@@ -34,6 +34,13 @@ export function centroid(p: readonly Point[]): Point {
   return Math.abs(sum) < 1e-9 ? p[0] : [x / (3 * sum), z / (3 * sum)];
 }
 
+/** Distance from a point to the piece of line from `a` to `b`. */
+export function distanceToLine(p: Point, a: Point, b: Point): number {
+  const dx = b[0] - a[0], dz = b[1] - a[1];
+  const k = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / (dx * dx + dz * dz || 1)));
+  return Math.hypot(p[0] - a[0] - dx * k, p[1] - a[1] - dz * k);
+}
+
 export function contains(p: readonly Point[], q: Point): boolean {
   let inside = false;
   for (let i = 0, j = p.length - 1; i < p.length; j = i++) {

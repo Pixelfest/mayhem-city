@@ -148,6 +148,11 @@ three levels of simulation LOD), `lod-wake` (the same town: something far away w
 `lod-flee` (a car flees into a street far from you and runs down the people in its lane; its
 flight wakes the cells along its way, with `&grid=1` the orange cells follow it).
 
+[`service-exits`](./?scenario=service-exits&seed=1&lots=800) is a busy town with a police station,
+a fire station and a hospital, all called out at the start: press V for the top view and watch the
+vehicles wait at the kerb for the traffic to make room, then drive off. With
+[`&lots=1200`](./?scenario=service-exits&seed=1&lots=1200) it is the largest town.
+
 The measuring scenarios are the sandbox's town with only part of what lives in it, or with trouble
 all over it; add `&lots=800&seed=1` for the size the measurements use:
 [`measure-buildings`](./?scenario=measure-buildings&seed=1&lots=800) (no people, no cars),

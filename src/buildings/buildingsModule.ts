@@ -22,10 +22,13 @@ import type { RoadsModule } from '../world/roads/roadsModule';
 import { ROAD_SETTINGS } from '../world/roads/settings';
 import { zoneSettings } from '../world/zones';
 import { buildBuilding, Mesher, paneMatrix, topOf, type Pane } from './model';
-import { planTownLayout, type BuildingPlan, type LotPlan, type PublicSiteKind } from './plan';
+import { planTownLayout, type BuildingPlan, type LotPlan, type PublicSiteKind, type ServiceStall } from './plan';
 import { PublicSites } from './publicSites';
 import { BUILDING_SETTINGS, type BuildingSettings } from './settings';
 import { SOUND_SETTINGS } from '../audio/settings';
+import { buildLaneLines, type LaneLines } from '../cars/lanes';
+import { serviceExit, serviceStyle, sweep, type ServiceExit } from '../cars/serviceExit';
+import { CAR_SETTINGS, carLength, type CarSettings } from '../cars/settings';
 
 /** What a bullet that hits a building did: which building, glass or wall, and whether it left a mark. */
 export interface BuildingHit {
@@ -243,7 +246,8 @@ export class BuildingsModule implements GameModule {
     const city = world.city;
     const protectedPoints = [...(city.pickups ?? []), ...(city.food ?? []), ...(city.plants ?? []), ...(city.cars ?? []), city.player, ...(city.pickupStart ? [city.pickupStart] : [])];
     const layout = planTownLayout(town, this.settings, zoneSettings(city), world.seed, city.buildings, city.publicSites,
-      protectedPoints.map(({ x, z }) => [x, z]), city.policeStation, city.fireStation, city.hospital, city.secondHospital);
+      protectedPoints.map(({ x, z }) => [x, z]), city.policeStation, city.fireStation, city.hospital, city.secondHospital,
+      (stall) => this.exitOf(stall) !== null);
     if (city.hospital && layout.skipped.includes('hospital'))
       throw new Error('Invalid city file: hospital needs room for two emergency bays');
     if (city.fireStation && layout.skipped.includes('fire-station'))
@@ -385,9 +389,32 @@ export class BuildingsModule implements GameModule {
     return this.lots.flatMap((l) => l.plants);
   }
 
-  /** Driveways keep street trees away (PlantSource). */
+  /** Driveways keep street trees away, and so does the way out of every service bay (PlantSource). */
   keepClear(): Clearance[] {
-    return this.lots.flatMap((l) => l.clear);
+    return [...this.lots.flatMap((l) => l.clear), ...this.serviceExits()];
+  }
+
+  /** Where the lanes run, for the service bays: the cars and their whole lane graph come later. */
+  private roadLanes: { settings: CarSettings; lines: LaneLines } | null = null;
+
+  /** The way out of a service bay onto the road. */
+  private exitOf(stall: ServiceStall): ServiceExit | null {
+    if (!this.roadLanes) {
+      const town = this.world.modules.find((m): m is RoadsModule => m.id === 'roads')!.town!;
+      const settings = mergeSettings(CAR_SETTINGS, this.world.city.settings?.cars, 'settings.cars');
+      this.roadLanes = { settings, lines: buildLaneLines(town.graph, settings) };
+    }
+    return serviceExit(this.roadLanes.lines, stall, this.roadLanes.settings);
+  }
+
+  /** The ground each service vehicle drives over between its bay and the road: round spots, close together. */
+  private serviceExits(): Clearance[] {
+    return this.lots.flatMap((l) => l.publicSite?.serviceStalls ?? []).flatMap((stall) => {
+      const exit = this.exitOf(stall);
+      const design = this.roadLanes!.settings.models[serviceStyle(stall.id)];
+      const r = design.width / 2 + this.settings.publicSites.exitTreeRoom;
+      return exit ? sweep(exit.path, carLength(design)).map(({ x, z }) => ({ x, z, r })) : [];
+    });
   }
 
   applyDetail(detail: DetailSettings): void {

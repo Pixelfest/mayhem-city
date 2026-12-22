@@ -24,7 +24,9 @@ depends only on the seed, its own id and shape, and the town's radius, like the 
   rectangles.
 - **The rest of the lot:** garden (houses: hedge, path, maybe a driveway that street trees keep
   clear of), park, car park (bays in rows) or paving, and their plants, which the foliage module
-  plants (`plantsWanted`, `keepClear`).
+  plants (`plantsWanted`, `keepClear`; that also keeps street trees off the service exits).
+- **Emergency stations** only take a lot where every bay has a way onto the road
+  ([Service exits](cars.md#service-exits)); on a very short street there is none.
 - **Parking spots** (`LotPlan.parking`): every bay of a car park (2.9 by 6.3 m with a 6.5 m aisle,
   so the biggest cars fit with room for their doors; nose toward the row it backs onto) and a house's driveway when it is long enough for a car (reversed in, nose to the street).
   The cars module parks town cars on them ([Cars](cars.md)).

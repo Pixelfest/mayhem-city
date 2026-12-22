@@ -140,10 +140,28 @@ later. Damage: see [Damage](#damage) below.
   `Driver.rush`: up to `traffic.service.speed` (80 km/h) on a lane, bends `service.turn` times as
   fast as the junction limit, speeding up at `service.accel`. Unlike a fleeing driver they keep the
   junction and crossing rules and brake as usual.
+- <a id="service-exits"></a>**Service exits** (`serviceExit.ts`, pure): the way out of a bay joins the lane in front of it, or
+  crosses to the lane the other way when the near one ends at a junction before the vehicle would
+  stand straight in it. If neither has room, the fire engine may join sooner in a tighter turn
+  (`fireEngine.minTurnReach`, never under `turnRadius`). The station planner skips a lot when one of
+  its bays has no exit ([Buildings](buildings.md)), and street trees stay off the ground it drives
+  over ([Foliage](foliage.md)).
+- **Keeping a service exit clear** (`Traffic.keepClear`, numbers in `traffic.keepClear`): while a
+  vehicle leaves its bay or backs into it, the others stay out of the stretch of road it swings
+  over. Who can still stop before it does (cause `service`), who is in it drives on out. Where there
+  is no room to wait between a junction and the stretch, a driver waits before the junction. One
+  vehicle at a time holds a lane. The vehicle waits at the kerb (`hold`), clear of both lanes, until the
+  stretch is empty: a nose in the lane beside a standing queue locked both, the queue braking for the
+  nose and the vehicle blocked by the queue. After `turn` seconds at the kerb behind a jam it lets
+  the others go first for as long. If a wall, tree or other solid thing blocks it, nobody waits for
+  it. A returning vehicle gets the room once it is the next to arrive (`CarsModule.headHome`), so
+  no one stops right behind it where it has to back in.
 - The roof light bar sits at `CarDesign.barAt` (from the front bumper): over the cab on the
   ambulance and the fire engine, in the middle of the roof otherwise. The flashing box uses the same
   place. The ambulance has a cross on both sides of its load space.
-- Tests: `mc.cars()`, `snapshot().cars`, `mc.traffic()`; unit tests in `tests/unit/traffic.test.ts`
+- Tests: `mc.cars()`, `snapshot().cars`, `mc.traffic()`; `tests/unit/serviceExit.test.ts` (every
+  station exit in ten towns of 60 to 1200 lots: there is one, and no tree on it; a patrol car and a
+  queue), `tests/e2e/serviceExits.spec.ts`, unit tests in `tests/unit/traffic.test.ts`
   (simulation LOD: a queue at a junction across the levels, a zebra, waking, the safety net),
   `tests/e2e/lod.spec.ts` (traffic 1/2/4, fleeing, and shots at a far car and a far bicycle frame
   without a body hit the same part as with one).

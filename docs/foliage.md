@@ -10,7 +10,8 @@ The plant library (`src/foliage/`) is for the whole city, on lots and off them.
 - **Planting:** `foliage.plant({ species, x, z, seed })`, from the city file (`plants`), from other
   modules added before foliage (`PlantSource.plantsWanted`: the lots), park blocks and street trees
   (core and inner ring, trunk 0.55 m in from the kerb in a 1 m square of soil, `pit`, so a 2 m
-  sidewalk keeps about 1.3 m to walk; clear of junctions, doors and driveways). Trunks are thin
+  sidewalk keeps about 1.3 m to walk; clear of junctions, doors, driveways and the whole way a
+  service vehicle drives between its bay and the road, `publicSites.exitTreeRoom`). Trunks are thin
   (`trunkBase`, `trunkPerMetre`): a thick one took up the middle of the sidewalk.
   `maxTrees` / `maxBushes` cap them.
 - **Drawing:** two InstancedMeshes per variant (near and far); `sync` (once per drawn frame, only

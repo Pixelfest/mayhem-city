@@ -833,6 +833,11 @@ sandbox heeft geen kazerne, bureau of ziekenhuis: een uitruk zat er niet in. De 
   ziekenhuizen** (met één kwam er in de proef bij 800 lots geen ambulance uit) en **de straatbomen
   binnen 12 m van de uitrit van de kazerne gekapt** (bij 1200 lots, seed 1, staat er een in de bocht
   en kan de brandweer nooit weg).
+  *Later opgelost (22-12-2026):* uitritten van stations blijven vrij van bomen, elke stalling heeft een
+  weg naar de rijbaan en het verkeer houdt ruimte vrij (zie [Service exits](../cars.md#service-exits)), ook
+  voor de patrouillewagen hieronder. Beide hulpmiddelen staan nog in het scenario, zodat de gemeten stad
+  dezelfde opzet houdt. De voertuigen rijden nu wel anders, dus chaos-metingen van vóór deze wijziging
+  zijn niet zonder meer vergelijkbaar; er is nog niet opnieuw gemeten.
 - *Wat er tijdens de gemeten stappen gebeurde* (600 stappen): steeds vijf branden en een vluchtende auto
   (~103 m). 800 lots: brandweer onderweg (11 m), twee ambulances (16 en 19 m), patrouillewagen (8 m).
   1200 lots: brandweer onderweg (45 m), twee ambulances (16 en 22 m); **de patrouillewagen staat vast**

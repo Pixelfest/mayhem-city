@@ -4,7 +4,8 @@ import type { BuildingsModule } from '../buildings/buildingsModule';
 import type { ServiceStall } from '../buildings/plan';
 import type { CarsModule, Car } from '../cars/carsModule';
 import { ClearRoutes, finish } from '../cars/clearRoutes';
-import { findLaneRoute, garageExitPath, laneAtFrontage, nearbyLanePositions, pointAt, type LanePosition, type Segment } from '../cars/lanes';
+import { findLaneRoute, nearbyLanePositions, pointAt, type LanePosition } from '../cars/lanes';
+import { serviceExit, type ServiceExit } from '../cars/serviceExit';
 import type { CombatEvent } from '../core/combatEvents';
 import { dist, type Point } from '../core/geometry2d';
 import type { GameModule } from '../core/module';
@@ -23,9 +24,7 @@ interface Bay {
   hospital: string;
   door: Point;
   stall: ServiceStall;
-  connection: LanePosition;
-  merge: LanePosition;
-  apron: Segment;
+  exit: ServiceExit;
   owner?: Ambulance;
 }
 
@@ -53,18 +52,15 @@ export class AmbulanceService implements GameModule {
       if (!building || publicSite?.kind !== 'hospital') continue;
       for (const stall of publicSite.serviceStalls ?? []) {
         const angle = stall.facing * Math.PI / 180;
-        const connection = laneAtFrontage(lanes, stall.exit, [Math.sin(angle), -Math.cos(angle)]);
-        if (!connection) continue;
-        const merge = { lane: connection.lane, s: connection.s + this.cars.settings.police.turnReach };
-        if (merge.s >= lanes.segments[merge.lane].length) continue;
+        const exit = serviceExit(lanes, stall, this.cars.settings);
+        if (!exit) continue;
         const e = this.buildings.settings.publicSites.emergency;
         const lateral = Math.sign((building.door.x - stall.at[0]) * Math.cos(angle) +
           (building.door.z - stall.at[1]) * Math.sin(angle)) * e.aisle;
         const depth = e.stallDepth / 2 + e.stallInset - this.settings.handle - e.signDepth;
         const door: Point = [stall.at[0] + lateral * Math.cos(angle) - depth * Math.sin(angle),
           stall.at[1] + lateral * Math.sin(angle) + depth * Math.cos(angle)];
-        const bay: Bay = { hospital: building.id, door, stall, connection, merge,
-          apron: garageExitPath(lanes, stall.at, stall.exit, merge) };
+        const bay: Bay = { hospital: building.id, door, stall, exit };
         this.bays.push(bay);
         const car = this.cars.cars.find(c => c.id === publicSite.id + '-' + stall.id);
         if (!car) continue;
@@ -77,7 +73,7 @@ export class AmbulanceService implements GameModule {
 
   exercisePoint(): Point {
     const lanes = this.cars.lanes!;
-    const link = lanes.segments[this.units[0].bay.connection.lane].next[0];
+    const link = lanes.segments[this.units[0].bay.exit.connection.lane].next[0];
     const road = lanes.segments[lanes.segments[link].next[0]];
     const { p, d } = pointAt(road, road.length / 2);
     return [p[0] - d[1] * this.settings.sidewalk, p[1] + d[0] * this.settings.sidewalk];
@@ -258,7 +254,7 @@ class Ambulance {
   offer(patient: Person) {
     if (!this.available) return null;
     for (const stop of this.stops(patient)) {
-      const trip = planGarageTrip(this.fleet.buildings, this.cars, this.bay.hospital, this.car, this.bay.connection, stop, this.routeFor);
+      const trip = planGarageTrip(this.fleet.buildings, this.cars, this.bay.hospital, this.car, this.bay.exit, stop, this.routeFor);
       if (!trip || !this.routeFor(stop, trip.merge)) continue;
       const meeting = this.meetingAt(patient, stop);
       if (meeting) return { trip, meeting };
@@ -280,14 +276,15 @@ class Ambulance {
   private tryDeparture(): void {
     const trip = this.departure;
     if (!trip || this.apronBusy()) return;
-    if (!this.open() || !this.cars.queueDeparture(this.car, this.bay.apron, trip.merge, trip.segments, trip.to, () => this.open()))
+    if (!this.open() || !this.cars.queueDeparture(this.car, this.bay.exit.path, trip.merge, trip.segments, trip.to, () => this.open()))
       return this.fail();
     this.departure = undefined;
   }
 
-  private apronBusy(): boolean {
+  /** Whether the other van uses the forecourt; `moving`: one still waiting in its bay does not count, it waits for this one. */
+  private apronBusy(moving = false): boolean {
     return this.fleet.units.some(other => other !== this && other.bay.hospital === this.bay.hospital &&
-      this.cars.departurePhase(other.car));
+      (moving ? this.cars.departurePhase(other.car) === 'leaving' : this.cars.departurePhase(other.car)));
   }
 
   private open(bay = this.bay): boolean {
@@ -439,16 +436,16 @@ class Ambulance {
     const driver = this.car.driver;
     if (this.retry > 0 || this.cars.departurePhase(this.car) || (driver && driver.v >= 0.1)) return;
     this.retry = this.settings.retry;
-    const from = driver ? { lane: driver.seg, s: driver.s } : this.bay.merge;
+    const from = driver ? { lane: driver.seg, s: driver.s } : this.bay.exit.merge;
     const options = this.fleet.bays.flatMap(bay => {
       if ((bay.owner && bay.owner !== this) || !this.open(bay)) return [];
-      const route = this.routeFor(from, bay.merge);
+      const route = this.routeFor(from, bay.exit.merge);
       return route ? [{ bay, route }] : [];
     });
     options.sort((a, b) => Number(a.bay !== this.bay) - Number(b.bay !== this.bay) || a.route.seconds - b.route.seconds);
     for (const { bay, route } of options) {
-      const assigned = driver ? this.cars.traffic?.assign(driver, route.segments, bay.merge)
-        : !this.apronBusy() && this.cars.queueDeparture(this.car, this.bay.apron, from, route.segments, bay.merge);
+      const assigned = driver ? this.cars.traffic?.assign(driver, route.segments, bay.exit.merge)
+        : !this.apronBusy() && this.cars.queueDeparture(this.car, this.bay.exit.path, from, route.segments, bay.exit.merge);
       if (!assigned) continue;
       if (bay !== this.bay) {
         this.bay.owner = undefined;
@@ -457,6 +454,7 @@ class Ambulance {
         this.reroutes++;
       }
       this.phase = 'aboard';
+      this.cars.headHome(this.car, bay.exit.path);
       this.cars.setEmergency(this.car, !!this.patient, true);
       return;
     }
@@ -556,7 +554,7 @@ class Ambulance {
         return;
       }
       if (this.phase === 'aboard') {
-        if (driver?.cause === 'destination' && !this.apronBusy() && this.cars.backIntoStall(car, this.bay.apron)) {
+        if (driver?.cause === 'destination' && !this.apronBusy(true) && this.cars.backIntoStall(car, this.bay.exit.path)) {
           this.phase = 'parking';
           this.cars.setEmergency(car, false, false);
         }

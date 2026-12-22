@@ -71,6 +71,9 @@ export interface LaneGraph {
   junctions: Map<string, Junction>;
 }
 
+/** The lanes alone, without what joins them (`buildLaneLines`). */
+export type LaneLines = Pick<LaneGraph, 'segments' | 'lanes'>;
+
 const sub = (a: Point, b: Point): Point => [a[0] - b[0], a[1] - b[1]];
 const add = (a: Point, b: Point, k = 1): Point => [a[0] + b[0] * k, a[1] + b[1] * k];
 const dot = (a: Point, b: Point) => a[0] * b[0] + a[1] * b[1];
@@ -217,16 +220,15 @@ function overlap(seg: Segment, c: Crossing): [number, number] | null {
 }
 
 /**
- * The lanes, links, crossings and junctions of a road graph. `jaywalks` are the mid-block crossings
- * walkers use (from their network), as the middle of each and its direction across the road.
+ * Only the lanes and bicycle tracks of a road graph, with the ids they have in `buildLanes`: a tenth
+ * of the work, for whoever needs to know where the lanes run before the cars are there.
  */
-export function buildLanes(graph: RoadGraph, s: CarSettings, jaywalks: { centre: Point; across: Point; halfAcross?: number }[] = []): LaneGraph {
+export function buildLaneLines(graph: RoadGraph, s: CarSettings): LaneLines {
   const t = s.traffic;
   const at = new Map(graph.nodes.map((n) => [n.id, [n.x, n.z] as Point]));
   const next = neighbours(graph);
   const ends = streetEnds(graph);
   const segments: Segment[] = [];
-  const blank = { next: [], crossings: [], street: -1, to: '', reverse: -1, node: '', from: -1, turn: 'straight' as Turn, junction: false };
 
   /** How far a street is kept back from a bend that is no junction: room for the curve. */
   const bendTrim = (id: string): number => {
@@ -276,6 +278,22 @@ export function buildLanes(graph: RoadGraph, s: CarSettings, jaywalks: { centre:
       segments[back].reverse = forward;
     }
   });
+  return { segments, lanes };
+}
+
+/** What a lane or link has before it is filled in. */
+const blank = { next: [], crossings: [], street: -1, to: '', reverse: -1, node: '', from: -1, turn: 'straight' as Turn, junction: false };
+
+/**
+ * The lanes, links, crossings and junctions of a road graph. `jaywalks` are the mid-block crossings
+ * walkers use (from their network), as the middle of each and its direction across the road.
+ */
+export function buildLanes(graph: RoadGraph, s: CarSettings, jaywalks: { centre: Point; across: Point; halfAcross?: number }[] = []): LaneGraph {
+  const t = s.traffic;
+  const at = new Map(graph.nodes.map((n) => [n.id, [n.x, n.z] as Point]));
+  const next = neighbours(graph);
+  const ends = streetEnds(graph);
+  const { segments, lanes } = buildLaneLines(graph, s);
 
   // Links: from every lane into a node to every lane out of it, except straight back.
   const into = new Map<string, number[]>();
@@ -350,7 +368,7 @@ export function buildLanes(graph: RoadGraph, s: CarSettings, jaywalks: { centre:
 }
 
 /** The lane nearest to a point whose direction is within 60° of `heading`, and how far along it. */
-export function nearestLane(g: LaneGraph, x: number, z: number, heading: Point, bicycle = false): { lane: number; s: number } | null {
+export function nearestLane(g: LaneLines, x: number, z: number, heading: Point, bicycle = false): { lane: number; s: number } | null {
   let best: { lane: number; s: number } | null = null;
   let near = Infinity;
   for (const id of g.lanes) {
@@ -431,7 +449,7 @@ export function findLaneRoute(
 }
 
 /** Entry point from a roadside apron, on the nearer of the two traffic directions. */
-export function laneAtFrontage(graph: LaneGraph, gate: Point, outward: Point): LanePosition | null {
+export function laneAtFrontage(graph: LaneLines, gate: Point, outward: Point): LanePosition | null {
   const tangent = rightOf(outward);
   const a = nearestLane(graph, gate[0], gate[1], tangent);
   const b = nearestLane(graph, gate[0], gate[1], [-tangent[0], -tangent[1]]);
@@ -442,7 +460,7 @@ export function laneAtFrontage(graph: LaneGraph, gate: Point, outward: Point): L
 }
 
 /** Drive straight out of the bay, then turn into the frontage lane. */
-export function garageExitPath(graph: LaneGraph, stall: Point, gate: Point, merge: LanePosition): Segment {
+export function garageExitPath(graph: LaneLines, stall: Point, gate: Point, merge: LanePosition): Segment {
   const lane = graph.segments[merge.lane];
   const destination = pointAt(lane, merge.s);
   const pts = [stall, ...curve(gate, unit(sub(gate, stall)), destination.p, destination.d, 20)];

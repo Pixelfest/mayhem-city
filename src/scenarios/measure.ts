@@ -28,6 +28,9 @@ export function measureCity(city: CityData, perLot?: number, carsPerLot?: number
 /** Walkers per lot for a crowd of about 8,000 (10 at 800 lots; the most a lot can have). */
 export const densePerLot = (city: CityData): number => Math.max(1, Math.min(10, Math.round(8000 / (city.town?.lots ?? 800))));
 
+/** The same town with one hospital, as a player would get it (`service-exits`). */
+export const serviceTown = (city: CityData): CityData => ({ ...chaosCity(city), secondHospital: false });
+
 /** The town of the chaos scenarios: the sandbox with a police station, a fire station and two hospitals. */
 export const chaosCity = (city: CityData): CityData =>
   ({ ...measureCity(city), policeStation: true, fireStation: true, hospital: true, secondHospital: true });
@@ -40,7 +43,10 @@ const CHAOS = {
   patients: 4,
   /** Every this many seconds: you shoot (the police keeps coming) and the fleeing driver panics again. */
   every: 5,
-  /** Trees this near (m) the fire station's exit are felled, so the engine can turn out of its bay. */
+  /**
+   * Trees this near (m) the fire station's exit are felled. The engine no longer needs it (station
+   * exits are kept free of trees); it stays so the measured town is the same as in earlier measurements.
+   */
   clearTrees: 12,
   /** A fleeing car that got less far than this (m) in that time is stuck: another one takes over. */
   stuck: 5,
@@ -72,7 +78,7 @@ export class ChaosDirector implements GameModule {
   /** Buildings the director damaged (the variant with wrecks). */
   private damaged: string[] = [];
 
-  constructor(private readonly game: Game, private readonly withWrecks: boolean) {
+  constructor(private readonly game: Game, private readonly withWrecks: boolean, private readonly fellTrees = true) {
     const radius = townRadius(game.world.city.town?.lots ?? 200);
     const around = (angle: number, share: number): [number, number] =>
       [Math.cos(angle) * radius * share, Math.sin(angle) * radius * share];
@@ -135,7 +141,7 @@ export class ChaosDirector implements GameModule {
     }
   }
 
-  /** In some towns a street tree stands in the fire engine's turn: it would never leave. */
+  /** Fells the trees round the fire station's exit (`CHAOS.clearTrees`). */
   private clearExit(): void {
     const exit = this.game.buildings.lots.find((l) => l.publicSite?.kind === 'fire-station')?.publicSite?.serviceStalls?.[0]?.exit;
     if (!exit) return;
@@ -166,7 +172,7 @@ export class ChaosDirector implements GameModule {
   update(dt: number): void {
     if (!this.started) {
       this.started = true;
-      this.clearExit();
+      if (this.fellTrees) this.clearExit();
       this.injure();
       // The fire farthest from the station first: the engine is on its way the longest.
       const station = this.game.buildings.lots.find((l) => l.publicSite?.kind === 'fire-station')?.publicSite?.at;
@@ -232,7 +238,8 @@ export class ChaosDirector implements GameModule {
   dispose(): void {}
 }
 
-export async function startChaos(game: Game, withWrecks = false): Promise<void> {
+/** `fellTrees` false: leaves the trees round the fire station alone (`service-exits`). */
+export async function startChaos(game: Game, withWrecks = false, fellTrees = true): Promise<void> {
   game.ground.grid.visible = false;
-  await game.world.add(new ChaosDirector(game, withWrecks));
+  await game.world.add(new ChaosDirector(game, withWrecks, fellTrees));
 }

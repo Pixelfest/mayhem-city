@@ -255,6 +255,8 @@ export const CAR_SETTINGS = {
     monitorAt: 0.13, monitorHeight: 0.32, monitorRadius: 0.15, barrelLength: 0.54, barrelWidth: 0.12,
     /** Garage speed and reach, full-pose sampling interval, and minimum centreline turn radius (m). */
     exitSpeed: 2, turnReach: 10, exitClearance: 0.2, checkStep: 0.5, turnRadius: 4.5,
+    /** On a street too short for `turnReach` it joins the road sooner, in a tighter turn: down to this reach (m). */
+    minTurnReach: 6,
     colour: PALETTE.fireEngine.paint, flash: PALETTE.fireEngine.flash,
   },
   /** Police side markings and roof bar measurements (m), shared by both service models. */
@@ -502,6 +504,11 @@ export const CAR_SETTINGS = {
     flee: { time: 25, speed: 22.22, turn: 1.6, accel: 4 },
     /** Ambulances, police and fire engines on a call: up to `speed` (80 km/h) on a lane, bends `turn` times as fast, speeding up at `accel`. Junction rules stay. */
     service: { speed: 22.22, turn: 1.4, accel: 3 },
+    /**
+     * The others keep the stretch of road clear that a service vehicle needs to leave its bay or back into it: the room round it (m),
+     * and how long at a time they wait for one that cannot leave because of a jam (s), before they go first for as long.
+     */
+    keepClear: { room: 0.3, turn: 10 },
     /** A car hit by a blast stands this long in shock before it flees (s). */
     shock: 1,
     /**

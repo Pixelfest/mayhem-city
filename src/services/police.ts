@@ -7,7 +7,8 @@ import { Officers } from './officers';
 import { POLICE_SETTINGS } from './settings';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { ROAD_SETTINGS } from '../world/roads/settings';
-import { findLaneRoute, garageExitPath, laneAtFrontage, nearbyLanePositions, pointAt, type LanePosition, type Segment } from '../cars/lanes';
+import { serviceExit, type ServiceExit } from '../cars/serviceExit';
+import { findLaneRoute, nearbyLanePositions, pointAt, type LanePosition, type Segment } from '../cars/lanes';
 import type { Car, CarsModule } from '../cars/carsModule';
 import type { BuildingsModule } from '../buildings/buildingsModule';
 import type { ServiceStall } from '../buildings/plan';
@@ -29,7 +30,7 @@ export class PoliceService implements GameModule {
   private vehicle: Car | undefined;
   private response: PoliceService | null = null;
   private escalated = false;
-  private stall: ServiceStall | undefined;
+  private exit: ServiceExit | null = null;
   private crew: Person[] = [];
   private officers: Officers | null = null;
   private settings = POLICE_SETTINGS;
@@ -59,13 +60,11 @@ export class PoliceService implements GameModule {
     this.base = {
       id: site.id, building: lot.building.id,
       bays: lot.publicSite.serviceStalls.map((stall) => {
-        const angle = stall.facing * Math.PI / 180;
-        const outward: Point = [Math.sin(angle), -Math.cos(angle)];
-        return { id: stall.id, vehicle: `${site.id}-${stall.id}`,
-          connection: lanes ? laneAtFrontage(lanes, stall.exit, outward) : null };
+        const exit = lanes && serviceExit(lanes, stall, this.cars.settings);
+        if (stall.id === this.role) this.exit = exit;
+        return { id: stall.id, vehicle: `${site.id}-${stall.id}`, connection: exit?.connection ?? null };
       }),
     };
-    this.stall = lot.publicSite.serviceStalls.find(({ id }) => id === this.role);
     const bay = this.base.bays.find(({ id }) => id === this.role);
     this.vehicle = this.cars.cars.find(({ id }) => id === bay?.vehicle);
     if (!this.vehicle || !this.people) return;
@@ -89,17 +88,15 @@ export class PoliceService implements GameModule {
   }
 
   planTrip(destination: LanePosition) {
-    const bay = this.base?.bays.find(({ id }) => id === this.role);
-    return this.base && bay ? planGarageTrip(this.buildings, this.cars, this.base.building,
-      this.vehicle, bay.connection, destination) : null;
+    return this.base && planGarageTrip(this.buildings, this.cars, this.base.building, this.vehicle, this.exit, destination);
   }
 
   request(destination: LanePosition): boolean {
-    const { vehicle, stall, phase } = this;
-    if (!vehicle || !stall || phase !== 'available' || !this.cars.lanes) return false;
+    const { vehicle, exit, phase } = this;
+    if (!vehicle || !exit || phase !== 'available' || !this.cars.lanes) return false;
     const trip = this.planTrip(destination);
     if (!trip) return false;
-    const path = garageExitPath(this.cars.lanes, stall.at, stall.exit, trip.merge);
+    const { path } = exit;
     const baseId = this.base!.building;
     if (!this.cars.queueDeparture(vehicle, path, trip.merge, trip.segments, destination,
       () => this.buildings.serviceGarageOpen(baseId))) return false;
@@ -251,6 +248,7 @@ export class PoliceService implements GameModule {
     const route = findLaneRoute(graph, { lane: driver.seg, s: driver.s }, merge);
     if (!route || !this.cars.traffic?.assign(driver, route.segments, merge)) return;
     this.returnTrip = route;
+    if (this.exit) this.cars.headHome(car, this.exit.path);
     for (const person of this.crew) {
       if (person.gone || person.wounded) continue;
       person.away = true;

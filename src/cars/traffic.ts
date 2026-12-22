@@ -14,6 +14,7 @@ import type { Rng } from '../core/rng';
 import { due, take } from '../incidents/rhythm';
 import { KERB_OFFSET } from '../world/roads/derive';
 import { corners, pointAt, rightOf, sampleAt, type LaneGraph, type Segment } from './lanes';
+import type { Stretch } from './serviceExit';
 import type { CarSettings } from './settings';
 
 export type DriverState = 'drive' | 'yield' | 'stopped' | 'pass' | 'stunned' | 'flee';
@@ -64,7 +65,7 @@ export interface Driver {
   /** Off the road for good (blown up): no longer drives, and nobody waits for it. */
   gone: boolean;
   state: DriverState;
-  /** What it brakes for: `car`, `person`, `crossing`, `junction`, `turn` (slowing for a bend) or `free`. */
+  /** What it brakes for: `car`, `person`, `crossing`, `junction`, `turn` (slowing for a bend), `service` (room for a service vehicle at its bay) or `free`. */
   cause: string;
   /** -1 left indicator, 1 right, 0 none; brake lights. */
   signal: -1 | 0 | 1;
@@ -114,6 +115,11 @@ interface Entry {
   car: TrafficObstacle | null;
 }
 
+interface Kept extends Stretch {
+  owner: string;
+  junction: boolean;
+}
+
 interface Approach {
   crossing: number;
   front: number;
@@ -137,6 +143,12 @@ export class Traffic {
   private readonly reserved = new Map<string, Set<Driver>>();
   /** One cyclist overtake at a time per two-way street. */
   private readonly passing = new Map<number, Driver>();
+  /**
+   * Stretches of lane kept clear for a service vehicle at its bay (`keepClear`), by its id and by
+   * lane. `junction`: the lane comes out of one, where nobody may wait for the stretch.
+   */
+  private readonly kept = new Map<string, readonly Kept[]>();
+  private readonly keptOn = new Map<number, Kept[]>();
   /** Until when a walker keeps each crossing. */
   private readonly claims = new Map<number, number>();
   /**
@@ -294,6 +306,76 @@ export class Traffic {
         d.wake = true;
       }
     }
+  }
+
+  /**
+   * Asks everyone but `owner` to stay out of these stretches of lane: who can still stop before one
+   * does, who is in it drives on out. False when someone else has a stretch on the same lanes. Null
+   * gives them back.
+   */
+  keepClear(owner: string, stretches: readonly Stretch[] | null): boolean {
+    if (!stretches) {
+      for (const k of this.kept.get(owner) ?? NONE) {
+        const rest = this.keptOn.get(k.lane)!.filter((other) => other !== k);
+        if (rest.length) this.keptOn.set(k.lane, rest);
+        else this.keptOn.delete(k.lane);
+      }
+      this.kept.delete(owner);
+      return true;
+    }
+    if (this.kept.has(owner)) return true;
+    if (stretches.some(({ lane }) => this.keptOn.has(lane))) return false;
+    const mine = stretches.map((stretch) => ({ ...stretch, owner,
+      junction: this.g.segments.some((seg) => seg.kind === 'link' && seg.junction && seg.next[0] === stretch.lane) }));
+    this.kept.set(owner, mine);
+    for (const k of mine) this.keptOn.set(k.lane, [...this.keptOn.get(k.lane) ?? [], k]);
+    for (const d of this.drivers)
+      if (!d.gone && mine.some(({ lane }) => d.seg === lane || d.route.includes(lane))) d.wake = true;
+    return true;
+  }
+
+  /** Whether `d` cannot wait before a kept stretch without its tail in the junction behind it. */
+  private noRoomBefore(d: Driver, k: Kept): boolean {
+    return k.junction && k.from < d.halfLength * 2 + this.s.traffic.gapStop;
+  }
+
+  /** Whether `d` waits before a stretch that begins `gap` metres ahead of where it would stop: it is not in it yet, and can still stop. */
+  private staysOut(d: Driver, k: Kept, gap: number): boolean {
+    if (gap < -0.3 || this.fleeing(d) || d.overtake || (d.v * d.v) / (2 * this.s.traffic.emergency) > Math.max(gap, 0.05)) return false;
+    // Already on its way into a lane with no room to wait: it drives on through.
+    const committed = d.committed !== null && this.g.segments[d.committed].next[0] === k.lane;
+    return !((committed || d.seg === k.lane) && this.noRoomBefore(d, k));
+  }
+
+  /** Whether someone drives in `owner`'s stretches, or comes and will not wait before them. */
+  keptBusy(owner: string): boolean {
+    const mine = this.kept.get(owner);
+    if (!mine) return true;
+    const t = this.s.traffic;
+    for (const d of this.drivers) {
+      if (d.gone || d.id === owner) continue;
+      const look = t.lookAhead + (d.v * d.v) / (2 * t.brake) + d.halfLength;
+      let off = -d.s;
+      for (let i = -1; i < d.route.length && off < look; i++) {
+        const id = i < 0 ? d.seg : d.route[i];
+        const seg = this.g.segments[id];
+        // It stops at the line of a junction it has not claimed, and asks there (`enter`).
+        if (i >= 0 && seg.kind === 'link' && seg.junction && d.committed !== id && !this.fleeing(d)) break;
+        for (const k of mine) {
+          if (k.lane !== id || off + k.to + d.halfLength < 0) continue;
+          const gap = off + k.from - d.halfLength - t.stopRoom;
+          if (gap < look && !this.staysOut(d, k, gap)) return true;
+        }
+        off += seg.length;
+      }
+    }
+    return false;
+  }
+
+  /** Whether nobody drives between `d` and the first of these stretches on its lane, so only those behind it still have to wait. */
+  nextInto(d: Driver, stretches: readonly Stretch[]): boolean {
+    const own = stretches.find(({ lane }) => lane === d.seg);
+    return !!own && !(this.bySeg[d.seg] ?? NONE).some((x) => x !== d && !x.gone && x.s > d.s && x.s - x.halfLength < own.from);
   }
 
   /** Hit or shaken: drive away as fast as it can for `flee.time` seconds (after any stun). */
@@ -628,6 +710,13 @@ export class Traffic {
           }
         }
       }
+      // Room a service vehicle needs at its bay: stop before it.
+      if (this.keptOn.size)
+        for (const k of this.keptOn.get(seg.id) ?? NONE) {
+          const gap = off + k.from - d.halfLength - t.stopRoom;
+          // Close to it, a firm stop: a service vehicle speeds up harder than the driving model holds it back, and would creep in.
+          if (k.owner !== d.id && gap < look && this.staysOut(d, k, gap)) take(gap < 0.1 ? -t.emergency : idm(gap, 0, 0.05, 0), 'service');
+        }
       // Crossings with people on them: stop a metre before.
       for (const h of seg.crossings) {
         const start = off + h.s0;
@@ -737,6 +826,7 @@ export class Traffic {
       if (x.s - x.halfLength < d.halfLength * 2 + t.gapStop + (link.bicycleMerge ? d.v * t.gapTime : 0)
         && (link.bicycleMerge || x.v < 2)) return false;
     }
+    if (this.keptOut(d, link)) return false;
     const junction = this.g.junctions.get(link.node)!;
     const blockers: Driver[] = [];
     const lane = segs[link.from];
@@ -754,12 +844,17 @@ export class Traffic {
       if (link.bicycleMerge && other.next[0] === link.next[0] && x.bicycleSpeed === undefined && x.v >= 0.3) return false;
       if (!this.hasPriority(x, other, d, link, lane, otherLane)) continue;
       // Standing still for something else (people, a blast): it does not hold anyone up.
-      if (x.v < 0.3 && x.state !== 'yield') continue;
+      if (x.v < 0.3 && (x.state !== 'yield' || this.keptOut(x, other))) continue;
       blockers.push(x);
     }
     if (!blockers.length) return true;
     // Everyone waits for everyone: the one who waited longest goes.
     return d.wait >= t.deadlockAfter && blockers.every((x) => x.v < 0.3 && x.state === 'yield' && (d.wait > x.wait + 1e-6 || (Math.abs(d.wait - x.wait) <= 1e-6 && d.index < x.index)));
+  }
+
+  /** Whether a service vehicle needs the start of the lane behind `link`, so `d` waits at the junction. */
+  private keptOut(d: Driver, link: Segment): boolean {
+    return (this.keptOn.get(link.next[0]) ?? NONE).some((k) => k.owner !== d.id && this.noRoomBefore(d, k));
   }
 
   /** Whether x (coming along `xLink`) goes before d (along `dLink`). */

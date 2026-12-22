@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import type { BuildingsModule } from '../buildings/buildingsModule';
 import type { ParkingSpot } from '../buildings/plan';
 import { CAR_STYLES, carClass, type CarPaint, type CarSpec, type CarStyle } from '../core/city';
-import type { Point } from '../core/geometry2d';
+import { distanceToLine, type Point } from '../core/geometry2d';
 import { facingToYaw, round, yawToFacing } from '../core/math';
 import type { GameModule } from '../core/module';
 import { hash32, Rng } from '../core/rng';
@@ -16,6 +16,7 @@ import { isCrossing, type Way } from '../people/pedestrians/network';
 import { RUN_SPEED, type PlayerModule } from '../player/player';
 import type { RoadsModule } from '../world/roads/roadsModule';
 import { ROAD_SETTINGS } from '../world/roads/settings';
+import { serviceStyle, sweep, sweptLanes, type Stretch } from './serviceExit';
 import { buildLanes, nearestLane, pointAt, reverseGaragePath, type LaneGraph, type LanePosition, type Segment } from './lanes';
 import type { DetailSettings } from '../core/detail';
 import type { BlastForce } from '../people/casualties';
@@ -166,6 +167,10 @@ function pick<K extends string>(weights: Record<K, number>, rng: Rng): K {
  */
 interface GarageDeparture {
   path: Segment;
+  /** The way out of the bay: `path` itself, or what it is the reverse of. */
+  out: Segment;
+  /** Seconds it has stood at the kerb, waiting for the road. */
+  waited?: number;
   merge: LanePosition;
   route: number[];
   destination: LanePosition;
@@ -174,6 +179,16 @@ interface GarageDeparture {
   reverse?: boolean;
   baseOpen?: () => boolean;
   blocker?: 'person' | 'vehicle' | 'solid';
+}
+
+/** What a way between a bay and the road needs of the road (`CarsModule.roadRoom`). */
+interface RoadRoom {
+  /** The stretches of lane others keep clear. */
+  stretches: Stretch[];
+  /** How far along the path the vehicle can come without being in anyone's way. */
+  hold: number;
+  /** The ground it drives over from there on. */
+  swept: { x: number; z: number }[];
 }
 
 export class CarsModule implements GameModule {
@@ -188,6 +203,9 @@ export class CarsModule implements GameModule {
   private readonly nearDrivers: number[] = [];
   private readonly nearPeople: number[] = [];
   private readonly departures = new Map<Car, GarageDeparture>();
+  /** Service vehicles on their way back, with the way out of the bay they will back into. */
+  private readonly homeward = new Map<Car, Segment>();
+  private readonly roadRooms = new WeakMap<Segment, RoadRoom>();
   private readonly parkedDrivers = new WeakMap<Car, Driver>();
   private readonly serviceCars: Car[] = [];
   /** The `service` incident of each emergency vehicle out on a call. */
@@ -331,7 +349,7 @@ export class CarsModule implements GameModule {
         hospitalStaffed = true;
       }
       for (const stall of publicSite.serviceStalls ?? []) {
-        const style = stall.id === 'ambulance' || stall.id === 'reserve' ? 'van-ambulance' : stall.id === 'fire-engine' ? 'truck-fire' : stall.id === 'patrol' ? 'sedan-police' : 'van-police';
+        const style = serviceStyle(stall.id);
         const paint = this.paintFor(style, rng.fork(stall.id), style === 'truck-fire' ? 'red' : 'white');
         const colour = style === 'truck-fire' ? this.settings.fireEngine.colour : paint.colour;
         const car = this.addParked(`${publicSite.id}-${stall.id}`, style, paint.paint, colour,
@@ -683,6 +701,8 @@ export class CarsModule implements GameModule {
   haltServiceCar(car: Car): void {
     const onApron = (this.departures.get(car)?.travelled ?? 0) > 0;
     this.departures.delete(car);
+    this.homeward.delete(car);
+    this.traffic?.keepClear(car.id, null);
     if (car.driver && !car.driver.gone) this.traffic?.remove(car.driver);
     if ((car.driver || onApron) && !car.damage.wrecked && car.nuked !== 'gone') this.stoppedTraffic.add(car);
     this.setEmergency(car, false, false);
@@ -740,12 +760,82 @@ export class CarsModule implements GameModule {
 
   queueDeparture(car: Car, path: Segment, merge: LanePosition, route: number[], destination: LanePosition, baseOpen?: () => boolean): boolean {
     if (!this.traffic || car.driver || this.departures.has(car) || car.nuked || car.damage.wrecked) return false;
-    this.departures.set(car, { path, merge, route: route.slice(1), destination, travelled: 0, phase: 'waiting', baseOpen });
+    this.departures.set(car, { path, out: path, merge, route: route.slice(1), destination, travelled: 0, phase: 'waiting', baseOpen });
     return true;
   }
 
   departurePhase(car: Car): GarageDeparture['phase'] | null {
     return this.departures.get(car)?.phase ?? null;
+  }
+
+  /**
+   * A service vehicle drives back to the road end of `path` (its bay's way out), so the others leave
+   * it the room to back in: without it, whoever stops behind it stands in its way for good.
+   */
+  headHome(car: Car, path: Segment): void {
+    this.homeward.set(car, path);
+  }
+
+  /** What `path` (from a bay to the lane it joins) needs of the road; worked out once. */
+  private roadRoom(car: Car, path: Segment): RoadRoom {
+    let room = this.roadRooms.get(path);
+    if (room) return room;
+    const { length, width } = this.model(car.style);
+    const { keepClear } = this.settings.traffic;
+    const widest = Math.max(...Object.values(this.settings.models).map((design) => design.width));
+    const all = sweep(path, length);
+    const lanes = this.lanes!;
+    // A way out carries the id of the lane it joins (`garageExitPath`).
+    const joined = lanes.segments[path.id];
+    const reach = (width + widest) / 2 + keepClear.room;
+    // The first place where it would be too close to a lane someone drives in.
+    const streets = [joined.id, joined.reverse, joined.bicycleLane, lanes.segments[joined.reverse].bicycleLane]
+      .filter((id) => id !== undefined).map((id) => lanes.segments[id].pts);
+    const first = all.find(({ x, z }) => streets.some((pts) => distanceToLine([x, z], pts[0], pts[pts.length - 1]) < reach));
+    const hold = Math.max(0, (first?.at ?? path.length) - 0.5);
+    const swept = all.filter(({ at }) => at >= hold);
+    this.roadRooms.set(path, room = { hold, swept, stretches: sweptLanes(lanes, joined.id, swept, reach) });
+    return room;
+  }
+
+  /** Whether the road part of the way is free: nobody on it, and nobody coming who will not wait. */
+  private roadClear(car: Car, { swept }: RoadRoom): boolean {
+    const { keepClear } = this.settings.traffic;
+    const { length, width } = this.model(car.style);
+    const half = width / 2 + keepClear.room;
+    const reachOf = Math.max(...swept.map(({ x, z }) => Math.hypot(x - swept[0].x, z - swept[0].z))) + half + length;
+    const onIt = (o: TrafficObstacle) => {
+      if (Math.hypot(o.x - swept[0].x, o.z - swept[0].z) > reachOf + o.halfLength) return false;
+      const n = Math.max(1, Math.ceil(o.halfLength * 2));
+      const reach = half + o.halfWidth;
+      const near = reach + o.halfLength;
+      return swept.some(({ x, z }) => {
+        if (Math.abs(x - o.x) > near || Math.abs(z - o.z) > near) return false;
+        for (let i = 0; i <= n; i++) {
+          const k = o.halfLength * (2 * i / n - 1);
+          if (Math.hypot(o.x + o.heading[0] * k - x, o.z + o.heading[1] * k - z) < reach) return true;
+        }
+        return false;
+      });
+    };
+    return !this.traffic!.keptBusy(car.id) && !this.traffic!.drivers.some((d) => !d.gone && d.id !== car.id && onIt(d));
+  }
+
+  /** Asks for the road a returning vehicle needs once it is the next to come there. */
+  private expectHome(): void {
+    for (const [car, path] of this.homeward) {
+      const d = car.driver;
+      if (this.departures.has(car)) continue;
+      const end = path.pts[path.pts.length - 1];
+      const goal = d?.destination && pointAt(this.lanes!.segments[d.destination.lane], d.destination.s).p;
+      if (!d || d.gone || !goal || Math.hypot(goal[0] - end[0], goal[1] - end[1]) > 0.1) {
+        this.homeward.delete(car);
+        this.traffic!.keepClear(car.id, null);
+        continue;
+      }
+      const { stretches } = this.roadRoom(car, path);
+      if (!d.route.length && this.traffic!.nextInto(d, stretches)) this.traffic!.keepClear(car.id, stretches);
+    }
   }
 
   /** Back through the same apron after arriving stopped at its road end. */
@@ -756,7 +846,7 @@ export class CarsModule implements GameModule {
     this.parkedDrivers.set(car, driver);
     car.driver = null;
     this.departures.set(car, {
-      path: reverseGaragePath(path), merge: driver.destination, route: [], destination: driver.destination,
+      path: reverseGaragePath(path), out: path, merge: driver.destination, route: [], destination: driver.destination,
       travelled: 0, phase: 'waiting', reverse: true,
     });
     return true;
@@ -806,10 +896,13 @@ export class CarsModule implements GameModule {
   }
 
   private advanceDepartures(dt: number): void {
+    const traffic = this.traffic!;
+    this.expectHome();
     for (const [car, trip] of this.departures) {
       if (car.nuked || car.damage.wrecked || car.damage.burning ||
           (trip.travelled === 0 && trip.baseOpen && !trip.baseOpen())) {
         this.departures.delete(car);
+        traffic.keepClear(car.id, null);
         continue;
       }
       const model = this.model(car.style);
@@ -821,9 +914,27 @@ export class CarsModule implements GameModule {
         const heading: Point = [(gate[0] - start[0]) / length, (gate[1] - start[1]) / length];
         const midpoint: Point = [(start[0] + gate[0]) / 2, (start[1] + gate[1]) / 2];
         trip.blocker = this.exitBlocked(car, midpoint, heading, length + model.length, settings.exitClearance);
-        if (trip.blocker) continue;
+        if (trip.blocker) {
+          traffic.keepClear(car.id, null);
+          continue;
+        }
       }
       const next = Math.min(trip.path.length, trip.travelled + settings.exitSpeed * dt);
+      // The others leave it the room it needs on the road (unless something solid stands there: then
+      // they need not wait for it); it goes onto the road when that is free.
+      const room = this.roadRoom(car, trip.out);
+      const inRoad = (at: number) => (trip.reverse ? trip.path.length - at : at) > room.hold;
+      const letBy = Math.floor((trip.waited ?? 0) / this.settings.traffic.keepClear.turn) % 2 === 1;
+      if (letBy) traffic.keepClear(car.id, null);
+      const wanted = trip.blocker !== 'solid' && !letBy && (!trip.reverse || inRoad(trip.travelled));
+      const granted = wanted && traffic.keepClear(car.id, room.stretches);
+      const entering = inRoad(next) && (trip.travelled === 0 || !inRoad(trip.travelled));
+      if ((trip.travelled === 0 && !granted) || (entering && !this.roadClear(car, room))) {
+        trip.blocker = 'vehicle';
+        // Stuck behind a jam, it lets the others by for a while: they may be what the jam waits for.
+        if (!trip.reverse && trip.travelled > 0) trip.waited = (trip.waited ?? 0) + dt;
+        continue;
+      }
       const pose = pointAt(trip.path, next);
       let heading: Point = trip.reverse ? [-pose.d[0], -pose.d[1]] : pose.d;
       if (trip.reverse && next === trip.path.length) {
@@ -834,6 +945,7 @@ export class CarsModule implements GameModule {
         heading = [(beforeX - x) / straight, (beforeZ - z) / straight];
       }
       trip.blocker = this.exitBlocked(car, pose.p, heading, model.length, settings.exitClearance);
+      if (trip.blocker === 'solid' || (trip.reverse && !inRoad(next))) traffic.keepClear(car.id, null);
       if (trip.blocker) continue;
       if (!car.body) {
         const old = this.world.physics.getCollider(car.collider);
@@ -857,6 +969,7 @@ export class CarsModule implements GameModule {
       car.body.setNextKinematicTranslation({ x: car.x, y: car.y + (model.height + design.clearance) / 2, z: car.z });
       car.body.setNextKinematicRotation(new THREE.Quaternion().setFromAxisAngle(THREE.Object3D.DEFAULT_UP, facingToYaw(car.facing)));
       if (next < trip.path.length) continue;
+      traffic.keepClear(car.id, null);
       if (trip.reverse) {
         this.departures.delete(car);
         continue;

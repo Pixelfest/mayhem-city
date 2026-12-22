@@ -1,7 +1,8 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import { ClearRoutes, type Work } from '../cars/clearRoutes';
-import { garageExitPath, laneAtFrontage, minimumTurnRadius, nearbyLanePositions, pointAt, type LanePosition, type Segment } from '../cars/lanes';
+import { serviceExit, type ServiceExit } from '../cars/serviceExit';
+import { minimumTurnRadius, nearbyLanePositions, pointAt, type LanePosition, type Segment } from '../cars/lanes';
 import type { Car, CarsModule } from '../cars/carsModule';
 import type { BuildingsModule } from '../buildings/buildingsModule';
 import type { ServiceStall } from '../buildings/plan';
@@ -57,10 +58,11 @@ export class FireService implements GameModule {
   private baseId?: string;
   private vehicle?: Car;
   private stall?: ServiceStall;
+  private exit: ServiceExit | null = null;
   private exercise = false;
   private exerciseRun = false;
   private trip: { merge: LanePosition; destination: LanePosition; segments: number[] } | null = null;
-  private home?: { merge: LanePosition; path: ReturnType<typeof garageExitPath> };
+  private home?: { merge: LanePosition; path: Segment };
   private returning: 'returning' | 'parking' | null = null;
   private returnBlocked = false;
   private retired = false;
@@ -84,6 +86,7 @@ export class FireService implements GameModule {
     const lot = this.buildings.lots.find(({ publicSite }) => publicSite?.kind === 'fire-station');
     this.baseId = lot?.building?.id;
     this.stall = lot?.publicSite?.serviceStalls?.[0];
+    if (this.stall && this.cars.lanes) this.exit = serviceExit(this.cars.lanes, this.stall, this.cars.settings);
     this.vehicle = this.cars.cars.find(({ id }) => id === `${lot?.publicSite?.id}-fire-engine`);
     if (this.vehicle && this.fires) this.stream = new WaterStream(world.scene);
   }
@@ -99,20 +102,12 @@ export class FireService implements GameModule {
     return [stall.exit[0] - Math.sin(angle) * reach, stall.exit[1] + Math.cos(angle) * reach];
   }
 
-  private frontage() {
-    const { stall } = this;
-    const { lanes } = this.cars;
-    if (!stall || !lanes) return null;
-    const angle = stall.facing * Math.PI / 180;
-    return laneAtFrontage(lanes, stall.exit, [Math.sin(angle), -Math.cos(angle)]);
-  }
-
   /** Where the engine can plan from now; null when it could not take a new route anyway. */
   private *departure(vehicle: Car): Work<Departure | null> {
-    const { stall, baseId, cars } = this;
+    const { exit, baseId, cars } = this;
     const { lanes } = cars;
     if (!lanes || this.unavailable(vehicle)) return null;
-    const { turnReach, turnRadius } = cars.settings.fireEngine;
+    const { turnRadius } = cars.settings.fireEngine;
     const driver = vehicle.driver;
     let merge: LanePosition;
     let path: Segment | undefined;
@@ -120,13 +115,8 @@ export class FireService implements GameModule {
       if (!cars.canRedirect(vehicle)) return null;
       merge = { lane: driver.seg, s: driver.s };
     } else {
-      const frontage = this.frontage();
-      if (!frontage || !stall || !baseId || cars.departurePhase(vehicle)) return null;
-      const lane = lanes.segments[frontage.lane];
-      merge = { lane: lane.id, s: frontage.s + turnReach };
-      if (merge.s + cars.model(vehicle.style).length / 2 > lane.length) return null;
-      path = garageExitPath(lanes, stall.at, this.apronTurnStart(stall), merge);
-      if (minimumTurnRadius(path) < turnRadius) return null;
+      if (!exit || !baseId || cars.departurePhase(vehicle)) return null;
+      ({ merge, path } = exit);
       yield cars.servicePathSamples(path.length);
       if (!cars.servicePathClear(vehicle, path)) return null;
     }
@@ -282,8 +272,7 @@ export class FireService implements GameModule {
   }
 
   private *findExercise(car: Car): Work<Found | null> {
-    const frontage = this.frontage();
-    const lane = frontage && this.cars.lanes?.segments[frontage.lane];
+    const lane = this.exit && this.cars.lanes?.segments[this.exit.merge.lane];
     const from = lane && (yield* this.departure(car));
     if (!from) return null;
     const trip = yield* this.plan(car, from, { lane: lane.id, s: lane.length - this.cars.model(car.style).length });
@@ -357,7 +346,10 @@ export class FireService implements GameModule {
       this.exerciseRun = sent;
     } else if (home) {
       this.returnBlocked = !sent;
-      if (sent) this.returning = 'returning';
+      if (sent) {
+        this.returning = 'returning';
+        if (this.home) this.cars.headHome(car, this.home.path);
+      }
     } else if (!trip || sent) {
       if (call) {
         const members = call.filter((id) => this.fires?.fire(id));
