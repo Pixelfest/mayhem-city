@@ -3,6 +3,7 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import type { BuildingsModule } from '../buildings/buildingsModule';
 import type { ServiceStall } from '../buildings/plan';
 import type { CarsModule, Car } from '../cars/carsModule';
+import { ClearRoutes, finish } from '../cars/clearRoutes';
 import { findLaneRoute, garageExitPath, laneAtFrontage, nearbyLanePositions, pointAt, type LanePosition, type Segment } from '../cars/lanes';
 import type { CombatEvent } from '../core/combatEvents';
 import { dist, type Point } from '../core/geometry2d';
@@ -227,14 +228,10 @@ class Ambulance {
   private readonly routeFor = (from: LanePosition, to: LanePosition) => {
     const lanes = this.cars.lanes!;
     if (!this.cars.bicycleWrecks.size) return findLaneRoute(lanes, from, to);
-    return findLaneRoute(lanes, from, to, segment => {
-      if (segment.id === from.lane && segment.id === to.lane && from.s > to.s) {
-        return this.cars.servicePathClear(this.car, segment, from.s)
-          && this.cars.servicePathClear(this.car, segment, 0, to.s);
-      }
-      return this.cars.servicePathClear(this.car, segment, segment.id === from.lane ? from.s : 0,
-        segment.id === to.lane ? to.s : segment.length);
-    });
+    return finish(new ClearRoutes(lanes, from, {
+      samples: metres => this.cars.servicePathSamples(metres),
+      clear: (segment, start, end) => this.cars.servicePathClear(this.car, segment, start, end),
+    }).to(to));
   };
 
   /** The sidewalk beside a stop, and the way there on foot; null when the patient cannot get there. */

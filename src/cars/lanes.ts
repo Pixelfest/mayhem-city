@@ -398,7 +398,7 @@ export function findLaneRoute(
   const parents = new Map<number, number>();
   const pending = new Set<number>();
   const enqueue = (id: number, cost: number, parent?: number) => {
-    if (graph.segments[id].bicycleOnly || !allows(graph.segments[id]) || cost >= (costs.get(id) ?? Infinity)) return;
+    if (graph.segments[id].bicycleOnly || cost >= (costs.get(id) ?? Infinity) || !allows(graph.segments[id])) return;
     costs.set(id, cost);
     if (parent !== undefined) parents.set(id, parent);
     pending.add(id);
@@ -449,14 +449,15 @@ export function garageExitPath(graph: LaneGraph, stall: Point, gate: Point, merg
   return { ...lane, ...polyline(pts), next: [], crossings: [] };
 }
 
-/** Road positions nearest a point, in stable distance order. */
-export function nearbyLanePositions(graph: LaneGraph, target: Point, margin: number): LanePosition[] {
+/** Road positions nearest a point, in stable distance order, at most `within` metres from it. */
+export function nearbyLanePositions(graph: LaneGraph, target: Point, margin: number, within = Infinity): LanePosition[] {
   return graph.lanes.flatMap((id) => {
     const lane = graph.segments[id];
     if (lane.length <= margin * 2) return [];
     const direction = startDir(lane);
     const s = Math.max(margin, Math.min(lane.length - margin, dot(sub(target, lane.pts[0]), direction)));
-    return [{ lane: id, s, distance: dist(pointAt(lane, s).p, target) }];
+    const distance = dist(pointAt(lane, s).p, target);
+    return distance > within ? [] : [{ lane: id, s, distance }];
   }).sort((a, b) => a.distance - b.distance || a.lane - b.lane).map(({ lane, s }) => ({ lane, s }));
 }
 

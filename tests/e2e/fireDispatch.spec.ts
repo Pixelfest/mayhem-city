@@ -63,3 +63,27 @@ test('one engine handles nearby fires and changes stops when a wall blocks its w
   expect(result.cars?.filter(({ id }) => id === 'blue-car' || id === 'white-car').map(({ state }) => state))
     .toEqual(['parked', 'parked']);
 });
+
+test('a search for a stop spread over steps gives the same, in one go or step by step', async ({ page }) => {
+  test.setTimeout(120_000);
+  const states: string[] = [];
+  for (const single of [false, true]) {
+    await page.goto('/?scenario=fire-dispatch&paused=1&detail=low');
+    await page.waitForFunction(() => window.mc?.ready || window.mcFatal);
+    expect(await page.evaluate(() => window.mcFatal)).toBeUndefined();
+    const { searching, state } = await page.evaluate((single) => {
+      const mc = window.mc!;
+      mc.game.world.get<import('../../src/incidents/registry').IncidentRegistry>('incidents').settings.response.searchPerStep = 40;
+      const steps = (n: number) => { if (single) for (let i = 0; i < n; i++) mc.step(1); else mc.step(n); };
+      mc.blast(18.5, 0.7, 43);
+      steps(3);
+      const searching = mc.snapshot().fire.search;
+      steps(300);
+      return { searching, state: JSON.stringify({ fire: mc.snapshot().fire, cars: mc.cars() }) };
+    }, single);
+    expect(searching).toMatchObject({ kind: 'dispatch' });
+    states.push(state);
+  }
+  expect(JSON.parse(states[0]).fire.trip).not.toBeNull();
+  expect(states[1]).toBe(states[0]);
+});

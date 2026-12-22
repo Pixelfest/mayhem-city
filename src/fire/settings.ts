@@ -18,6 +18,11 @@ export const FIRE_SETTINGS = {
     offsets: 3,
     /** Seconds between route attempts and before changing a blocked stop. */
     retry: 0.75, blockedTime: 2,
+    /**
+     * How much of the search for a stop one step does (~1 ms): lanes looked at, road segments planned
+     * over and vehicle poses tested against the scenery. The rest follows in the next steps.
+     */
+    searchPerStep: 500,
     /** Fire strength removed per second of water contact. */
     power: 0.55,
     /** Visible stream and splash dimensions, and splash motion (m, Hz). */

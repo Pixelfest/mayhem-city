@@ -216,18 +216,35 @@ In `fire-dispatch`, the engine combines nearby fire sources into one call and re
 the sources for that engine. It chooses a clear road stop within the monitor's reach.
 Once stopped, it aims the monitor and shows the stream and splashes at the first contact.
 A wall stops the stream and the target keeps its strength. After two seconds of blockage
-the engine searches for another clear stop. Contact reduces only the targeted fire's
+the engine searches for another clear stop. An engine stuck in traffic for two seconds looks
+for one too, every `retry` (0.75 s), unless it has already claimed the junction ahead: then
+it cannot take another route and does not search. Contact reduces only the targeted fire's
 strength, on the simulation clock. At zero, its source and emission stop. A damaged,
 extinguished car stays stopped and can ignite again after a new hit.
 
 The engine takes the next reachable source or call before driving back and reversing
 into its bay. If the road offers no legal return route, it waits at its stop and retries.
+
+A search tries the stops near the fire from the nearest outwards, in a fixed order. For each it
+plans the shortest route (`src/cars/clearRoutes.ts`) and only then tests the truck's envelope
+along that route; if something stands on it, that piece of road is left out and the route is
+planned again. All stops and fires of one search share what was planned and tested. A step
+does at most `fire.response.searchPerStep` (500) pieces of this work: lanes looked at, road
+segments planned over, poses tested. That is a count, so a run always gives the same result (one piece can be bigger: the
+lanes of a town of 1200 lots take a step of their own). A
+large town takes about a dozen steps per fire, a small one is often done in one or two. The search is
+dropped when the engine moves, its call or target changes, or it no longer needs another stop.
+Before it leaves, the stop, the reach of the water and the way out of the bay are tested once
+more; the road in between is not, so a wall that lands there in those few steps goes unnoticed,
+as it does once the engine is driving.
+
 When the engine or monitor fails, or the station loses its exit, the stream stops and
 the remaining fire sources become available for dispatch again. With a single base and
 engine, those calls stay open when the engine is out of service.
 
 `mc.snapshot().fire` shows the sources, calls, bay, vehicle, planned route, blocker,
-phase and alternate-stop count. Its `jet` gives the target ID, nozzle position,
+phase and alternate-stop count, and `search` (what for, and for how many steps) while one is
+going on. Its `jet` gives the target ID, nozzle position,
 first contact point and whether the water reached the fire.
 
 ## Police response

@@ -266,9 +266,14 @@ export class Traffic {
     return d;
   }
 
+  /** Whether a new itinerary can be set: it stands still, and has not claimed a junction to go over. */
+  canAssign(d: Driver): boolean {
+    return !d.gone && !d.overtake && d.v < 0.1 && d.committed === null;
+  }
+
   /** Set the next fixed itinerary on an already stopped car. */
   assign(d: Driver, route: number[], destination: NonNullable<Driver['destination']>): boolean {
-    if (d.gone || d.overtake || d.v >= 0.1 || route[0] !== d.seg || d.committed !== null) return false;
+    if (!this.canAssign(d) || route[0] !== d.seg) return false;
     d.route = route.slice(1);
     d.destination = destination;
     d.cause = 'free';

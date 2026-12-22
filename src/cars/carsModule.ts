@@ -667,6 +667,11 @@ export class CarsModule implements GameModule {
       Math.cos(yaw) * pivot).add(new THREE.Vector3(x, 0, z));
   }
 
+  /** Whether `redirectServiceCar` could take effect now: standing still, with no junction claimed. */
+  canRedirect(car: Car): boolean {
+    return !!car.driver && !!this.traffic?.canAssign(car.driver);
+  }
+
   redirectServiceCar(car: Car, route: number[], destination: LanePosition): boolean {
     return !!car.driver && !!this.traffic?.assign(car.driver, route, destination);
   }
@@ -761,15 +766,20 @@ export class CarsModule implements GameModule {
     return this.departures.get(car)?.blocker;
   }
 
+  /** How many poses `servicePathClear` tests over this many metres. */
+  servicePathSamples(metres: number): number {
+    return Math.ceil(metres / this.settings.fireEngine.checkStep) + 1;
+  }
+
   /** Check the oriented truck envelope along a path against fixed scenery. */
   servicePathClear(car: Car, segment: Segment, start = 0, end = segment.length): boolean {
     const { width, height, length } = this.model(car.style);
     const bottom = this.settings.models[car.style].clearance;
-    const { checkStep, exitClearance } = this.settings.fireEngine;
+    const { exitClearance } = this.settings.fireEngine;
     const shape = new RAPIER.Cuboid(width / 2 + exitClearance, (height - bottom) / 2, length / 2 + exitClearance);
     const y = car.y + (height + bottom) / 2;
     const rotation = new THREE.Quaternion();
-    const samples = Math.ceil((end - start) / checkStep);
+    const samples = this.servicePathSamples(end - start) - 1;
     for (let i = 0; i <= samples; i++) {
       const { p, d } = pointAt(segment, start + (end - start) * i / Math.max(1, samples));
       rotation.setFromAxisAngle(UP, Math.atan2(-d[0], -d[1]));
