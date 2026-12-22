@@ -232,10 +232,12 @@ planned again. All stops and fires of one search share what was planned and test
 does at most `fire.response.searchPerStep` (500) pieces of this work: lanes looked at, road
 segments planned over, poses tested. That is a count, so a run always gives the same result (one piece can be bigger: the
 lanes of a town of 1200 lots take a step of their own). A
-large town takes about a dozen steps per fire, a small one is often done in one or two. The search is
+large town takes about a dozen steps per fire, a small one is often done in one or two. When no stop can be
+reached it plans again and again and can take some two seconds; the next fire, or the way home, waits
+for that. The search is
 dropped when the engine moves, its call or target changes, or it no longer needs another stop.
 Before it leaves, the stop, the reach of the water and the way out of the bay are tested once
-more; the road in between is not, so a wall that lands there in those few steps goes unnoticed,
+more; the road in between is not, so a wall that lands there during the search goes unnoticed,
 as it does once the engine is driving.
 
 When the engine or monitor fails, or the station loses its exit, the stream stops and

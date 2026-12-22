@@ -908,15 +908,19 @@ Metingen: seed 1, LOD aan, rustige machine aan de lader, stap gemiddeld in ms.
   - geen zoektocht naar een stop als de wagen toch geen andere route kan krijgen (`Traffic.canAssign`, dezelfde regel als `assign`);
   - `src/cars/clearRoutes.ts` plant eerst de route en toetst alleen de wegdelen daarop; staat er iets,
     dan valt dat deel weg en plant hij opnieuw. Alle kandidaten van een zoektocht delen dat werk;
-  - vergeleken met de oude code (wegwerpproef): 189 zoektochten bij 800 en 1200 lots, vanuit de kazerne
-    en vanaf de weg: overal dezelfde stop en route. 27 zoektochten samen: 3,4–4,0 s → 0,1 s.
+  - vergeleken met de oude code (wegwerpproef): 117 zoektochten bij 800 en 1200 lots, waarvan 77 met een
+    stop: overal dezelfde stop en route (18 vanuit de kazerne, alleen bij 800 lots; de rest vanaf de weg). 27 zoektochten samen: 3,4–4,0 s → 0,1 s.
 - *Over stappen*: `fire.response.searchPerStep` (500): bekeken rijstroken, geplande wegdelen en getoetste
-  standen per stap, een aantal en geen tijd. Eén brand kost bij 1200 lots hoogstens ~6.000, dus een
-  stap of twaalf (0,2 s). Met 1000 per stap kwamen de eerste stappen van een verse pagina op 5–8 ms.
+  standen per stap, een aantal en geen tijd. In die vergelijking kostte een brand hoogstens ~6.000, dus een
+  stap of twaalf (0,2 s). Zijn alle stops onbereikbaar, dan plant hij steeds opnieuw: in de zware proef
+  hieronder ~66.000, dus ~130 stappen (~2,2 s). Met 1000 per stap kwamen de eerste stappen van een verse pagina op 5–8 ms.
   De zoektocht stopt als de wagen verder rijdt, zijn melding of doel verandert of hij uitvalt. Een
   gevonden stop, het bereik van het water en de uitrit worden vlak voor vertrek nog eens getoetst; de weg
   ertussen niet.
-- *Ander gedrag*: alleen de vertraging hierboven. De terugrit en de oefenrit gaan door dezelfde zoektocht.
+- *Ander gedrag*: de vertraging hierboven, en wat daaruit volgt als een zoektocht lang duurt. De volgende
+  poging begint dan pas na afloop in plaats van elke 0,75 s; een onbereikbare eerste brand houdt de volgende
+  brand of de terugrit zo lang op; de wagen moet al die tijd stilstaan, anders begint hij later opnieuw; en
+  wat er intussen op een al getoetste weg komt te staan, merkt hij niet. De terugrit en de oefenrit gaan door dezelfde zoektocht.
 - *Ambulance en politie*: de ambulance gebruikte dezelfde dure toets, maar alleen als er omgevallen
   fietsen liggen; die gaat nu ook via `ClearRoutes` (zelfde route), nog wel in één stap. De politie toetst
   geen botsingen en bekijkt een vast aantal stops: niets veranderd.
