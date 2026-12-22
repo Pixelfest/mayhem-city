@@ -205,7 +205,7 @@ die met de vorige vergeleken wordt (zelfde machine, zelfde seed).
 | ☑ | 1a. `Traffic.decide` en `lanes.pointAt` versnellen: geen `filter`/`map` per stap, de cellen van `Traffic.index` (`key`, `put`) bijwerken in plaats van opnieuw vullen, alleen nabije voetgangers en obstakels bekijken | `src/cars/traffic.ts`, `src/cars/lanes.ts` | Opus 5.5 | grootste winst: `cars.update` −30–50% |
 | ☑ | 1b. Visuele autosync (`sync`/`syncOne`) eenmaal per getekend frame in plaats van per stap; alleen gewijzigde matrices | `src/cars/carsModule.ts` | Sonnet 5.5 | alleen winst als er meer stappen per frame zijn (fast forward, inhalen): tot ~1 ms per extra stap bij 800 lots |
 | ☑ | 1c. Voetgangers: `fillHash` bijwerken in plaats van opnieuw vullen, `lead`/`walk` minder werk per stap | `src/people/pedestrians/` | Opus 5.5 | `pedestrians.update` −20–40% (gehaald: 2,24 → 1,54 ms, −31%) |
-| ◐ | 1d. Explosiepiek: gebouwen naast brandende auto's en bij tankstations vooraf laten breken (`expect`/`prefetch`), en profileren waar de tijd van een voorbereide raket zit (chunk ombouwen, colliders) en waarom de stappen erna 2× zo duur zijn (puin) | `src/buildings/buildingsModule.ts`, `fracturer.ts`, `debris.ts` | Opus 5.5 | raket < 50 ms, stappen erna < 1,3× normaal (stand: zie hieronder) |
+| ◐ | 1d. Explosiepiek: gebouwen naast brandende auto's en bij tankstations vooraf laten breken (`expect`/`prefetch`), en profileren waar de tijd van een voorbereide raket zit (chunk ombouwen, colliders) en waarom de stappen erna 2× zo duur zijn (puin) | `src/buildings/buildingsModule.ts`, `fracturer.ts`, `debris.ts` | Opus 5.5 | raket < 50 ms, stappen erna < 1,3× normaal (stand: zie hieronder; de raketpiek is gehaald met 4.7, de stappen erna niet) |
 | ☑ | 1e. `panesWithin()` eerst op chunk filteren | `src/buildings/buildingsModule.ts` | Sonnet 5.5 | ~4 ms per explosie eraf |
 | ☑ | 1f. Vegetatie per chunk: eerst zichtbare chunks, statische instancebuffers behouden | `src/foliage/foliageModule.ts` | Sonnet 5.5 | `foliage.sync` 2 ms → < 0,5 ms |
 | ☑ | 1g. Volledige scans in geluid (`soundscape`) en `runOver` naar nabije objecten | `src/game/soundscape.ts`, `carsModule.ts` | Sonnet 5.5 | klein, wel nodig voor schaal |
@@ -539,7 +539,7 @@ doel haalt (≥ 45 fps bovenaanzicht bij 800 lots).
 | ☑ | 4.4 (zie "Stand van stap 4.4") Rapier: verre rijdende auto's (en fietsframes) zonder actieve body; schoten en raketten raken ze via de laag `cars` in `castShot` | `src/cars/carsModule.ts`, `src/bicycles/`, `src/weapon/cast.ts` | Opus 5.5 | Rapier −0,9 ms |
 | ☑ | 4.5 (zie "Stand van stap 4.5") Rapier: een persoon heeft alleen een body als iets hem nodig heeft (binnen `bodyRange`, gewond, bemanning, berijder, patiënt) | `src/people/`, `src/services/`, `src/bicycles/`, `src/weapon/cast.ts` | Opus 5.5 | Rapier −0,9 ms (800 lots −0,5) |
 | – | 4.6 Overgeslagen na de meting van 4.5 (zie "Stand van stap 4.6"; de drukke meting van 4.8 heeft het laatste woord). Alleen als het nodig is: mensen in `Traffic.index` bijwerken (wie bewoog) in plaats van elke stap opnieuw, met dezelfde volgorde per cel | `src/cars/traffic.ts`, `src/cars/carsModule.ts`, `src/people/pedestrians/` | Opus 5.5 | −0,4 tot −0,6 ms |
-| ☐ | 4.7 Raketpiek (open deel van 1d): colliders van een wrak over stappen verdeeld, dichtst bij de inslag eerst, het oude gebouw als tijdelijke vervanger | `src/buildings/buildingsModule.ts` | Opus 5.5 | raket voorbereid < 50 ms (headless) |
+| ☑ | 4.7 Raketpiek (open deel van 1d; zie "Stand van stap 4.7"): colliders van een wrak over stappen verdeeld, dichtst bij de inslag eerst, het oude gebouw als tijdelijke vervanger | `src/buildings/partColliders.ts`, `buildingsModule.ts`, `src/weapon/cast.ts` | Opus 5.5 | raket voorbereid < 50 ms (headless; gehaald: 66,7 → 9,5) |
 | ☐ | 4.8 Afsluiten: drukke meting (scenario chaos uit fase 0: branden, uitruk, vluchtende auto), `BASELINE_LOTS=all` met LOD aan en uit, referentie bijwerken | `tests/perf/`, `src/scenarios/` | Sonnet 5.5 | |
 
 Volgorde: 4.2 eerst (alles leunt op de niveaus en het ritme). Daarna 4.3 en 4.5 naast elkaar (andere
@@ -752,6 +752,61 @@ gecommit): de sandbox met 1200 lots, vijf brandende auto's verspreid over de sta
 vluchtende auto's, zes blokken van 300 stappen: gemiddeld 6,7–7,1 ms per blok, dus 0,9–1,3 ms ruimte. De
 sandbox heeft geen kazerne, bureau of ziekenhuis: een uitruk zat er niet in. De drukke meting van batch D
 (4.8) heeft daarom het laatste woord: blijft daar minder dan 0,5 ms over, bouw 4.6 dan alsnog.
+
+**Stand van stap 4.7.** Gebouwd volgens punt 8 van het ontwerp, in een eigen bestand
+(`src/buildings/partColliders.ts`):
+
+- *Over stappen*: `damage.collidersPerStep` (100) per stap voor alle gebouwen samen, het eerst
+  geraakte gebouw eerst; binnen een gebouw op afstand tot de eerste inslag, dan index. Een tweede
+  inslag verandert de volgorde niet. Een deel dat valt voor zijn beurt krijgt er geen en telt niet mee.
+  Ze komen in `update`, dus de eerste honderd in de stap na de inslag.
+- *Geen gat*: de oude colliders gaan pas weg na de physics-stap waarin Rapier de laatste nieuwe ziet.
+  `strip` en `cutDown` (de nuke) halen een gebouw uit de rij; de colliders van een ruïne blijven staan.
+- **Afwijking: de vervangers gelden alleen voor lopen en staan, niet voor stralen.** Het ontwerp nam
+  aan dat puin geen Rapier gebruikt. Dat doet het wel (`solidBetween`, `outOf`), net als de brokken van
+  een explosie, en hun stralen beginnen binnen het oude, massieve blok: ze zouden blijven hangen. Ook
+  zou een kogel in het gat een inslag in de lucht achterlaten. Daarom laten `castShot`, `castSolid`,
+  `blocks`, `wallAlong` en het puin de vervangers weg, en toetsen ze de wachtende delen zelf met Rapiers
+  `Shape.castRayAndGetNormal` (het patroon `castIdle` van 4.4). Een schot raakt dus vanaf de stap van de
+  inslag het echte deel, en een tweede raket gaat door het gat. `partOf` hoeft niets te vertalen.
+- *De stap van de inslag*: vroeger vond een straal daarin het gebouw helemaal niet. Voor schoten is dat
+  gat dicht; voor het puin en de mensen van die explosie is het bewust zo gebleven (zelfde gevolgen).
+- *Dezelfde gevolgen*, vergeleken met de code van ervoor (wegwerpproef, niet gecommit):
+  - de explosierun van `spatial.spec`: gebouwen, ruiten, puin en brokken gelijk, en voor alle 801 mensen
+    dezelfde afloop. 16 vluchters staan aan het eind ergens anders (vooral wie tegen een ander botst) en
+    2 auto's ook. De oude code met 200 losse colliders erbij geeft precies hetzelfde aantal en dezelfde
+    mensen: het is Rapiers nummering, zie "Stand van stap 4.5";
+  - negen gebouwen elk in een verse stad, twee inslagen vlak na elkaar: overal dezelfde afloop;
+  - vijf gebouwen na elkaar in één stad: 2 van de 800 mensen lopen anders af (een ander lichaamsdeel
+    kwijt, een aanrijding meer). Waarschijnlijk doordat een vluchter die vastloopt een extra getal uit de
+    gedeelde toevalsreeks van de mensen trekt; dat is niet apart bewezen.
+- *Tests*: `tests/unit/partColliders.test.ts` (aantal en volgorde, schot tijdens de wissel, tweede
+  inslag, twee gebouwen, `strip`/`cutDown`, dak, zelfde puin bij 15 en 100.000 per stap) en twee in
+  `rocket.spec` (stap voor stap gelijk aan in één keer, met jou op het dak; schoten tijdens de wissel).
+  Golden ongewijzigd. `test:all`: 348 unittests en 144 van de 145 browsertests in één keer groen; één
+  verkeerstest haalde onder last de starttijd van 60 s niet en slaagde daarna los vier van de vier keer.
+
+**Gemeten (4.7)**: 800 lots, seed 1, één run vooraf en één na met `BASELINE_BLASTS=5`:
+
+| | Vóór | Na |
+|---|---:|---:|
+| Raket voorbereid, mediaan (min–max) | 66,7 (23,1–95,8) ms | 9,5 (5,3–24,1) ms |
+| Raket koud, mediaan | 239 ms | 208 ms |
+| Duurste stap erna, mediaan van vijf | 47,4 ms | 55,6 ms (38 in de gewone run erna) |
+| Stap gemiddeld | 4,39 ms | 4,44 ms (3,89 in de gewone run erna) |
+
+- **"Geen stap erna > 50 ms" is in de ruwe cijfers niet gehaald**, en was dat ervoor ook niet: in
+  twaalf inslagen kwamen 17 stappen boven 50 ms, met de oude code 19. Het is niet het werk van de
+  stap: dezelfde vijf inslagen drie keer gedraaid (identieke uitkomst) hebben hun piek elke keer in een
+  andere stap. Het minimum per stap over de drie runs, dus het werk zelf, is hoogstens 22,5 ms (oude code
+  19,8). In een trace viel er bijna nooit garbage collection in; wat de stap dan wel onderbreekt, is niet
+  uitgezocht.
+- *Aantal per stap*: 100 kost ~1–3 ms per stap extra en 12–20 stappen per gebouw; 200 ~3–6 ms, 400
+  ~4–15 ms. 100 blijft: de vervanger is door de stralen hierboven nauwelijks te merken, dus sneller klaar
+  zijn levert niets op.
+- *Een rustig wrak* kost Rapier 0,16 ms per stap (16 wrakken met 26.773 colliders: 3,4 tegen 0,9 ms, om en
+  om met en zonder). Dat is onder de grens van 0,2 ms: colliders per verdieping samenvoegen is niet
+  nodig. Het telt wel op: zestien wrakken kosten 2,5 ms.
 
 #### Ontwerp fase 4 (21-12-2026)
 
@@ -1073,7 +1128,8 @@ Wat dat zegt:
        vervanger (een prisma per deel van de plattegrond, plus het dak). Zolang is het gat voor Rapier
        nog dicht: een kogel stopt op de oude muur en niemand loopt erdoor. Zonder vervanger zou wie op
        het dak staat er even doorheen vallen.
-     - Neerkomend puin gebruikt geen Rapier en merkt er niets van.
+     - ~~Neerkomend puin gebruikt geen Rapier en merkt er niets van.~~ Klopt niet: puin vraagt Rapier
+       naar muren en begint binnen de oude colliders. Zie "Stand van stap 4.7".
    - *Ook te meten in 4.7*: na een raket blijft Rapier ~0,3–0,5 ms per wrak duurder ("Stand van 1d").
      Colliders samenvoegen per verdieping verandert welk deel een straal raakt. Dat gebeurt alleen als
      een rustig wrak echt meer dan 0,2 ms per stap kost.
@@ -1142,6 +1198,7 @@ Fase 0 ──┬── 1a traffic.ts ──── 1b carsModule.ts (sync) ──
 | 21-12-2026 | Fase 4, stap 4.2: niveaus en ritme, wandelaars 1/2/8 (vóór → na, mediaan van drie) | 7,08 → 6,97 | 9,9 → 9,9 | 10,75 → 10,09 | `pedestrians.update` 1,45 → 1,20 (800) en 2,20 → 1,76 ms (1200); aan tegen uit in één run 1,10/2,16 en 1,71/3,56 ms. Verwacht ~1,4 bij 1200: niveau 0 reikt verder dan de oude 80 m, zie "Stand van stap 4.2" |
 | 21-12-2026 | Fase 4, batch A (4.3 + 4.4): ver verkeer beslist 1/2/4, verre auto's zonder actieve body (vóór → na, één run elk) | 7,07 → 5,12 | 10,0 → 9,6 | 10,31 → 7,60 | `cars.update` 3,49 → 1,82 (800) en 4,97 → 2,79 ms (1200); Rapier 2,13 → 1,38 en 2,95 → 2,08 ms. Zie "Stand van stap 4.3" en "Stand van stap 4.4" |
 | 22-12-2026 | Fase 4, batch B (4.5: wandelaars zonder body; 4.6 overgeslagen) (vóór → na, één run elk) | 5,22 → 5,05 | 8,2 → 8,4 | 8,88 → 6,79 | Rapier 1,37 → 0,78 (800) en 2,62 → 0,97 ms (1200); de run vooraf was bij 1200 lots traag (batch A: 7,60). Druk bij 1200 lots 6,7–7,1 ms. Zie "Stand van stap 4.5" en "Stand van stap 4.6" |
+| 22-12-2026 | Fase 4, batch C (4.7: colliders van een wrak over stappen) (vóór → na, één run elk, `BASELINE_BLASTS=5`) | 4,39 → 4,44 | 7,5 → 8,2 | – | raket voorbereid 66,7 → 9,5 ms (mediaan van vijf), koud 239 → 208 ms; de stap zelf binnen de ruis (gewone run erna 3,89). Zie "Stand van stap 4.7" |
 
 ### Spreiding tussen seeds (800 lots)
 

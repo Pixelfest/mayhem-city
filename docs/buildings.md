@@ -373,7 +373,7 @@ passes a bigger radius. Numbers in `BUILDING_SETTINGS.damage` (`settings.buildin
   big section, is killed. Children only run, the player is never hurt.
 - **Measured** (`rocket-range`, this laptop, medium): breaking up the 10-storey office (1,388
   parts) takes about 180 ms, in the worker. The step in which the rocket hits it takes about 37 ms
-  (colliders and meshes); with the parts made on the spot it would be about 220 ms. A
+  (colliders and meshes; before the colliders were spread over steps); with the parts made on the spot it would be about 220 ms. A
   three-storey block of 286 parts coming down: no step above 11 ms. Five rockets into a 9-storey
   apartment block in `town-buildings` (seed 7, 1,400 parts, 500 coming down), live in the browser:
   109–163 fps throughout, no step above 25 ms; 236 pieces lie in heaps of at most 3 m. (Before
